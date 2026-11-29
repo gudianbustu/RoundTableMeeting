@@ -51,7 +51,10 @@ public sealed class PublicAvatarFolderTests
                 Assert.Equal("空组", groups![^2].Name);
                 var first = (await Catalog()).First(a => a.Category == "新名字");
                 await Edit("reorderGroup", "空组", target: "模型");
-                Assert.Equal("空组", (await admin.GetFromJsonAsync<RoundTableMeeting.Avatars.AvatarGroup[]>("/api/avatars/groups", cancellationToken: TestContext.Current.CancellationToken))![0].Name);
+                groups = await admin.GetFromJsonAsync<RoundTableMeeting.Avatars.AvatarGroup[]>("/api/avatars/groups", cancellationToken: TestContext.Current.CancellationToken);
+                var reordered = groups!.Select(group => group.Name).ToList();
+                Assert.Contains("空组", reordered);
+                Assert.Equal(reordered.IndexOf("空组") + 1, reordered.IndexOf("模型"));
                 await Edit("reorderAvatar", "新名字", "重复.png", target: "重复 (2).png", after: true);
                 await Edit("renameAvatar", "新名字", "重复.png", target: "改名");
                 first = (await Catalog()).Last();

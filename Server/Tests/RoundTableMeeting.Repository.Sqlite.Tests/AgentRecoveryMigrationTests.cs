@@ -16,6 +16,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Tests;
 
 public sealed partial class AgentRecoveryMigrationTests
 {
+    private const string RecoveryMigration = "20260909083700_AddAgentRecoveryState";
     private const string Previous = "20260904073122_AddAgentCollaboration";
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-09T00:00:00Z");
 
@@ -47,7 +48,7 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using var db = fixture.Open();
         var seed = await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
         var connection = await db.AgentConnectionSessions.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var cursor = await db.AgentContextCursors.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -78,7 +79,7 @@ public sealed partial class AgentRecoveryMigrationTests
         await using var db = fixture.Open();
         var seed = await SeedOldAsync(db);
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO AgentConnectionSessions SELECT {Guid.NewGuid()}, MeetingId, ParticipantId, Transport, 'Disconnected', DeclaredContextCharacterLimit, InitialSnapshotSequence, InitialContextState, InitialContextConfirmedAtUtc, 'duplicate-binding', ConnectedAtUtc, LastActivityAtUtc, {Now}, CreatedAtUtc FROM AgentConnectionSessions", cancellationToken: TestContext.Current.CancellationToken);
-        var error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Contains(seed.AgentId.ToString(), error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(2, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM AgentConnectionSessions").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
         await AssertOldSchemaAsync(db);
@@ -90,12 +91,12 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using (var old = fixture.Open()) await SeedOldAsync(old);
         await using (var failing = fixture.Open(injectFailure: true))
-            await Assert.ThrowsAsync<SqliteException>(() => failing.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<SqliteException>(() => failing.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken));
         await using var read = fixture.Open();
         await AssertOldSchemaAsync(read);
         Assert.Equal(1, await read.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM AgentConnectionSessions").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(2, await read.MeetingMessages.CountAsync(cancellationToken: TestContext.Current.CancellationToken));
-        await read.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await read.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(await read.AgentInitialContextDeliveries.ToArrayAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
@@ -105,7 +106,7 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using var db = fixture.Open();
         await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlRawAsync("UPDATE AgentContextCursors SET ConnectionGeneration = 2", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlRawAsync("UPDATE AgentInitialContextDeliveries SET DeliveredFirstSequence = NULL", cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, await db.Database.SqlQueryRaw<long>("SELECT ConnectionGeneration AS Value FROM AgentContextCursors").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
@@ -116,14 +117,13 @@ public sealed partial class AgentRecoveryMigrationTests
     {
         using var fixture = new Fixture();
         await using var db = fixture.Open();
-        var seed = await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var agentId = await SeedConnectedAgentAsync(db);
         var connection = await db.AgentConnectionSessions.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var other = MeetingParticipant.CreateAgent(connection.MeetingId, "Other", Now);
         var otherConnection = AgentCollaborationPersistenceTests.CreateConnectedSession(connection.MeetingId, other.ID, 250, "other-binding", Now);
         var message = await db.MeetingMessages.SingleAsync(item => item.Sequence == 2, cancellationToken: TestContext.Current.CancellationToken);
-        var mention = MessageMention.Create(connection.MeetingId, message.ID, seed.AgentId, "Worker", 0, 7);
-        var task = AgentReplyTask.Create(Guid.NewGuid(), connection.MeetingId, seed.AgentId, message.ID, 2,
+        var mention = MessageMention.Create(connection.MeetingId, message.ID, agentId, "Worker", 0, 7);
+        var task = AgentReplyTask.Create(Guid.NewGuid(), connection.MeetingId, agentId, message.ID, 2,
             mention.ID, MessageAuthorKind.Human, message.AuthorParticipantId, 1, Guid.NewGuid(), Now);
         db.AddRange(other, otherConnection, mention, task);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -145,7 +145,7 @@ public sealed partial class AgentRecoveryMigrationTests
         var receiptError = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Agent retry receipt owner mismatch", receiptError.InnerException!.Message);
         db.ChangeTracker.Clear();
-        var receipt = AgentRecoveryOperation.ForRetry(connection.MeetingId, seed.AgentId, task.ID,
+        var receipt = AgentRecoveryOperation.ForRetry(connection.MeetingId, agentId, task.ID,
             Guid.NewGuid(), new string('A', 64), 1, Now);
         db.Add(receipt);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -159,12 +159,12 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using var db = fixture.Open();
         var seed = await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         await db.Database.MigrateAsync(Previous, cancellationToken: TestContext.Current.CancellationToken);
         await AssertOldSchemaAsync(db);
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>(
             "SELECT count(*) AS Value FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'agent_%_owner_%'").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(seed.ConnectionId, (await db.AgentContextCursors.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).CurrentConnectionId);
         Assert.Equal(6, await db.Database.SqlQueryRaw<long>(
             "SELECT count(*) AS Value FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'agent_%_owner_%'").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
@@ -177,14 +177,14 @@ public sealed partial class AgentRecoveryMigrationTests
         await using var db = fixture.Open();
         await SeedOldAsync(db);
         await db.Database.ExecuteSqlRawAsync("UPDATE AgentConnectionSessions SET InitialContextState = 'Prepared', InitialContextConfirmedAtUtc = NULL", cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         var initial = await db.AgentInitialContextDeliveries.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InitialContextState.Prepared, initial.State);
         Assert.Null(initial.ConfirmedAtUtc);
         Assert.True(initial.Confirm(Now.AddSeconds(5)));
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         await db.Database.MigrateAsync(Previous, cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
         Assert.Equal(Now.AddSeconds(5), (await db.AgentInitialContextDeliveries.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).ConfirmedAtUtc);
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>(
@@ -197,7 +197,7 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using var db = fixture.Open();
         await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
         await db.AgentInitialContextDeliveries.ExecuteDeleteAsync(cancellationToken: TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(Previous, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(1, await db.AgentConnectionSessions.CountAsync(cancellationToken: TestContext.Current.CancellationToken));
@@ -211,8 +211,7 @@ public sealed partial class AgentRecoveryMigrationTests
     {
         using var fixture = new Fixture();
         await using var db = fixture.Open();
-        await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await SeedConnectedAgentAsync(db);
         var old = await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var fence = new AgentConnectionFence(old.MeetingId, old.ParticipantId, old.ID, 1, 1, old.McpTransportBinding);
         var repository = new AgentRecoveryRepository(db);
@@ -247,6 +246,25 @@ public sealed partial class AgentRecoveryMigrationTests
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_foreign_key_check").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
+    private static async Task<Guid> SeedConnectedAgentAsync(RoundTableMeetingDbContext db)
+    {
+        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        var user = UserAccount.Create("owner", "Owner");
+        user.InitializePasswordHash("hash");
+        var meeting = Meeting.Create("Recovery", null, user.ID, Now);
+        var human = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Owner", Now);
+        var agent = MeetingParticipant.CreateAgent(meeting.ID, "Worker", Now);
+        var message = MeetingMessage.CreateParticipant(meeting.ID, 2, human.ID, MessageAuthorKind.Human,
+            human.DisplayName, "@Worker", Guid.NewGuid(), Now);
+        var connection = AgentCollaborationPersistenceTests.CreateConnectedSession(meeting.ID, agent.ID, 250, "binding", Now);
+        var cursor = AgentContextCursor.Create(meeting.ID, agent.ID, 0, Now);
+        cursor.AssignConnection(connection, Now);
+        db.AddRange(user, meeting, human, agent, message, connection, cursor, AgentCollaborationBoundary.Create(meeting.ID));
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        db.ChangeTracker.Clear();
+        return agent.ID;
+    }
+
     private static async Task AssertOldSchemaAsync(RoundTableMeetingDbContext db)
     {
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_table_info('AgentConnectionSessions') WHERE name = 'ConnectionGeneration'").SingleAsync());
@@ -259,8 +277,7 @@ public sealed partial class AgentRecoveryMigrationTests
     {
         using var fixture = new Fixture();
         await using var db = fixture.Open();
-        await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await SeedConnectedAgentAsync(db);
         var original = await db.AgentConnectionSessions.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         for (var index = 0; index < 104; index++)
         {
@@ -297,10 +314,11 @@ public sealed partial class AgentRecoveryMigrationTests
         using var fixture = new Fixture();
         await using var db = fixture.Open();
         var seed = await SeedOldAsync(db);
-        var message = await LegacyMessageSeed.Query(db).SingleAsync(item => item.Sequence == 2, cancellationToken: TestContext.Current.CancellationToken);
+        var message = await db.MeetingMessages.Where(item => item.Sequence == 2)
+            .Select(item => new { item.ID, item.MeetingId, item.AuthorParticipantId })
+            .SingleAsync(TestContext.Current.CancellationToken);
         var mention = MessageMention.Create(message.MeetingId, message.ID, seed.AgentId, "Worker", 0, 7);
-        db.Add(mention);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
         var taskId = Guid.NewGuid();
         var key = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -310,8 +328,12 @@ public sealed partial class AgentRecoveryMigrationTests
             VALUES ({taskId}, {message.MeetingId}, {seed.AgentId}, {message.ID}, 2, {mention.ID}, 'Human', {message.AuthorParticipantId},
                 1, 2, {key}, 'Failed', {cause}, {Now}, {Now})
             """, cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var task = await db.AgentReplyTasks.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(RecoveryMigration, cancellationToken: TestContext.Current.CancellationToken);
+        var task = await db.AgentReplyTasks.Select(t => new
+        {
+            t.ID, t.ReplyIdempotencyKey, t.FailureCode, t.FailedAtUtc,
+            t.RetryExhausted, t.StopReason, t.NextRetryAtUtc, t.CurrentAttemptId
+        }).SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(taskId, task.ID);
         Assert.Equal(key, task.ReplyIdempotencyKey);
         Assert.Equal(cause, task.FailureCode);
@@ -335,8 +357,7 @@ public sealed partial class AgentRecoveryMigrationTests
         var last = MeetingMessage.CreateParticipant(meeting.ID, 2, human.ID, MessageAuthorKind.Human, human.DisplayName,
             "中文😀\\value\r\nnext", Guid.NewGuid(), Now);
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UserAccounts (ID, Username, NormalizedUsername, Nickname, PasswordHash) VALUES ({user.ID}, {user.Username}, {user.NormalizedUsername}, {user.Nickname}, {user.PasswordHash})");
-        db.Add(meeting);
-        await db.SaveChangesAsync();
+        await LegacyMeetingSeed.InsertAsync(db, meeting);
         await LegacyMeetingParticipantSeed.InsertAsync(db, human);
         await LegacyMeetingParticipantSeed.InsertAsync(db, agent);
         await LegacyMessageSeed.InsertAsync(db, first);

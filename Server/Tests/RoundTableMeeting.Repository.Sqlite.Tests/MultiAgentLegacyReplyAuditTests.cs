@@ -19,8 +19,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
             "A", "private fixture reply", Guid.NewGuid(), Now);
         await LegacyMessageSeed.InsertAsync(db, second);
         await LegacyMessageSeed.InsertAsync(db, reply);
-        db.Add(mention);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO AgentReplyTasks (ID, MeetingId, AgentParticipantId, TriggerMessageId, TriggerSequence, TriggerMentionId,
              SourceAuthorKind, SourceParticipantId, CandidateFromSequenceExclusive, CandidateToSequenceInclusive, ReplyIdempotencyKey,
@@ -29,7 +28,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
              'Human', {seed.Human.ID}, 1, 2, {Guid.NewGuid()}, 'Queued', {Now}, 0, 0, 0)
             """, cancellationToken: TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET State = 'Replied', ReplyMessageId = {reply.ID}, RepliedAtUtc = {Now}", cancellationToken: TestContext.Current.CancellationToken);
-        var failure = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken));
+        var failure = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(Current, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Contains("Ambiguous collaboration reply", failure.Message);
         Assert.DoesNotContain(reply.Content, failure.Message);
         Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync(cancellationToken: TestContext.Current.CancellationToken)).Last());

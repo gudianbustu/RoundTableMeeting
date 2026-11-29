@@ -17,7 +17,7 @@ public sealed class MeetingMembershipMigrationTests
         {
             await using var db = new RoundTableMeetingDbContext(new DbContextOptionsBuilder<RoundTableMeetingDbContext>()
                 .UseSqlite($"Data Source={path};Foreign Keys=True;Pooling=False").Options);
-            await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+            await db.Database.MigrateAsync("20261015131414_AddMeetingMembershipLifecycle", cancellationToken: TestContext.Current.CancellationToken);
             var proof = MeetingLifecycleProof.Create(Guid.NewGuid(), new string('A', 64));
             db.Add(proof); await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             var error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(Previous, cancellationToken: TestContext.Current.CancellationToken));
@@ -43,7 +43,11 @@ public sealed class MeetingMembershipMigrationTests
             var user = UserAccount.Create("migration", "Migration"); user.InitializePasswordHash("test-hash");
             var meeting = Meeting.Create("Keep current intent", "Existing background", user.ID, now);
             if (deleting) meeting.BeginDeleting();
-            db.AddRange(user, meeting, AgentCollaborationBoundary.Create(meeting.ID)); await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            db.Add(user);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            await LegacyMeetingSeed.InsertAsync(db, meeting);
+            db.Add(AgentCollaborationBoundary.Create(meeting.ID));
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             var participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Migration", now);
             await LegacyMeetingParticipantSeed.InsertAsync(db, participant);
             var message = MeetingMessage.CreateParticipant(meeting.ID, 1, participant.ID, MessageAuthorKind.Human, participant.DisplayName, "Exact old history", Guid.NewGuid(), now);

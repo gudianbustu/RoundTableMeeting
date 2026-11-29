@@ -21,6 +21,20 @@ public sealed class AgentCollaborationPersistenceTests
 
 	private static readonly DateTimeOffset BaseTime = DateTimeOffset.Parse("2026-09-04T00:00:00Z");
 
+	private static async Task<Guid> SeedRealtimeMessageAsync(RoundTableMeetingDbContext context)
+	{
+		UserAccount user = UserAccount.Create("migration-owner", "Owner");
+		user.InitializePasswordHash("hash");
+		Meeting meeting = Meeting.Create("Migration", null, user.ID, BaseTime);
+		MeetingParticipant participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Owner", BaseTime);
+		MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, participant.ID, MessageAuthorKind.Human, "Owner", "hello", Guid.NewGuid(), BaseTime);
+		await context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UserAccounts (ID, Username, NormalizedUsername, Nickname, PasswordHash) VALUES ({user.ID}, {user.Username}, {user.NormalizedUsername}, {user.Nickname}, {user.PasswordHash})", cancellationToken: TestContext.Current.CancellationToken);
+		await LegacyMeetingSeed.InsertAsync(context, meeting);
+		await LegacyMeetingParticipantSeed.InsertAsync(context, participant);
+		await LegacyMessageSeed.InsertAsync(context, message);
+		return message.ID;
+	}
+
 	[Fact]
 	public async Task MigrationCreatesAgentTablesAndPreservesThemeFourData()
 	{
@@ -30,17 +44,8 @@ public sealed class AgentCollaborationPersistenceTests
 		{
 			await using RoundTableMeetingDbContext context = CreateContext(path);
 			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", cancellationToken: TestContext.Current.CancellationToken);
-			UserAccount user = UserAccount.Create("migration-owner", "Owner");
-			user.InitializePasswordHash("hash");
-			Meeting meeting = Meeting.Create("Migration", null, user.ID, BaseTime);
-			MeetingParticipant participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Owner", BaseTime);
-			MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, participant.ID, MessageAuthorKind.Human, "Owner", "hello", Guid.NewGuid(), BaseTime);
-			await context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UserAccounts (ID, Username, NormalizedUsername, Nickname, PasswordHash) VALUES ({user.ID}, {user.Username}, {user.NormalizedUsername}, {user.Nickname}, {user.PasswordHash})", cancellationToken: TestContext.Current.CancellationToken);
-            context.Add(meeting);
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-            await LegacyMeetingParticipantSeed.InsertAsync(context, participant);
-            await LegacyMessageSeed.InsertAsync(context, message);
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+			await SeedRealtimeMessageAsync(context);
+			await context.Database.MigrateAsync("20260904073122_AddAgentCollaboration", cancellationToken: TestContext.Current.CancellationToken);
 			Assert.Equal(1, await context.MeetingMessages.CountAsync(cancellationToken: TestContext.Current.CancellationToken));
 			string[] array = new string[4] { "AgentConnectionSessions", "AgentContextCursors", "AgentReplyTasks", "AgentTaskDeliveryAttempts" };
 			foreach (string table in array)
@@ -61,10 +66,11 @@ public sealed class AgentCollaborationPersistenceTests
 		try
 		{
 			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "rollback.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "rollback");
+			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", TestContext.Current.CancellationToken);
+			var messageId = await SeedRealtimeMessageAsync(context);
+			await context.Database.MigrateAsync("20260904073122_AddAgentCollaboration", TestContext.Current.CancellationToken);
 			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(1, await context.MeetingMessages.CountAsync((MeetingMessage message) => message.ID == seed.TriggerMessageId, cancellationToken: TestContext.Current.CancellationToken));
+			Assert.Equal(1, await context.MeetingMessages.CountAsync((MeetingMessage message) => message.ID == messageId, cancellationToken: TestContext.Current.CancellationToken));
 			string[] array = new string[4] { "AgentConnectionSessions", "AgentContextCursors", "AgentReplyTasks", "AgentTaskDeliveryAttempts" };
 			foreach (string table in array)
 			{

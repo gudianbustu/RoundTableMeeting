@@ -21,7 +21,8 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         var humanEvent = MessageAppendedEvent.Create(seed.Meeting.ID, seed.Message.ID, 1, Now);
         var agentEvent = MessageAppendedEvent.Create(seed.Meeting.ID, reply.ID, 2, Now.AddSeconds(1));
         await LegacyMessageSeed.InsertAsync(db, reply);
-        db.AddRange(mention, humanEvent, agentEvent);
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
+        db.AddRange(humanEvent, agentEvent);
         foreach (var source in new[] { humanEvent, agentEvent })
         {
             var delivery = MessageEventDelivery.Create(source.ID, "agent-mention-task-v1", Now.AddSeconds(1));
@@ -39,7 +40,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         var events = await SnapshotLegacyTableAsync(db, "MessageAppendedEvents");
         var deliveries = await SnapshotLegacyTableAsync(db, "MessageEventDeliveries");
         db.ChangeTracker.Clear();
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(Current, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(events, await SnapshotLegacyTableAsync(db, "MessageAppendedEvents"));
         Assert.Equal(deliveries, await SnapshotLegacyTableAsync(db, "MessageEventDeliveries"));
         Assert.All(await db.MessageEventDeliveries.ToArrayAsync(cancellationToken: TestContext.Current.CancellationToken), delivery => Assert.Equal(state, delivery.State));

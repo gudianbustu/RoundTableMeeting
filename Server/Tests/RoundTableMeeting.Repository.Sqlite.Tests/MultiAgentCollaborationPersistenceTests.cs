@@ -25,8 +25,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         var seed = await SeedOld(db);
         var deleting = Meeting.Create("Deleting", null, seed.Meeting.CreatorUserId, Now);
         deleting.BeginDeleting();
-        db.Add(deleting);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await LegacyMeetingSeed.InsertAsync(db, deleting);
         var before = await db.Database.SqlQueryRaw<string>("SELECT ReplyIdempotencyKey AS Value FROM AgentReplyTasks").SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var triggers = await OwnerTriggers(db);
         await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -181,13 +180,13 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         var agent = MeetingParticipant.CreateAgent(meeting.ID, "A", Now);
         var message = MeetingMessage.CreateParticipant(meeting.ID, 1, human.ID, MessageAuthorKind.Human, "Owner", "@A", Guid.NewGuid(), Now);
         var mention = MessageMention.Create(meeting.ID, message.ID, agent.ID, "A", 0, 2);
-        db.AddRange(user, meeting);
+        db.Add(user);
         await db.SaveChangesAsync();
+        await LegacyMeetingSeed.InsertAsync(db, meeting);
         await LegacyMeetingParticipantSeed.InsertAsync(db, human);
         await LegacyMeetingParticipantSeed.InsertAsync(db, agent);
         await LegacyMessageSeed.InsertAsync(db, message);
-        db.Add(mention);
-        await db.SaveChangesAsync();
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
         var taskId = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO AgentReplyTasks (ID, MeetingId, AgentParticipantId, TriggerMessageId, TriggerSequence, TriggerMentionId,
