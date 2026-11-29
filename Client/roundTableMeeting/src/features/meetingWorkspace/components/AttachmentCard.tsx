@@ -54,12 +54,12 @@ function TextThumbnail({ url, size }: { url: string; size: number }) {
 /** 在消息中展示附件名称和预览入口，并按文件类型生成缩略内容。 */
 export default function AttachmentCard({ meetingId, file, onPreview, compact = false }: { compact?: boolean; meetingId: string; file: ChatAttachment; onPreview: () => void }) {
   const host = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(() => !('IntersectionObserver' in window))
   const kind = attachmentPreviewKind(file)
   const url = attachmentUrl(meetingId, file.attachmentId, true)
   useEffect(() => {
     if (!kind || !host.current) return
-    if (!('IntersectionObserver' in window)) { setVisible(true); return }
+    if (!('IntersectionObserver' in window)) return
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(entry.isIntersecting)
       if (kind === 'image' && entry.isIntersecting) observer.disconnect()

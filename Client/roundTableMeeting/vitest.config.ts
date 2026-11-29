@@ -24,6 +24,7 @@ export default defineConfig({
       {
         resolve: { alias },
         plugins: [react()],
+        optimizeDeps: { include: ['react-dom/client'] },
         test: {
           name: 'browser',
           include: ['tests/browser/**/*.test.{ts,tsx}'],

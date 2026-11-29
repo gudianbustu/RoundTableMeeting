@@ -38,7 +38,6 @@ export function SystemStatusPage() {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    setState('loading')
     void getSystemStatus(controller.signal).then((value) => { if (!controller.signal.aborted) { setStatus(value); setError(undefined); setState('ready') } }).catch((value: unknown) => {
       if (controller.signal.aborted || (value instanceof Error && value.name === 'AbortError')) return
       if (!controller.signal.aborted) { setError(value as ApiError); setState('error') }
@@ -54,7 +53,7 @@ export function SystemStatusPage() {
         <span className="status-problem-icon" aria-hidden="true">!</span>
         <h2>{errorCopy.title}</h2><p>{errorCopy.description}</p>
         {error?.traceId && <p>关联标识：{error.traceId}</p>}
-        <Button type="primary" onClick={load}>重试</Button>
+        <Button type="primary" onClick={() => { setState('loading'); load() }}>重试</Button>
       </div>
     </section>
   }

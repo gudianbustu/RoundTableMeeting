@@ -62,7 +62,7 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
   const jumpTarget = useRef<number | undefined>(undefined)
   const jumpDeadline = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(jumpDeadline.current), [])
-  const [atBottom, setAtBottom] = useState(position.current.atBottom)
+  const [atBottom, setAtBottom] = useState(scrollPosition?.atBottom ?? true)
   useEffect(() => {
     if (atBottom && newMessageCount > 0) onNewMessageClick()
   }, [atBottom, newMessageCount, onNewMessageClick])

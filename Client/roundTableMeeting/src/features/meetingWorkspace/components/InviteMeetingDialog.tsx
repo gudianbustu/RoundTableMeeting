@@ -1,6 +1,6 @@
 import { CopyOutlined } from '@ant-design/icons'
 import { Button, Flex, message, Modal, Segmented, Spin, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { copyText } from '@/shared/utils/copyText'
 import { AgentAvatarInvitation } from '@/features/avatars/AgentAvatarInvitation'
 import type { MeetingInvitation } from '../types/meetingWorkspace'
@@ -11,7 +11,7 @@ export function InviteMeetingDialog({ open, invitation, meetingName, loading, on
   const mcpUrl = mcpOverride ?? new URL('mcp', siteUrl.replace(/\/?$/, '/')).href
   const [step, setStep] = useState<'human' | 'agent'>('human')
   const [messageApi, contextHolder] = message.useMessage()
-  useEffect(() => { if (open) setStep('human') }, [open])
+  if (!open && step !== 'human') setStep('human')
   const meetingCode = invitation?.meetingCode ?? ''
   const copyValue = async (value: string, success: string) => {
     try {

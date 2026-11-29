@@ -32,9 +32,14 @@ export default function TextAttachmentPreview({ url, sizeBytes, markdown = false
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
   const [truncated, setTruncated] = useState(false)
+  const request = JSON.stringify([url, sizeBytes, attempt])
+  const [previousRequest, setPreviousRequest] = useState(request)
+  if (previousRequest !== request) {
+    setPreviousRequest(request)
+    setBytes(undefined); setError(false); setTruncated(false)
+  }
   useEffect(() => {
     const controller = new AbortController()
-    setBytes(undefined); setError(false); setTruncated(false)
     void (async () => {
       const response = await fetch(url, { credentials: 'same-origin', signal: controller.signal, headers: sizeBytes === 0 || url.startsWith('data:') ? undefined : { Range: `bytes=0-${textPreviewLimit}` } })
       if (!response.ok || response.status === 204 || !response.body) throw new Error('preview_failed')

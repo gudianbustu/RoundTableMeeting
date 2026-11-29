@@ -14,9 +14,15 @@ export default function PdfAttachmentPreview({ url, name }: { url: string; name:
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState(false)
 
+  const request = JSON.stringify([url, attempt])
+  const [previousRequest, setPreviousRequest] = useState(request)
+  if (previousRequest !== request) {
+    setPreviousRequest(request)
+    setDocument(undefined); setPageNumber(1); setBusy(true); setError(false)
+  }
+
   useEffect(() => {
     let disposed = false
-    setDocument(undefined); setPageNumber(1); setBusy(true); setError(false)
     const task = getDocument({ url, withCredentials: true, cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' })
     void task.promise.then(value => { if (!disposed) setDocument(value) }).catch(() => {
       if (!disposed) { setError(true); setBusy(false) }
@@ -35,7 +41,6 @@ export default function PdfAttachmentPreview({ url, name }: { url: string; name:
     canvas.style.maxWidth = '100%'
     canvas.style.height = 'auto'
     host.replaceChildren(canvas)
-    setBusy(true); setError(false)
     void document.getPage(pageNumber).then(async page => {
       if (disposed) return
       const base = page.getViewport({ scale: 1 })
@@ -52,9 +57,9 @@ export default function PdfAttachmentPreview({ url, name }: { url: string; name:
 
   return <div>
     {document && <Space style={{ marginBottom: 12 }}>
-      <Button disabled={pageNumber <= 1} onClick={() => setPageNumber(value => value - 1)}>上一页</Button>
+      <Button disabled={pageNumber <= 1} onClick={() => { setBusy(true); setError(false); setPageNumber(value => value - 1) }}>上一页</Button>
       <span>第 {pageNumber} / {document.numPages} 页</span>
-      <Button disabled={pageNumber >= document.numPages} onClick={() => setPageNumber(value => value + 1)}>下一页</Button>
+      <Button disabled={pageNumber >= document.numPages} onClick={() => { setBusy(true); setError(false); setPageNumber(value => value + 1) }}>下一页</Button>
     </Space>}
     {error && <Alert type="error" title="PDF 预览失败，请重试。" action={<Button onClick={() => setAttempt(value => value + 1)}>重试</Button>} />}
     {busy && <div role="status" aria-label="正在加载 PDF"><Spin /></div>}

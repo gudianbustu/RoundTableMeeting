@@ -1,5 +1,5 @@
 import { MessageBody } from './MessageBody'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Popover, Tag } from 'antd'
 import { ExclamationCircleFilled, LoadingOutlined } from '@ant-design/icons'
 import type { ChatAttachment, FailedSubmission, SendState } from '../types/realtimeChat'
@@ -8,7 +8,11 @@ import type { ChatAttachment, FailedSubmission, SendState } from '../types/realt
 export function PendingMessage({ submission, status, attachments, readOnly, onRetry }: { submission: FailedSubmission; status: SendState; attachments: ChatAttachment[]; readOnly: boolean; onRetry: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { setOpen(false) }, [status])
+  const [lastStatus, setLastStatus] = useState(status)
+  if (lastStatus !== status) {
+    setLastStatus(status)
+    setOpen(false)
+  }
   const pending = status === 'pending_confirmation'
   const error = pending ? '暂时无法确认这条消息是否发送成功，请先核对结果。'
     : submission.errorCode === 'message_send_rate_limited' && submission.retryAfterSeconds ? `发送过于频繁，请在 ${submission.retryAfterSeconds} 秒后重试。`

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button, Tooltip, Typography } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import { createUuid } from '@/shared/utils/createUuid'
@@ -11,7 +11,7 @@ export type AttachmentUploadHandle = { addFiles: (files: File[]) => boolean }
 export function AttachmentUpload({ uploadRef, attachments, disabled, onChange, iconOnly = false }: { uploadRef?: Ref<AttachmentUploadHandle>; attachments: ChatAttachment[]; disabled?: boolean; onChange: (files: ChatAttachment[]) => void; iconOnly?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const currentAttachments = useRef(attachments)
-  currentAttachments.current = attachments
+  useLayoutEffect(() => { currentAttachments.current = attachments }, [attachments])
   const [limit, setLimit] = useState<number>()
   const [error, setError] = useState('')
   useEffect(() => {

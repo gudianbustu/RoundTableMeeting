@@ -12,7 +12,7 @@ vi.mock('@/features/authentication/api/getCurrentUser', () => ({ getCurrentUser 
 const user = { userId: 'a', username: 'alice', nickname: 'Alice', isAdmin: true }
 let auth: ReturnType<typeof useAuthentication>
 const mounted = vi.fn(), unmounted = vi.fn()
-function Controls() { auth = useAuthentication(); return null }
+function Controls() { const current = useAuthentication(); useEffect(() => { auth = current }, [current]); return null }
 function Directory() { useEffect(() => { mounted(); return () => { unmounted() } }, []); return <div>private directory</div> }
 function setup() {
   return render(<AuthenticationProvider><Controls /><MemoryRouter initialEntries={['/users']}><Routes><Route element={<AuthGate />}><Route element={<AdminGate />}><Route path="/users" element={<Directory />} /></Route></Route><Route path="/login" element={<div>login</div>} /></Routes></MemoryRouter></AuthenticationProvider>)

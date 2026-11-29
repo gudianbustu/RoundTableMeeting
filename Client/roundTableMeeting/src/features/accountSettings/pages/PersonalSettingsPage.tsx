@@ -28,12 +28,16 @@ export function PersonalSettingsPage() {
   const passwordController = useRef<AbortController | undefined>(undefined)
   const generation = useRef(0)
   const syncVersion = useRef(0)
-  useEffect(() => {
+  const [formRevision, setFormRevision] = useState(identityRevision)
+  if (formRevision !== identityRevision) {
+    setFormRevision(identityRevision)
     setNicknameBusy(false); setPasswordBusy(false)
+  }
+  useEffect(() => {
+    const version = ++generation.current
     passwordForm.resetFields()
     return () => {
-      generation.current++
-      syncVersion.current++
+      generation.current = version + 1
       nicknameController.current?.abort(); passwordController.current?.abort()
     }
   }, [identityRevision, passwordForm])

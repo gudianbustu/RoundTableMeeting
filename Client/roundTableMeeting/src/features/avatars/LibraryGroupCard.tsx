@@ -13,12 +13,12 @@ type TileProps = { busy: boolean; selected: string; select: (id: string) => void
 
 /** 展示可排序的头像分组，在卡片内提供头像排序和分组管理入口。 */
 export function LibraryGroupCard({ group, onMove, ...controls }: TileProps & { group: AvatarGroup; onMove: Reorder }) {
-  const drag = useSortable({ id: group.name, disabled: controls.busy })
+  const { isDragging, setNodeRef, transform, transition, setActivatorNodeRef, attributes, listeners } = useSortable({ id: group.name, disabled: controls.busy })
   const open = (kind: 'renameGroup' | 'deleteGroup' | 'upload') => controls.open({ kind, group })
-  return <section className="library-group" aria-label={group.name} data-dragging={drag.isDragging || undefined}
-    ref={drag.setNodeRef} style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition }}>
+  return <section className="library-group" aria-label={group.name} data-dragging={isDragging || undefined}
+    ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition: transition }}>
     <div className="library-group-head">
-      <h2><button ref={drag.setActivatorNodeRef} {...drag.attributes} {...drag.listeners} disabled={controls.busy}
+      <h2><button ref={setActivatorNodeRef} {...attributes} {...listeners} disabled={controls.busy}
         className="library-handle" aria-label={`拖动分组「${group.name}」排序`}><HolderOutlined />{group.name}</button></h2>
       <div className="library-group-actions">
         <Button size="small" icon={<PlusOutlined />} disabled={controls.busy} onClick={() => open('upload')}>上传头像</Button>
@@ -39,11 +39,11 @@ export function LibraryGroupCard({ group, onMove, ...controls }: TileProps & { g
 }
 
 function AvatarTile({ group, item, busy, selected, select, open }: TileProps & { group: AvatarGroup; item: AvatarChoice }) {
-  const drag = useSortable({ id: item.id, disabled: busy })
+  const { setNodeRef, isDragging, transform, transition, setActivatorNodeRef, attributes, listeners } = useSortable({ id: item.id, disabled: busy })
   const active = item.id === selected
-  return <div ref={drag.setNodeRef} className="library-tile" data-dragging={drag.isDragging || undefined}
-    style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition }}>
-    <button ref={drag.setActivatorNodeRef} {...drag.attributes} {...drag.listeners} type="button" disabled={busy}
+  return <div ref={setNodeRef} className="library-tile" data-dragging={isDragging || undefined}
+    style={{ transform: CSS.Translate.toString(transform), transition: transition }}>
+    <button ref={setActivatorNodeRef} {...attributes} {...listeners} type="button" disabled={busy}
       aria-label={item.name} aria-pressed={active} className="library-choice" onClick={() => select(item.id)}>
       <span className="library-face"><AvatarImage src={item.imageUrl} fallback={Array.from(item.name)[0]} /></span>
       <span className="library-filename" title={item.name}>{item.name}</span>

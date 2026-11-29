@@ -63,21 +63,23 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
       const apiError = error as ApiError
       setState(apiError.status === 401 || apiError.code === 'unauthenticated' ? { status: 'anonymous' } : { status: 'error', error: apiError })
     }
-  }, [])
+  }, [setState])
   const retry = useCallback(async () => {
     const { id, controller } = beginOperation()
     setState({ status: 'checking' })
     await initialization(id, controller.signal)
-  }, [beginOperation, initialization])
+  }, [beginOperation, initialization, setState])
   useEffect(() => {
-    const { id, controller } = beginOperation()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    const id = ++operationId.current
     void initialization(id, controller.signal)
     const unsubscribe = subscribeUnauthorized(() => {
       cancelOperation()
       setState({ status: 'anonymous' })
     })
     return () => { cancelOperation(); unsubscribe() }
-  }, [beginOperation, cancelOperation, initialization])
+  }, [cancelOperation, initialization, setState])
   const login = useCallback(async (username: string, password: string, registration = false) => {
     const { id, controller } = beginOperation()
     setIsLoggingIn(true); setOperationError(undefined)
@@ -96,7 +98,7 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
         setIsLoggingIn(false)
       }
     }
-  }, [beginOperation])
+  }, [beginOperation, setState])
   const logout = useCallback(async () => {
     const { id, controller } = beginOperation()
     setIsLoggingOut(true); setOperationError(undefined)
@@ -112,7 +114,7 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
         setIsLoggingOut(false)
       }
     }
-  }, [beginOperation])
+  }, [beginOperation, setState])
   const refreshCurrentUser = useCallback(async (): Promise<RefreshCurrentUserResult> => {
     if (stateRef.current.status !== 'authenticated' || controllerRef.current && (isLoggingIn || isLoggingOut)) return { status: 'cancelled' }
     refreshControllerRef.current?.abort()

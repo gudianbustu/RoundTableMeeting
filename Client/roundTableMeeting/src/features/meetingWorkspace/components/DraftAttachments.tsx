@@ -1,5 +1,6 @@
 import { DraftVoice } from './DraftVoice'
-import { useEffect, useState } from 'react'
+import { useObjectUrl } from '@/shared/utils/useObjectUrl'
+import { useState } from 'react'
 import { Alert, Button, Modal, Spin } from 'antd'
 import { CloseOutlined, FileOutlined } from '@ant-design/icons'
 import type { ChatAttachment } from '../types/realtimeChat'
@@ -8,27 +9,14 @@ import { attachmentPreviewKind } from './AttachmentCard'
 
 
 function DraftPreview({ file }: { file: ChatAttachment }) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    if (!file.localPreviewFile) return
-    const preview = URL.createObjectURL(file.localPreviewFile)
-    setUrl(preview)
-    return () => URL.revokeObjectURL(preview)
-  }, [file.localPreviewFile])
+  const url = useObjectUrl(file.localPreviewFile)
   if (!file.localPreviewFile) return <Alert type="info" title="本地文件不可用，请重新选择。" />
   return url ? <AttachmentPreview file={file} url={url} /> : <Spin />
 }
 function DraftImage({ file }: { file: ChatAttachment }) {
-  const [url, setUrl] = useState<string>()
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    setFailed(false)
-    if (!file.localPreviewFile) return
-    const preview = URL.createObjectURL(file.localPreviewFile)
-    setUrl(preview)
-    return () => URL.revokeObjectURL(preview)
-  }, [file.localPreviewFile])
-  return url && !failed ? <img src={url} alt={file.name} onError={() => setFailed(true)} /> : <span className="draft-image-fallback">图片预览不可用</span>
+  const url = useObjectUrl(file.localPreviewFile)
+  const [failedUrl, setFailedUrl] = useState<string>()
+  return url && failedUrl !== url ? <img src={url} alt={file.name} onError={() => setFailedUrl(url)} /> : <span className="draft-image-fallback">图片预览不可用</span>
 }
 
 /** 在发送前展示已选文件，允许预览并通过 onChange 更新草稿附件列表。 */

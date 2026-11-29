@@ -1,9 +1,14 @@
+import reactHooks from 'eslint-plugin-react-hooks'
 import parser from '@typescript-eslint/parser'
 import oneExportedComponent from './scripts/eslint-one-exported-component.mjs'
 import requireExportDocs from './scripts/eslint-require-export-docs.mjs'
 
 export default [
   { ignores: ['src/api/generated/**', 'dist/**', '.cache/**', 'coverage/**', 'playwright-report/**', 'test-results/**'] },
+  {
+    ...reactHooks.configs.flat.recommended,
+    files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
+  },
   {
     files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
     languageOptions: {

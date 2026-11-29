@@ -18,8 +18,9 @@ export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveCh
     current?.stream?.getTracks().forEach(track => track.stop())
   }
   useEffect(() => release, [])
+  if (disabled && phase !== 'idle') setPhase('idle')
   useEffect(() => {
-    if (disabled) { release(); setPhase('idle') }
+    if (disabled) release()
   }, [disabled])
   useEffect(() => {
     if (phase !== 'recording') return

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Modal, Spin, Tabs, Tooltip, Typography } from 'antd'
 import { AimOutlined, DownloadOutlined } from '@ant-design/icons'
 import { attachmentUrl, listAttachments } from '../api/messageResources'
@@ -38,11 +38,11 @@ function summarizeTextPreview(raw: string) {
 
 function CompactFileSnippet({ url, size }: { url: string; size: number }) {
   const host = useRef<HTMLSpanElement>(null)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(() => !('IntersectionObserver' in window))
   const [snippet, setSnippet] = useState<string>()
   useEffect(() => {
     if (!host.current) return
-    if (!('IntersectionObserver' in window)) { setVisible(true); return }
+    if (!('IntersectionObserver' in window)) return
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) { setVisible(true); observer.disconnect() }
     }, { rootMargin: '120px' })
@@ -82,23 +82,29 @@ export function MeetingAttachmentPanel({ meetingId, scope, peerParticipantId, on
   const [modalPreview, setModalPreview] = useState<ChatAttachment>()
   const [items, setItems] = useState<Awaited<ReturnType<typeof listAttachments>>['items']>([])
   const [before, setBefore] = useState<number>()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const controller = useRef<AbortController | undefined>(undefined)
-  const load = async (append = false) => {
-    controller.current?.abort(); const current = new AbortController(); controller.current = current; setBusy(true); setError('')
-    try {
-      const request: MessagePageRequest = { scope, peerParticipantId, limit: 50, beforeSequence: append ? before : undefined }
-      const page = await listAttachments(meetingId, request, current.signal)
-      if (!current.signal.aborted) { setItems(previous => append ? [...previous, ...page.items] : page.items); setBefore(page.nextBeforeSequence) }
-    } catch { if (!current.signal.aborted) setError('附件列表加载失败。') }
-    finally { if (!current.signal.aborted) setBusy(false) }
+  const load = useCallback(async (cursor?: number) => {
+    controller.current?.abort(); const current = new AbortController(); controller.current = current
+    const request: MessagePageRequest = { scope, peerParticipantId, limit: 50, beforeSequence: cursor }
+    return listAttachments(meetingId, request, current.signal).then(page => {
+      if (!current.signal.aborted) { setItems(previous => cursor !== undefined ? [...previous, ...page.items] : page.items); setBefore(page.nextBeforeSequence) }
+    }).catch(() => { if (!current.signal.aborted) setError('附件列表加载失败。') })
+      .finally(() => { if (!current.signal.aborted) setBusy(false) })
+  }, [meetingId, scope, peerParticipantId])
+  const conversation = JSON.stringify([meetingId, scope, peerParticipantId])
+  const [previousConversation, setPreviousConversation] = useState(conversation)
+  if (previousConversation !== conversation) {
+    setPreviousConversation(conversation)
+    setPreviewId(undefined); setModalPreview(undefined); setItems([]); setBefore(undefined)
+    setBusy(true); setError('')
   }
   useEffect(() => {
-    setPreviewId(undefined); setModalPreview(undefined); setItems([]); setBefore(undefined)
     void load()
     return () => controller.current?.abort()
-  }, [meetingId, scope, peerParticipantId])
+  }, [load])
+  const reload = (cursor?: number) => { setBusy(true); setError(''); void load(cursor) }
   const openFilePreview = (item: { attachment: ChatAttachment; author: string; createdAt: Date }) => {
     const file = item.attachment
     if (onOpenMarkdownFile && /\.md$/i.test(file.name)) {
@@ -167,13 +173,13 @@ export function MeetingAttachmentPanel({ meetingId, scope, peerParticipantId, on
     </article>)}</>
   }
   return <div className="meeting-attachment-panel">
-    {error && <Alert type="error" title={error} action={<Button size="small" onClick={() => void load()}>重试</Button>} />}
+    {error && <Alert type="error" title={error} action={<Button size="small" onClick={() => reload()}>重试</Button>} />}
     {kind ? renderList(kind, kind === 'images' ? '图片' : '文件') : <Tabs size="small" defaultActiveKey="files" destroyOnHidden items={[
       { key: 'files', label: '文件', children: renderList('files', '文件') },
       { key: 'images', label: '图片', children: renderList('images', '图片') },
     ]} />}
     {busy && <div className="meeting-attachment-loading"><Spin size="small" /></div>}
-    {before !== undefined && <Button size="small" block loading={busy} onClick={() => void load(true)}>加载更早附件</Button>}
+    {before !== undefined && <Button size="small" block loading={busy} onClick={() => reload(before)}>加载更早附件</Button>}
     {previewId && <AttachmentViewer key={previewId} initialId={previewId} meetingId={meetingId} scope={scope} peerParticipantId={peerParticipantId}
       beforeSequence={before} entries={items.map(item => ({ file: item.attachment, author: item.author, sequence: item.sequence }))}
       onAdded={() => onClose?.()} onClose={() => setPreviewId(undefined)} />}

@@ -22,11 +22,8 @@ export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, his
   const [historyExpanded, setHistoryExpanded] = useState(false)
   const [historyScrollable, setHistoryScrollable] = useState(false)
   useEffect(() => {
-    if (!historyExpanded) { setHistoryScrollable(false); return }
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setHistoryScrollable(true)
-      return
-    }
+    if (!historyExpanded) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     const timer = window.setTimeout(() => setHistoryScrollable(true), 220)
     return () => window.clearTimeout(timer)
   }, [historyExpanded])
@@ -87,7 +84,7 @@ export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, his
     </div>}
     <div className="meeting-navigation-scroll" data-sort-viewport>{renderList(query ? ordered.filter(meeting => meeting.name.toLocaleLowerCase().includes(query)) : ordered, !historyMeetings && view === 'history')}</div>
     {historyMeetings && <div className={'meeting-navigation-history' + (historyExpanded ? ' is-expanded' : '') + (historyScrollable ? ' is-scrollable' : '')}>
-      <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => setHistoryExpanded(open => !open)}>
+      <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => { setHistoryScrollable(!historyExpanded && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)); setHistoryExpanded(!historyExpanded) }}>
         <RightOutlined className="meeting-history-arrow" aria-hidden="true" />历史会议
       </button>
       <div className="meeting-history-collapse" aria-hidden={!historyExpanded} inert={!historyExpanded || undefined}

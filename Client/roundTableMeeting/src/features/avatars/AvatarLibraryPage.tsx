@@ -37,15 +37,15 @@ export function AvatarLibraryPage() {
   const pending = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal): Promise<AvatarGroup[]> => {
     const response = await request({ signal })
-    const catalog: AvatarGroup[] = await response.json()
-    if (!signal?.aborted) setGroups(catalog)
-    return catalog
+    return response.json()
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    void load(controller.signal).catch(() => {
+    void load(controller.signal).then(catalog => {
+      if (!controller.signal.aborted) setGroups(catalog)
+    }).catch(() => {
       if (!controller.signal.aborted) setError('头像库加载失败。')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -62,6 +62,7 @@ export function AvatarLibraryPage() {
       await operation()
       setDialog(undefined)
       const catalog = await load()
+      setGroups(catalog)
       if (nextSelection) setSelected(nextSelection(catalog))
       else setSelected(current => catalog.some(g => g.items.some(i => i.id === current)) ? current : '')
     } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重试。') }

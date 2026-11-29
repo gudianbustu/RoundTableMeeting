@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { createUuid } from '@/shared/utils/createUuid'
 import { updateMeetingHistory } from '../api/updateMeetingHistory'
@@ -16,7 +16,7 @@ import type { CreateMeetingInput, JoinPreview, MeetingDetails, MeetingInvitation
 export function useMeetingWorkspace() {
   const { meetingId: routeId } = useParams()
   const activeRoute = useRef(routeId)
-  activeRoute.current = routeId
+  useLayoutEffect(() => { activeRoute.current = routeId }, [routeId])
   const navigate = useNavigate()
   const [view, setView] = useState<'active' | 'history'>('active')
   const deleteOperations = useRef(new Map<string, string>())
@@ -28,7 +28,7 @@ export function useMeetingWorkspace() {
   const [details, setDetails] = useState<MeetingDetails>()
   const [invitation, setInvitation] = useState<MeetingInvitation>()
   const [loading, setLoading] = useState(true)
-  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(Boolean(routeId))
   const [error, setError] = useState<MeetingWorkspaceApiError>()
   const [preview, setPreview] = useState<JoinPreview>()
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -39,36 +39,31 @@ export function useMeetingWorkspace() {
   const detailVersion = useRef(0)
   const listController = useRef<AbortController | undefined>(undefined)
   const detailController = useRef<AbortController | undefined>(undefined)
-  const createdInvitation = useRef<MeetingInvitation | undefined>(undefined)
-  const loadList = useCallback(async () => {
+  const [createdInvitation, setCreatedInvitation] = useState<MeetingInvitation>()
+  const requestList = useCallback(() => {
     listController.current?.abort()
     const controller = new AbortController()
     listController.current = controller
     const version = ++listVersion.current
-    setLoading(true)
-    try {
-      const [active, history] = await Promise.all([listMeetings(controller.signal, 'active'), listMeetings(controller.signal, 'history')])
+    return Promise.all([listMeetings(controller.signal, 'active'), listMeetings(controller.signal, 'history')]).then(([active, history]) => {
       if (controller.signal.aborted || version !== listVersion.current) return
       setLists({ active, history })
       setListError(undefined)
-    } catch (value) {
+    }).catch(value => {
       if (!controller.signal.aborted && version === listVersion.current) setListError(value as MeetingWorkspaceApiError)
-    } finally {
+    }).finally(() => {
       if (listController.current === controller && !controller.signal.aborted) { listController.current = undefined; setLoading(false); setListReady(true) }
-    }
+    })
   }, [])
 
-  const loadListRef = useRef(loadList)
-  loadListRef.current = loadList
+  const loadList = useCallback(() => { setLoading(true); return requestList() }, [requestList])
 
-  const loadDetails = useCallback(async (id: string, preserveCurrent = false) => {
+  const requestDetails = useCallback((id: string) => {
     detailController.current?.abort()
     const controller = new AbortController()
     detailController.current = controller
     const version = ++detailVersion.current
-    if (!preserveCurrent) { setDetails(undefined); setDetailLoading(true) }
-    try {
-      const result = await getMeetingDetails(id, controller.signal)
+    return getMeetingDetails(id, controller.signal).then(result => {
       if (!controller.signal.aborted && version === detailVersion.current) {
         setDetails(result)
         setError(undefined)
@@ -77,30 +72,40 @@ export function useMeetingWorkspace() {
           return { ...previous, active: previous.active.map(item => item.meetingId === id ? { ...item, name: result.name } : item) }
         })
       }
-    } catch (value) {
+    }).catch(value => {
       if (!controller.signal.aborted && version === detailVersion.current) {
         const apiError = value as MeetingWorkspaceApiError
         setError(apiError)
         if (apiError.code === 'meeting_not_found' || apiError.status === 404) {
           navigate('/', { replace: true })
-          void loadListRef.current()
+          void loadList()
         }
       }
-    } finally {
+    }).finally(() => {
       if (detailController.current === controller) { detailController.current = undefined; setDetailLoading(false) }
-    }
-  }, [navigate])
+    })
+  }, [navigate, loadList])
 
-  useEffect(() => { void loadList(); return () => { listController.current?.abort() } }, [loadList])
+  const loadDetails = useCallback((id: string, preserveCurrent = false) => {
+    if (!preserveCurrent) { setDetails(undefined); setDetailLoading(true) }
+    return requestDetails(id)
+  }, [requestDetails])
+  useEffect(() => { void requestList(); return () => listController.current?.abort() }, [requestList])
+  const detailKey = JSON.stringify([routeId, view])
+  const [lastDetailKey, setLastDetailKey] = useState(detailKey)
+  if (lastDetailKey !== detailKey) {
+    setLastDetailKey(detailKey)
+    setDetails(undefined)
+    setDetailLoading(Boolean(routeId))
+    setInvitation(createdInvitation?.meetingId === routeId ? createdInvitation : undefined)
+  }
   useEffect(() => {
-    if (!routeId) { setDetails(undefined); setInvitation(undefined); return }
-    const created = createdInvitation.current
-    setInvitation(created?.meetingId === routeId ? created : undefined)
-    void loadDetails(routeId)
+    if (!routeId) return
+    void requestDetails(routeId)
     return () => detailController.current?.abort()
-  }, [loadDetails, routeId, view])
-  const select = (id: string) => { createdInvitation.current = undefined; setInvitation(undefined); navigate(`/meetings/${id}`) }
-  const refresh = () => { void loadListRef.current(); if (routeId) void loadDetails(routeId) }
+  }, [requestDetails, routeId, view])
+  const select = (id: string) => { setCreatedInvitation(undefined); setInvitation(undefined); navigate(`/meetings/${id}`) }
+  const refresh = () => { void loadList(); if (routeId) void loadDetails(routeId) }
   const refreshDetails = useCallback(() => {
     if (routeId && activeRoute.current === routeId) void loadDetails(routeId, true)
   }, [loadDetails, routeId])
@@ -118,7 +123,7 @@ export function useMeetingWorkspace() {
     setCreateSucceeded(false); setOperationLoading(true)
     try {
       const result = await createMeeting(input)
-      createdInvitation.current = result.invitation; setInvitation(result.invitation); setDetails(result.meeting)
+      setCreatedInvitation(result.invitation); setInvitation(result.invitation); setDetails(result.meeting)
       setView('active'); await loadList(); setCreateSucceeded(true); navigate(`/meetings/${result.meeting.meetingId}`)
     } catch (value) { setError(value as MeetingWorkspaceApiError); await loadList() } finally { setOperationLoading(false) }
   }
@@ -131,10 +136,12 @@ export function useMeetingWorkspace() {
     setJoinSucceeded(false)
     setJoinError(undefined)
   }, [])
-  useEffect(() => {
-    clearJoin()
-    return () => previewRequest.current?.abort()
-  }, [routeId, clearJoin])
+  const [previewRoute, setPreviewRoute] = useState(routeId)
+  if (previewRoute !== routeId) {
+    setPreviewRoute(routeId)
+    setPreviewLoading(false); setPreview(undefined); setJoinSucceeded(false); setJoinError(undefined)
+  }
+  useEffect(() => () => previewRequest.current?.abort(), [routeId])
   const previewCode = useCallback(async (code: string) => {
     clearJoin()
     const controller = new AbortController()
@@ -170,11 +177,11 @@ export function useMeetingWorkspace() {
       const apiError = value as MeetingWorkspaceApiError
       if (apiError.code !== 'meeting_not_found' && apiError.status !== 404) { setError(apiError); setOperationLoading(false); return false }
     }
-    setLists(items => ({ active: items.active.filter(item => item.meetingId !== id), history: items.history.filter(item => item.meetingId !== id) })); setDetails(undefined); setInvitation(undefined); createdInvitation.current = undefined
+    setLists(items => ({ active: items.active.filter(item => item.meetingId !== id), history: items.history.filter(item => item.meetingId !== id) })); setDetails(undefined); setInvitation(undefined); setCreatedInvitation(undefined)
     navigate('/', { replace: true }); setOperationLoading(false); return true
   }
 
-  const membershipChanged = useCallback(() => { void loadListRef.current(); if (routeId) void loadDetails(routeId, true) }, [loadDetails, routeId])
+  const membershipChanged = useCallback(() => { void loadList(); if (routeId) void loadDetails(routeId, true) }, [loadDetails, loadList, routeId])
   const leave = async () => {
     if (!routeId) return false
     const id = routeId
@@ -184,7 +191,7 @@ export function useMeetingWorkspace() {
     try {
       await leaveMeeting(id, operationId)
       leaveOperations.current.delete(id)
-      setInvitation(undefined); createdInvitation.current = undefined
+      setInvitation(undefined); setCreatedInvitation(undefined)
       await loadDetails(id, true); setView('history'); await loadList()
       return true
     } catch (value) { setError(value as MeetingWorkspaceApiError); return false }
@@ -196,7 +203,7 @@ export function useMeetingWorkspace() {
     try {
       await updateMeetingHistory(id, action)
       if (activeRoute.current !== id) {
-        await loadListRef.current()
+        await loadList()
         if (!activeRoute.current && action === 'rejoin') { setView('active'); navigate('/meetings/' + id) }
         return true
       }
@@ -219,8 +226,8 @@ export function useMeetingWorkspace() {
     setInvitation(undefined)
     setError(undefined)
     navigate('/', { replace: true })
-    void loadListRef.current()
-  }, [navigate])
+    void loadList()
+  }, [navigate, loadList])
 
   return { lists, listReady, listError, view, setView, updateHistory, leave, membershipChanged, meetings, selectedId: routeId, details, invitation, loading, detailLoading, error, joinError, preview, previewLoading, operationLoading, createSucceeded, joinSucceeded, select, refresh, refreshDetails, create, previewCode, clearJoin, join, remove, handleMeetingUnavailable, clearError: () => setError(undefined) }
 }

@@ -4,7 +4,7 @@ import { useAccountUnread } from '../chat/AccountUnreadProvider'
 import './MeetingWorkspaceShell.css'
 import { createPortal } from 'react-dom'
 import { ArrowLeftOutlined, CloseOutlined, DownloadOutlined, ExpandOutlined, FolderOpenOutlined, FullscreenExitOutlined, FullscreenOutlined, InfoCircleOutlined, MenuOutlined, PictureOutlined, TeamOutlined } from '@ant-design/icons'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import type { MessageComposerHandle } from '../components/MessageComposer'
 import { Alert, Button, Drawer, Flex, Input, Modal, Typography } from 'antd'
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
@@ -26,7 +26,7 @@ import { JoinMeetingDialog, meetingCodePattern } from '../components/JoinMeeting
 import { useMeetingWorkspace } from '../hooks/useMeetingWorkspace'
 import type { AgentActivity, ChatAttachment, ChatMessage } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
-import { RealtimeChatRegion, type ActiveChatScopeContext, type ChatSessionCache } from './RealtimeChatRegion'
+import { RealtimeChatRegion, type ActiveChatScopeContext, MeetingChatCache } from './RealtimeChatRegion'
 
 const RIGHT_PANEL_MIN = 280
 const RIGHT_PANEL_MAX = 520
@@ -102,7 +102,7 @@ export function MeetingWorkspacePage() {
   useEffect(() => {
     if (meetingCodePattern.test(invitedCode)) void previewCode(invitedCode)
   }, [invitedCode, previewCode])
-  const chatCache = useRef<ChatSessionCache>({ states: new Map(), selection: {} })
+  const [chatCache] = useState(() => new MeetingChatCache())
   const composerRef = useRef<MessageComposerHandle>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
@@ -140,7 +140,7 @@ export function MeetingWorkspacePage() {
   >()
   const [readerExpanded, setReaderExpanded] = useState(false)
   const [readerModalFullscreen, setReaderModalFullscreen] = useState(false)
-  useEffect(() => { if (rightPanel) setRenderedPanel(rightPanel) }, [rightPanel])
+  if (rightPanel && renderedPanel !== rightPanel) setRenderedPanel(rightPanel)
   const [viewportWidth, setViewportWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth : 1280)
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -164,7 +164,7 @@ export function MeetingWorkspacePage() {
     setReaderModalCustomWidth(undefined)
     try { localStorage.removeItem(readerModalWidthKey) } catch { /* ignore storage failure */ }
   }
-  const startModalResize = (edge: 'left' | 'right') => (event: PointerEvent<HTMLDivElement>) => {
+  const startModalResize = (edge: 'left' | 'right', event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || readerModalFullscreen) return
     event.currentTarget.setPointerCapture(event.pointerId)
     modalDrag.current = { pointer: event.pointerId, edge, startX: event.clientX, startWidth: activeReaderModalWidth }
@@ -252,29 +252,41 @@ export function MeetingWorkspacePage() {
     return () => query.removeEventListener?.('change', sync)
   }, [])
   const [navigationOpen, setNavigationOpen] = useState(false)
-  const [navigationTrigger, setNavigationTrigger] = useState<HTMLElement | null>(null)
-  useEffect(() => { setNavigationTrigger(document.getElementById('workspace-navigation-trigger')) }, [workspace.selectedId])
+  const slots = useOutletContext<{ navigation: HTMLElement | null; topbar: HTMLElement | null } | null>()
+  const navigationTrigger = slots?.navigation
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [hideId, setHideId] = useState<string>()
   const [confirmName, setConfirmName] = useState('')
   const [presence, setPresence] = useState<Record<string, 'online' | 'offline'>>({})
   const [agentActivities, setAgentActivities] = useState<Record<string, AgentActivity>>({})
-  useEffect(() => { if (workspace.createSucceeded) setCreateOpen(false) }, [workspace.createSucceeded])
-  useEffect(() => { if (workspace.joinSucceeded) setJoinOpen(false) }, [workspace.joinSucceeded])
-  useEffect(() => {
+  const [created, setCreated] = useState(workspace.createSucceeded)
+  if (created !== workspace.createSucceeded) {
+    setCreated(workspace.createSucceeded)
+    if (workspace.createSucceeded) setCreateOpen(false)
+  }
+  const [joined, setJoined] = useState(workspace.joinSucceeded)
+  if (joined !== workspace.joinSucceeded) {
+    setJoined(workspace.joinSucceeded)
+    if (workspace.joinSucceeded) setJoinOpen(false)
+  }
+  const [previousMeeting, setPreviousMeeting] = useState(workspace.selectedId)
+  if (previousMeeting !== workspace.selectedId) {
+    setPreviousMeeting(workspace.selectedId)
     setRemoval(undefined); setNicknameOpen(false); setNavigationOpen(false)
     setRightPanel(wideDesktop ? 'members' : null); setActiveScope(undefined); setReaderTarget(undefined); closeReaderExpanded()
     setHideId(undefined); setPresence({}); setAgentActivities({})
     setCreateOpen(false); setJoinOpen(false)
     setInviteOpen(false); setDeleteOpen(false); setLeaveOpen(false); setConfirmName('')
-  }, [workspace.selectedId])
+  }
+  const participants = workspace.details?.participants
+  const { refreshDetails } = workspace
   useEffect(() => {
-    if (workspace.details && hasUnknownOnlineParticipant(workspace.details.participants, presence)) workspace.refreshDetails()
-  }, [presence, workspace.details?.participants, workspace.refreshDetails])
+    if (participants && hasUnknownOnlineParticipant(participants, presence)) refreshDetails()
+  }, [presence, participants, refreshDetails])
   useEffect(() => {
-    if (workspace.details && hasUnknownAgentActivity(workspace.details.participants, agentActivities)) workspace.refreshDetails()
-  }, [agentActivities, workspace.details?.participants, workspace.refreshDetails])
+    if (participants && hasUnknownAgentActivity(participants, agentActivities)) refreshDetails()
+  }, [agentActivities, participants, refreshDetails])
   const openInvite = () => setInviteOpen(true)
   const closeDelete = () => { setDeleteOpen(false); setConfirmName('') }
   const historical = workspace.details ? workspace.details.membershipState === 'left'
@@ -288,7 +300,7 @@ export function MeetingWorkspacePage() {
   const onlineMembers = members.filter(person => presence[person.participantId] === 'online')
   const readOnly = historical || workspace.details?.canSend === false
   const discussionMode = workspace.details && <DiscussionModeControl meeting={workspace.details} onModeChanged={workspace.refreshDetails} />
-  const topbarSlot = navigationTrigger?.parentElement?.querySelector('#workspace-topbar-content')
+  const topbarSlot = slots?.topbar
   const topicHeader = workspace.details && !historical && <div className="workspace-topic-header">
     <h1 aria-label={workspace.details.name} className="workspace-topbar-title" title={workspace.details.name}><button type="button"
       className="workspace-topic-trigger" aria-label={workspace.details.currentParticipant?.isCreator ? '编辑会议信息' : '查看会议信息'}
@@ -409,7 +421,7 @@ export function MeetingWorkspacePage() {
             </div>
           </div>
         </header> : topbarSlot ? createPortal(topicHeader, topbarSlot) : topicHeader}
-        <RealtimeChatRegion sessionCache={chatCache.current} readOnly={readOnly} onMeetingDetailsChanged={workspace.refreshDetails} onMembershipChanged={workspace.membershipChanged} composerRef={composerRef} meetingId={workspace.details.meetingId} participants={workspace.details.participants} onMeetingUnavailable={workspace.handleMeetingUnavailable} onPresenceChanged={setPresence} onAgentActivitiesChanged={setAgentActivities} onActiveScopeChanged={setActiveScope} onOpenAttachments={() => setRightPanel(current => current === 'files' || current === 'images' ? null : 'files')} onReadMessageInPanel={openMessageInReader} onReadMessageExpanded={message => openMessageInReader(message, true)} onReadMarkdownFile={entry => openMarkdownFileInReader(entry)} />
+        <RealtimeChatRegion sessionCache={chatCache.data} readOnly={readOnly} onMeetingDetailsChanged={workspace.refreshDetails} onMembershipChanged={workspace.membershipChanged} composerRef={composerRef} meetingId={workspace.details.meetingId} participants={workspace.details.participants} onMeetingUnavailable={workspace.handleMeetingUnavailable} onPresenceChanged={setPresence} onAgentActivitiesChanged={setAgentActivities} onActiveScopeChanged={setActiveScope} onOpenAttachments={() => setRightPanel(current => current === 'files' || current === 'images' ? null : 'files')} onReadMessageInPanel={openMessageInReader} onReadMessageExpanded={message => openMessageInReader(message, true)} onReadMarkdownFile={entry => openMarkdownFileInReader(entry)} />
         {readOnly && discussionMode}
       </> : <Flex vertical gap="middle" className="meeting-empty"><Typography.Title level={2}>开始一场圆桌会议</Typography.Title><Typography.Text type="secondary">创建新会议，或使用邀请码加入已有会议。</Typography.Text><Flex gap="small"><Button type="primary" onClick={() => setCreateOpen(true)}>创建会议</Button><Button onClick={() => setJoinOpen(true)}>加入会议</Button></Flex></Flex>}
     </main>
@@ -439,12 +451,12 @@ export function MeetingWorkspacePage() {
           <div className="workspace-reader-modal-resizer is-left" role="separator" aria-orientation="vertical" aria-label="调整阅读弹窗宽度"
             aria-valuemin={readerModalBounds.min} aria-valuemax={readerModalBounds.max} aria-valuenow={activeReaderModalWidth} tabIndex={0}
             title="拖动调整弹窗宽度，双击恢复默认"
-            onPointerDown={startModalResize('left')} onPointerMove={moveModalResize} onPointerUp={finishModalResize}
+            onPointerDown={event => startModalResize('left', event)} onPointerMove={moveModalResize} onPointerUp={finishModalResize}
             onPointerCancel={finishModalResize} onLostPointerCapture={finishModalResize} onKeyDown={keydownModalResize}
             onDoubleClick={resetReaderModalWidth} />
           <div className="workspace-reader-modal-resizer is-right" aria-hidden="true"
             title="拖动调整弹窗宽度，双击恢复默认"
-            onPointerDown={startModalResize('right')} onPointerMove={moveModalResize} onPointerUp={finishModalResize}
+            onPointerDown={event => startModalResize('right', event)} onPointerMove={moveModalResize} onPointerUp={finishModalResize}
             onPointerCancel={finishModalResize} onLostPointerCapture={finishModalResize}
             onDoubleClick={resetReaderModalWidth} />
         </>}
@@ -485,7 +497,7 @@ export function MeetingWorkspacePage() {
       <Typography.Paragraph>确定从你的历史列表中移除“{workspace.lists.history.find(item => item.meetingId === hideId)?.name}”吗？</Typography.Paragraph>
       <Typography.Paragraph type="secondary">会议、消息和其他人的记录都会保留。之后仍可使用邀请码加入。</Typography.Paragraph>
     </Modal>
-    <Modal width={540} centered className="history-remove-confirm" styles={{ mask: { backgroundColor: 'rgb(20 23 19 / 40%)' } }} open={deleteOpen} title="永久删除会议" okText="永久删除" cancelText="取消" okButtonProps={{ danger: true, disabled: confirmName.normalize().trim() !== workspace.details?.name }} confirmLoading={workspace.operationLoading} onCancel={closeDelete} onOk={() => { if (workspace.selectedId) void workspace.remove(workspace.selectedId, confirmName).then(success => { if (success) { const id = workspace.selectedId!; for (const key of chatCache.current.states.keys()) if (key.startsWith(id + ':')) chatCache.current.states.delete(key); delete chatCache.current.selection[id]; closeDelete() } }) }}>
+    <Modal width={540} centered className="history-remove-confirm" styles={{ mask: { backgroundColor: 'rgb(20 23 19 / 40%)' } }} open={deleteOpen} title="永久删除会议" okText="永久删除" cancelText="取消" okButtonProps={{ danger: true, disabled: confirmName.normalize().trim() !== workspace.details?.name }} confirmLoading={workspace.operationLoading} onCancel={closeDelete} onOk={() => { if (workspace.selectedId) void workspace.remove(workspace.selectedId, confirmName).then(success => { if (success) { const id = workspace.selectedId!; chatCache.clear(id); closeDelete() } }) }}>
       <Typography.Paragraph>请输入完整会议名称“<strong>{workspace.details?.name}</strong>”确认删除。公开消息、私聊、全部附件和参与者记录将永久删除，会议码失效，此操作不可恢复。</Typography.Paragraph><Input aria-label="确认会议名称" value={confirmName} onChange={event => setConfirmName(event.target.value)} />
     </Modal>
   </section>

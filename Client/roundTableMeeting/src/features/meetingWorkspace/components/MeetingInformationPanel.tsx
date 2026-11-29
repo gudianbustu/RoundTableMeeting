@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { EditOutlined } from '@ant-design/icons'
 import { Alert, Button, Form, Input, Typography } from 'antd'
 import { getApiClient } from '@/api/client/apiClient'
@@ -17,12 +17,15 @@ export function MeetingInformationPanel({ meeting, onSaved }: {
   const [description, setDescription] = useState(meeting.description ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => {
+  const record = JSON.stringify([meeting.meetingId, meeting.name, meeting.description])
+  const [previousRecord, setPreviousRecord] = useState(record)
+  if (previousRecord !== record) {
+    setPreviousRecord(record)
     setEditing(false)
     setName(meeting.name)
     setDescription(meeting.description ?? '')
     setError('')
-  }, [meeting.meetingId, meeting.name, meeting.description])
+  }
   const save = async () => {
     if (!editable || saving || !name.trim()) return
     setSaving(true)

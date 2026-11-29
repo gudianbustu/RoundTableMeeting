@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Drawer, Tooltip } from 'antd'
 import { FolderOpenOutlined } from '@ant-design/icons'
 import { MeetingAttachmentPanel } from './MeetingAttachmentPanel'
@@ -6,7 +6,11 @@ import { MeetingAttachmentPanel } from './MeetingAttachmentPanel'
 /** 为当前公聊或私聊提供文件入口，可交给上层打开面板，也可在抽屉中浏览。 */
 export function MeetingAttachmentList({ meetingId, scope, peerParticipantId, onLocate, onOpenPanel }: { meetingId: string; scope: 'public' | 'private'; peerParticipantId?: string; onLocate: (id: string) => Promise<void>; onOpenPanel?: () => void }) {
   const [open, setOpen] = useState(false)
-  useEffect(() => { setOpen(false) }, [meetingId, scope, peerParticipantId])
+  const [conversation, setConversation] = useState(`${meetingId}:${scope}:${peerParticipantId ?? ""}`)
+  if (conversation !== `${meetingId}:${scope}:${peerParticipantId ?? ""}`) {
+    setConversation(`${meetingId}:${scope}:${peerParticipantId ?? ""}`)
+    setOpen(false)
+  }
   if (onOpenPanel) {
     return <Tooltip title="在右侧栏浏览当前会话的文件与图片"><Button type="text" className="browse-attachments" icon={<FolderOpenOutlined aria-hidden />} onClick={onOpenPanel}>附件列表</Button></Tooltip>
   }

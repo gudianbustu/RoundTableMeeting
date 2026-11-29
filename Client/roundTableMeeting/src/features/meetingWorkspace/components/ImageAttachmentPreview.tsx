@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Spin } from 'antd'
 import './AttachmentViewer.css'
 
@@ -19,13 +19,13 @@ export default function ImageAttachmentPreview({ url, name, maxScale = 8 }: { ur
     return { scale, x: Math.min(limitX, Math.max(-limitX, x)), y: Math.min(limitY, Math.max(-limitY, y)) }
   }
 
-  function zoom(factor: number, cx = 0, cy = 0) {
+  const zoom = useCallback((factor: number, cx = 0, cy = 0) => {
     setView(previous => {
       const scale = Math.min(maxScale, Math.max(1, previous.scale * factor))
       const ratio = scale / previous.scale
       return contained(scale, cx + (previous.x - cx) * ratio, cy + (previous.y - cy) * ratio)
     })
-  }
+  }, [maxScale])
 
   useEffect(() => {
     const element = stage.current
@@ -40,7 +40,7 @@ export default function ImageAttachmentPreview({ url, name, maxScale = 8 }: { ur
     const resize = new ResizeObserver(() => setView(v => contained(v.scale, v.x, v.y)))
     resize.observe(element)
     return () => { element.removeEventListener('wheel', wheel); resize.disconnect() }
-  }, [state, maxScale])
+  }, [state, zoom])
 
   return <div className="image-viewer">
     <div ref={stage} className="image-viewer-stage" data-zoomed={view.scale > 1}
