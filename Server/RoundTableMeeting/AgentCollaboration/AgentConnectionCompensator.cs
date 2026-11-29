@@ -11,8 +11,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentConnectionCompensator(IServiceScopeFactory scopeFactory, ILogger<AgentConnectionCompensator> logger) : IAgentConnectionCompensator
 {
+	/// <inheritdoc/>
 	public async Task<bool> DisconnectAsync(AgentConnectionRegistration registration, DateTimeOffset disconnectedAtUtc, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		try

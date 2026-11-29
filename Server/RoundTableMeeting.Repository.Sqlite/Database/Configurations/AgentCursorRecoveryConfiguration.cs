@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent游标恢复 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentCursorRecoveryConfiguration : IEntityTypeConfiguration<AgentContextCursor>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentContextCursor> builder)
     {
         builder.Property(x => x.RequiredReliabilityMode).HasMaxLength(32).HasDefaultValue("explicit_ack_v1");

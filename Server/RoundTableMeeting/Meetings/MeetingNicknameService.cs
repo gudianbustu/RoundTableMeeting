@@ -10,12 +10,30 @@ using RoundTableMeeting.RealtimeChat;
 
 namespace RoundTableMeeting.Meetings;
 
+/// <summary>会议昵称服务。</summary>
+/// <param name="meetings">会议仓储。</param>
+/// <param name="members">会议中的参会身份及成员状态仓储。</param>
+/// <param name="transactions">会议事务执行器。</param>
+/// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
+/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
 public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeetingParticipantRepository members,
     IMeetingTransactionRunner transactions, IUnitOfWork unitOfWork, IHubContext<MeetingChatHub> hub)
 {
+    /// <summary>修改真人参会者在会议中的显示名。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="name">目标名称。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>会议操作状态。</returns>
     public Task<MeetingOperationStatus> RenameHumanAsync(Guid meetingId, Guid userId, string name, CancellationToken ct)
         => RenameAsync(meetingId, member => member.UserId == userId && member.ParticipantType == ParticipantType.Human, name, ct);
 
+    /// <summary>修改 Agent 在会议中的显示名。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="participantId">参会者标识。</param>
+    /// <param name="name">目标名称。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>会议操作状态。</returns>
     public Task<MeetingOperationStatus> RenameAgentAsync(Guid meetingId, Guid participantId, string name, CancellationToken ct)
         => RenameAsync(meetingId, member => member.ID == participantId && member.ParticipantType == ParticipantType.Agent, name, ct);
 

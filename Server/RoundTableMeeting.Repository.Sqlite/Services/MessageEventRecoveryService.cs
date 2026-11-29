@@ -5,9 +5,11 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Repository.Sqlite.Services;
 
+/// <inheritdoc/>
 public sealed class MessageEventRecoveryService(RoundTableMeetingDbContext dbContext, TimeProvider timeProvider)
     : IMessageEventRecoveryService, IScopedDependency<IMessageEventRecoveryService>
 {
+    /// <inheritdoc/>
     public async Task<bool> ResumeAsync(Guid deliveryId, CancellationToken cancellationToken = default)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);

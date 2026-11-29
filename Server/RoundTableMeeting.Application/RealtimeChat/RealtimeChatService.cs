@@ -10,9 +10,24 @@ using RoundTableMeeting.Domain.UnitOfWork;
 using DomainAuthorKind = RoundTableMeeting.Domain.Enums.MessageAuthorKind;
 using TransportAuthorKind = RoundTableMeeting.Abstraction.Contracts.RealtimeChat.MessageAuthorKind;
 namespace RoundTableMeeting.Application.RealtimeChat;
+/// <summary>处理会议消息发送、历史读取和订阅授权。</summary>
+/// <param name="currentUser">当前用户上下文。</param>
+/// <param name="meetings">会议仓储。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
+/// <param name="messages">消息仓储。</param>
+/// <param name="runner">会议事务执行器。</param>
+/// <param name="appendCore">已解析的消息追加消息核心实现。</param>
+/// <param name="options">实时聊天配置项。</param>
+/// <param name="realtimeGate">会议实时并发访问控制。</param>
+/// <param name="lifecycleService">会议生命周期服务。</param>
+/// <param name="visibility">消息可见范围仓储。</param>
+/// <param name="mapper">映射器。</param>
+/// <param name="agentContext">Agent上下文。</param>
 public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetingRepository meetings, IMeetingParticipantRepository participants, IMessageRepository messages, IMeetingTransactionRunner runner, IResolvedMessageAppendCore appendCore, RealtimeChatOptions options, IMeetingRealtimeGate realtimeGate, IMeetingLifecycleService lifecycleService, IMessageVisibilityRepository visibility, VisibleMessageMapper mapper, MeetingAgentContext? agentContext = null) : IMessageLookupService, IScopedDependency<IMessageLookupService>, IMessageAppendService, IMessageHistoryService, IMeetingChatSubscriptionService, IScopedDependency<IMessageAppendService>, IScopedDependency<IMessageHistoryService>, IScopedDependency<IMeetingChatSubscriptionService>
 {
+    /// <inheritdoc/>
     public Task<MessageOperationResult<MessageDto>> AppendHumanAsync(Guid meetingId, SubmitMessageRequest request, CancellationToken ct = default) => AppendAsync(meetingId, request, DomainAuthorKind.Human, ct);
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<MessageDto>> AppendSystemAsync(Guid meetingId, SystemMessageSubmission submission, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(submission.Code) || string.IsNullOrWhiteSpace(submission.OccurrenceKey)) return Invalid<MessageDto>("submission");
@@ -66,6 +81,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
         }
     }
 
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<MessagePageDto>> GetPageAsync(Guid meetingId, MessagePageRequest request, CancellationToken ct = default)
     {
         var userId = currentUser.UserId.GetValueOrDefault(); if (userId == Guid.Empty && agentContext?.ParticipantFor(meetingId) is null) return new(MessageOperationStatus.Unauthenticated);
@@ -96,6 +112,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
         return new(MessageOperationStatus.Success, new(dtos, !request.AfterSequence.HasValue && more,
             request.AfterSequence.HasValue && more, first, last, first, last) { VisibleThroughSequence = through.Value });
     }
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<UnreadActivityDto>> GetUnreadActivityAsync(Guid meetingId, long? afterSequence, CancellationToken ct = default)
     {
         if (afterSequence < 0) return Invalid<UnreadActivityDto>("afterSequence");
@@ -113,6 +130,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
         return new(MessageOperationStatus.Success, new(member.ParticipantId, through, scopes));
     }
 
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<MeetingChatSubscriptionAccessDto>> AuthorizeAsync(Guid meetingId, Guid userId, CancellationToken ct = default)
     {
         if (userId == Guid.Empty) return new(MessageOperationStatus.Unauthenticated);
@@ -122,6 +140,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
         if (p.MembershipState == MeetingMembershipState.Left) return new(MessageOperationStatus.MembershipLeft);
         return new(MessageOperationStatus.Success, new(p.ID, await visibility.HighWatermarkAsync(meetingId, p.ID, ct)));
     }
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<MessageDto>> GetMessageAsync(Guid meetingId, Guid messageId, CancellationToken ct = default)
     {
         var userId = currentUser.UserId.GetValueOrDefault(); if (userId == Guid.Empty && agentContext?.ParticipantFor(meetingId) is null) return new(MessageOperationStatus.Unauthenticated);
@@ -132,6 +151,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
         var row = await visibility.FindAsync(meetingId, p.ID, messageId, p.LeftThroughSequence, ct);
         return row is null ? new(MessageOperationStatus.MessageNotFound) : new(MessageOperationStatus.Success, await mapper.MapAsync(row, ct));
     }
+    /// <inheritdoc/>
     public async Task<MessageOperationResult<SubmissionStatusDto>> GetSubmissionAsync(Guid meetingId, Guid submissionId, CancellationToken ct = default)
     {
         var userId = currentUser.UserId.GetValueOrDefault(); if (userId == Guid.Empty && agentContext?.ParticipantFor(meetingId) is null) return new(MessageOperationStatus.Unauthenticated);

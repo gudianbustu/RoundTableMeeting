@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent连接恢复 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentConnectionRecoveryConfiguration : IEntityTypeConfiguration<AgentConnectionSession>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentConnectionSession> builder)
     {
         builder.Property(x => x.ConnectionGeneration).HasDefaultValue(1L);

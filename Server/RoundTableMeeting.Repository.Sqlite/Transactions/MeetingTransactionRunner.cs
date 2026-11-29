@@ -12,10 +12,12 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Repository.Sqlite.Transactions;
 
+/// <inheritdoc/>
 public sealed class MeetingTransactionRunner(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork) : IMeetingTransactionRunner, IScopedDependency<IMeetingTransactionRunner>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRunner>
 {
 	private bool running;
 
+	/// <inheritdoc/>
 	public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		ArgumentNullException.ThrowIfNull(action, "action");

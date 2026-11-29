@@ -1,20 +1,43 @@
 namespace RoundTableMeeting.Domain.AgentCollaboration;
 
-/// <summary>Immutable metadata for rebuilding the exact context that was offered to an Agent.</summary>
+/// <summary>Immutable metadata for rebuilding the exact context that was offered to an Agent. Agent上下文窗口。</summary>
 public sealed record AgentContextWindow
 {
+    /// <summary>快照序号。</summary>
     public long SnapshotSequence { get; }
+    /// <summary>候选首个序号。</summary>
     public long? CandidateFirstSequence { get; }
+    /// <summary>候选最后一个序号。</summary>
     public long? CandidateLastSequence { get; }
+    /// <summary>已投递首个序号。</summary>
     public long? DeliveredFirstSequence { get; }
+    /// <summary>已投递最后一个序号。</summary>
     public long? DeliveredLastSequence { get; }
+    /// <summary>声明的字符最大返回条数。</summary>
     public int DeclaredCharacterLimit { get; }
+    /// <summary>已投递字符数量。</summary>
     public int DeliveredCharacterCount { get; }
+    /// <summary>返回的内容是否已截断。</summary>
     public bool Truncated { get; }
+    /// <summary>内容是否超出限制。</summary>
     public bool OverLimit { get; }
+    /// <summary>返回的内容是否已截断消息数量。</summary>
     public int TruncatedMessageCount { get; }
+    /// <summary>上下文格式版本。</summary>
     public string ContextFormatVersion { get; }
 
+    /// <summary>初始化Agent上下文窗口。</summary>
+    /// <param name="snapshotSequence">快照序号。</param>
+    /// <param name="candidateFirstSequence">候选首个序号。</param>
+    /// <param name="candidateLastSequence">候选最后一个序号。</param>
+    /// <param name="deliveredFirstSequence">已投递首个序号。</param>
+    /// <param name="deliveredLastSequence">已投递最后一个序号。</param>
+    /// <param name="declaredCharacterLimit">声明的字符最大返回条数。</param>
+    /// <param name="deliveredCharacterCount">已投递字符数量。</param>
+    /// <param name="truncated">返回的内容是否已截断。</param>
+    /// <param name="overLimit">内容是否超出限制。</param>
+    /// <param name="truncatedMessageCount">返回的内容是否已截断消息数量。</param>
+    /// <param name="contextFormatVersion">上下文格式版本。</param>
     public AgentContextWindow(long snapshotSequence, long? candidateFirstSequence, long? candidateLastSequence,
         long? deliveredFirstSequence, long? deliveredLastSequence, int declaredCharacterLimit,
         int deliveredCharacterCount, bool truncated, bool overLimit, int truncatedMessageCount, string contextFormatVersion)

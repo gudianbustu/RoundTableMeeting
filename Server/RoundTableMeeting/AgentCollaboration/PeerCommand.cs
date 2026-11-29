@@ -10,6 +10,28 @@ using RoundTableMeeting.Abstraction.Contracts.Meetings;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>对端要处理的命令。</summary>
+/// <param name="Room">房间。</param>
+/// <param name="MeetingCode">入会码。</param>
+/// <param name="DisplayName">显示名。</param>
+/// <param name="InvitationKey">邀请密钥。</param>
+/// <param name="MessageId">消息标识。</param>
+/// <param name="Content">正文。</param>
+/// <param name="AttachmentIds">随消息提交的附件标识列表。</param>
+/// <param name="ReplyToMessageId">被回复的消息标识。</param>
+/// <param name="AttachmentId">附件标识。</param>
+/// <param name="BeforeSequence">上界序号（不含）。</param>
+/// <param name="Limit">最大返回条数。</param>
+/// <param name="ClientSubmissionId">客户端为本次提交分配的幂等标识。</param>
+/// <param name="RecipientParticipantId">接收者参会者标识。</param>
+/// <param name="RecipientDisplayName">接收者显示名。</param>
+/// <param name="DraftId">草稿标识。</param>
+/// <param name="PartIndex">分片索引。</param>
+/// <param name="PartCount">分片数量。</param>
+/// <param name="TotalBytes">完整内容的字节数。</param>
+/// <param name="Destination">目的地。</param>
+/// <param name="OffsetBytes">从内容起始处计算的字节偏移量。</param>
+/// <param name="LimitBytes">单次读取的最大字节数。</param>
 public sealed record PeerCommand(string? Room = null, Guid MeetingCode = default, string? DisplayName = null,
     string? InvitationKey = null, Guid MessageId = default, string? Content = null, Guid[]? AttachmentIds = null,
     Guid? ReplyToMessageId = null, Guid? AttachmentId = null, long? BeforeSequence = null, int Limit = 5,

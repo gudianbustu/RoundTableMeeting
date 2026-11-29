@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 消息追加成功后持久化的事件 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MessageAppendedEventConfiguration : IEntityTypeConfiguration<MessageAppendedEvent>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<MessageAppendedEvent> builder)
     {
         builder.ToTable("MessageAppendedEvents");

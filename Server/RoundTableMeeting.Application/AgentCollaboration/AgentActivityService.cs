@@ -8,6 +8,7 @@ using RoundTableMeeting.Domain.UnitOfWork;
 
 namespace RoundTableMeeting.Application.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IAgentCollaborationRepository agents, IAgentRecoveryRepository recovery,
     IAgentConnectionRegistry registry, IAgentJoinCoordinator joins, AgentActivityTransactions transactions,
@@ -16,6 +17,7 @@ public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingPa
 {
     // Subscription owns the meeting shared gate. Participant locks prevent observing
     // an activation between its two commits. New roster members require a fresh pass.
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<AgentActivityDto>> ListAsync(Guid meetingId, CancellationToken cancellationToken = default)
     {
         while (true)
@@ -58,6 +60,7 @@ public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingPa
 
     // Event publication reads committed facts only. Agent operations still own their
     // participant lock here, so this path must not re-enter snapshot convergence.
+    /// <inheritdoc/>
     public async Task<AgentActivityDto?> FindAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default)
         => (await transactions.ReadPersistedAsync(meetingId, cancellationToken)).SingleOrDefault(item => item.ParticipantId == participantId);
 

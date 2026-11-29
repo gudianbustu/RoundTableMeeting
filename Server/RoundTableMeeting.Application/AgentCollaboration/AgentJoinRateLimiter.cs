@@ -6,6 +6,7 @@ using RoundTableMeeting.Abstraction.Services;
 
 namespace RoundTableMeeting.Application.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentJoinRateLimiter(AgentCollaborationOptions options, TimeProvider timeProvider)
     : IAgentJoinRateLimiter
 {
@@ -13,6 +14,7 @@ public sealed class AgentJoinRateLimiter(AgentCollaborationOptions options, Time
     private readonly object sync = new();
     private long lastCleanupTicks;
 
+    /// <inheritdoc/>
     public bool TryAcquire(
         string? sourceAddress,
         string? meetingCode,

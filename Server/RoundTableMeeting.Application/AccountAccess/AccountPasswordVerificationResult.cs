@@ -8,6 +8,8 @@ namespace RoundTableMeeting.Application.AccountAccess;
 /// </summary>
 public enum AccountPasswordVerificationResult
 {
+    /// <summary>输入或当前状态无效。</summary>
     Invalid,
+    /// <summary>操作成功。</summary>
     Success
 }

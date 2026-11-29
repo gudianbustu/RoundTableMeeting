@@ -16,6 +16,7 @@ public sealed class AuthenticationOptions
     /// <summary>管理员创建普通账号时使用的实例初始密码。</summary>
     public string? NewAccountInitialPassword { get; set; }
 
+    /// <summary>从配置中读取本组选项时使用的节名称。</summary>
     public const string SectionName = "Authentication";
 
     /// <summary>
@@ -33,6 +34,8 @@ public sealed class AuthenticationOptions
     /// <summary>
     /// 校验认证配置或登录输入
     /// </summary>
+    /// <param name="error">输出参数，校验失败时包含原因。</param>
+    /// <returns>输入和当前操作条件时为 true。</returns>
     public bool Validate(out string error)
     {
         error = string.Empty;

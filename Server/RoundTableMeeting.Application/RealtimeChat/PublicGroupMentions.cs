@@ -4,12 +4,19 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Application.RealtimeChat;
 
+/// <summary>公开分组提及记录。</summary>
 internal static partial class PublicGroupMentions
 {
     // Offsets returned by .NET regexes are UTF-16 offsets, just like individual mentions.
     [GeneratedRegex(@"@(所有人类|所有Agent|所有人)(?![^\s\p{P}\p{S}])", RegexOptions.CultureInvariant)]
     private static partial Regex Tokens();
 
+    /// <summary>展开群体提及所指向的参会者。</summary>
+    /// <param name="content">消息正文。</param>
+    /// <param name="personal">个人。</param>
+    /// <param name="members">会议成员仓储。</param>
+    /// <param name="hasGroup">是否包含群体提及。</param>
+    /// <returns>已解析的提及列表。</returns>
     public static IReadOnlyList<ParsedMention> Expand(string content, IReadOnlyList<ParsedMention> personal,
         IReadOnlyList<MeetingParticipant> members, out bool hasGroup)
     {

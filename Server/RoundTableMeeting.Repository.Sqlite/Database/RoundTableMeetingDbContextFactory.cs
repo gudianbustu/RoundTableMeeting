@@ -12,6 +12,7 @@ public sealed class RoundTableMeetingDbContextFactory : IDesignTimeDbContextFact
     /// <summary>
     /// 创建 EF Core 设计时上下文
     /// </summary>
+    /// <inheritdoc/>
     public RoundTableMeetingDbContext CreateDbContext(string[] args)
     {
         var connectionString = Environment.GetEnvironmentVariable("ROUND_TABLE_MEETING_DESIGN_TIME_CONNECTION")

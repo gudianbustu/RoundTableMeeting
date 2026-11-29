@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent恢复操作 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentRecoveryOperationConfiguration : IEntityTypeConfiguration<AgentRecoveryOperation>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentRecoveryOperation> builder)
     {
         builder.ToTable("AgentRecoveryOperations", table =>

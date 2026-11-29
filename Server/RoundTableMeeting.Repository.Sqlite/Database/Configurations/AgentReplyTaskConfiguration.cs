@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent回复任务 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentReplyTaskConfiguration : IEntityTypeConfiguration<AgentReplyTask>
 {
+	/// <inheritdoc/>
 	public void Configure(EntityTypeBuilder<AgentReplyTask> builder)
 	{
 		builder.ToTable("AgentReplyTasks", delegate(TableBuilder<AgentReplyTask> table)

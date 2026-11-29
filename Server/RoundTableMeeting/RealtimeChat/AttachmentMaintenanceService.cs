@@ -3,9 +3,15 @@ using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>附件维护服务。</summary>
+/// <param name="scopes">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="store">附件存储。</param>
+/// <param name="time">提供当前时间的时钟。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, IAttachmentStore store,
     TimeProvider time, ILogger<AttachmentMaintenanceService> logger) : BackgroundService
 {
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
@@ -16,6 +22,8 @@ public sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, IA
             catch (Exception ex) { logger.LogError("Attachment cleanup failed. ExceptionType: {ExceptionType}", ex.GetType().Name); }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+    /// <summary>清理已到期的附件记录和残留文件。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
     public async Task CleanAsync(CancellationToken ct)
     {
         var cutoff = time.GetUtcNow().AddHours(-24);

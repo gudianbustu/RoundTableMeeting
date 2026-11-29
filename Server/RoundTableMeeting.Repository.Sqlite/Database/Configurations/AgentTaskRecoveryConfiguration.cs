@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent任务恢复 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentTaskRecoveryConfiguration : IEntityTypeConfiguration<AgentReplyTask>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentReplyTask> builder)
     {
         builder.Property(x => x.StopReason).HasConversion<string>().HasMaxLength(32);

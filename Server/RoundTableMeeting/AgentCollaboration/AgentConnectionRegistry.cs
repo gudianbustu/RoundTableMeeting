@@ -2,6 +2,7 @@ using RoundTableMeeting.Abstraction.Services;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
 {
     private readonly Dictionary<McpTransportSessionKey, AgentConnectionRegistration> registrations = [];
@@ -10,6 +11,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
     private readonly Dictionary<McpTransportSessionKey, ReservationEntry> reservations = [];
     private readonly object sync = new();
 
+    /// <inheritdoc/>
     public async ValueTask<IAsyncDisposable> ReserveTransportAsync(
         McpTransportSessionKey transportSession, CancellationToken cancellationToken = default)
     {
@@ -33,6 +35,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         }
     }
 
+    /// <inheritdoc/>
     public bool TryActivate(McpTransportSessionKey transportSession,
         AgentConnectionRegistration registration, AgentConnectionRegistration? expectedPrevious)
     {
@@ -65,6 +68,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         return true;
     }
 
+    /// <inheritdoc/>
     public bool Retire(AgentConnectionRegistration registration)
     {
         CancellationTokenSource? cancellation;
@@ -80,6 +84,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         return true;
     }
 
+    /// <inheritdoc/>
     public CancellationToken GetBindingCancellationToken(
         McpTransportSessionKey transportSession, AgentConnectionRegistration registration)
     {
@@ -89,6 +94,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
                 : new CancellationToken(canceled: true);
     }
 
+    /// <inheritdoc/>
     public void TerminateMeeting(Guid meetingId)
     {
         List<CancellationTokenSource> cancellations = [];
@@ -104,11 +110,13 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         foreach (var cancellation in cancellations) CancelBinding(cancellation);
     }
 
+    /// <inheritdoc/>
     public bool ContainsTransport(McpTransportSessionKey transportSession)
     {
         lock (sync) return registrations.ContainsKey(transportSession) || terminated.ContainsKey(transportSession);
     }
 
+    /// <inheritdoc/>
     public bool IsRegistered(Guid meetingId, Guid participantId, Guid connectionSessionId, string transportBinding)
     {
         lock (sync)
@@ -117,11 +125,13 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
                 && registration.ConnectionSessionId == connectionSessionId && registration.TransportBinding == transportBinding);
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<AgentConnectionRegistration> ListRegistrations(Guid meetingId)
     {
         lock (sync) return registrations.Values.Where(registration => registration.MeetingId == meetingId).ToArray();
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<AgentConnectionRegistration> RemoveRegistrations(McpTransportSessionKey transportSession)
     {
         AgentConnectionRegistration? registration;
@@ -138,6 +148,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         return registration is null ? [] : [registration];
     }
 
+    /// <inheritdoc/>
     public bool TryGetRegistration(McpTransportSessionKey transportSession, out AgentConnectionRegistration registration)
     {
         lock (sync)
@@ -145,6 +156,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
                 || terminated.TryGetValue(transportSession, out registration!);
     }
 
+    /// <inheritdoc/>
     public bool TryRegister(McpTransportSessionKey transportSession, AgentConnectionRegistration registration)
     {
         if (!IsValid(transportSession, registration)) return false;
@@ -160,6 +172,7 @@ public sealed class AgentConnectionRegistry : IAgentConnectionRegistry
         }
     }
 
+    /// <inheritdoc/>
     public bool Unregister(McpTransportSessionKey transportSession, Guid connectionSessionId)
     {
         CancellationTokenSource? cancellation;

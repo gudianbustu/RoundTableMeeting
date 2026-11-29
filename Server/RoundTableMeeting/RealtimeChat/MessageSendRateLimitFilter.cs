@@ -5,12 +5,18 @@ using RoundTableMeeting.Errors;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>消息消息发送频率限制配置过滤器。</summary>
+/// <param name="limiter">频率限制器。</param>
+/// <param name="currentUser">当前用户上下文。</param>
+/// <param name="meetings">会议仓储。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
 public sealed class MessageSendRateLimitFilter(
     MessageSendRateLimiter limiter,
     ICurrentUserContext currentUser,
     IMeetingRepository meetings,
     IMeetingParticipantRepository participants) : IAsyncResourceFilter
 {
+    /// <inheritdoc/>
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         if (!currentUser.IsAuthenticated

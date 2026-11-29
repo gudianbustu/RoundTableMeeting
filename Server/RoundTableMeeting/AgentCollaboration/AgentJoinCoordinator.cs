@@ -2,11 +2,13 @@ using RoundTableMeeting.Abstraction.Services;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentJoinCoordinator : IAgentJoinCoordinator
 {
     private readonly Dictionary<string, Entry> locks = new(StringComparer.Ordinal);
     private readonly object sync = new();
 
+    /// <inheritdoc/>
     public async ValueTask<IAsyncDisposable> AcquireAsync(
         Guid meetingId,
         string normalizedDisplayName,

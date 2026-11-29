@@ -7,6 +7,8 @@ using RoundTableMeeting.Repository.Sqlite.Configuration;
 
 namespace RoundTableMeeting.Avatars;
 
+/// <summary>公开头像头像库。</summary>
+/// <param name="database">SQLite数据库配置项配置。</param>
 public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> database)
 {
     private readonly string connection = SqlitePathResolver.NormalizeConnectionString(database.Value.ConnectionString);

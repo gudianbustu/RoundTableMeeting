@@ -4,8 +4,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent协作边界 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentCollaborationBoundaryConfiguration : IEntityTypeConfiguration<AgentCollaborationBoundary>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentCollaborationBoundary> builder)
     {
         builder.ToTable("AgentCollaborationBoundaries", table => table.HasCheckConstraint(

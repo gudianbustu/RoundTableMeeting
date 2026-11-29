@@ -2,6 +2,7 @@ using System;
 
 namespace RoundTableMeeting.Abstraction.Services;
 
+/// <summary>用于标识 MCP 传输会话的键。</summary>
 public readonly record struct McpTransportSessionKey
 {
 	private readonly Guid value;
@@ -11,8 +12,11 @@ public readonly record struct McpTransportSessionKey
 		this.value = value;
 	}
 
+	/// <summary>是否为为空。</summary>
 	public bool IsEmpty => value == Guid.Empty;
 
+	/// <summary>取得用于存储和核对的会话绑定值。</summary>
+	/// <returns>用于存储并匹配传输会话的绑定值。</returns>
 	public string ToStorageBinding()
 	{
 		if (value == Guid.Empty)
@@ -23,6 +27,9 @@ public readonly record struct McpTransportSessionKey
 		return value.ToString("N");
 	}
 
+	/// <summary>从已有摘要构造传输会话键。</summary>
+	/// <param name="digest">摘要值。</param>
+	/// <returns>用于标识 MCP 传输会话的键。</returns>
 	public static McpTransportSessionKey FromDigest(ReadOnlySpan<byte> digest)
 	{
 		if (digest.Length < 16)
@@ -33,5 +40,6 @@ public readonly record struct McpTransportSessionKey
 		return new McpTransportSessionKey(new Guid(digest[..16]));
 	}
 
+	/// <inheritdoc/>
 	public override string ToString() => "mcp-session-key";
 }

@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 会议消息 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MeetingMessageConfiguration : IEntityTypeConfiguration<MeetingMessage>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<MeetingMessage> builder)
     {
         builder.ToTable("MeetingMessages", table =>

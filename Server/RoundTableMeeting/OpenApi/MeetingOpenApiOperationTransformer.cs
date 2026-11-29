@@ -3,8 +3,10 @@ using Microsoft.OpenApi;
 
 namespace RoundTableMeeting.OpenApi;
 
+/// <summary>会议打开API操作转换器。</summary>
 public sealed class MeetingOpenApiOperationTransformer : IOpenApiOperationTransformer
 {
+    /// <inheritdoc/>
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
         var path = context.Description.RelativePath?.TrimStart('/');

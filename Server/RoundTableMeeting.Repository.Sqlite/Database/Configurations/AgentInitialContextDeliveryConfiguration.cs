@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent初始上下文投递 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentInitialContextDeliveryConfiguration : IEntityTypeConfiguration<AgentInitialContextDelivery>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AgentInitialContextDelivery> builder)
     {
         builder.ToTable("AgentInitialContextDeliveries", table =>

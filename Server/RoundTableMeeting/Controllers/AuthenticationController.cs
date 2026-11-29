@@ -14,6 +14,7 @@ namespace RoundTableMeeting.Controllers;
 /// <summary>
 /// 处理登录、当前用户和退出登录请求
 /// </summary>
+/// <param name="authenticationService">身份验证服务。</param>
 [ApiController]
 [Route("api/auth")]
 [NoStoreResponse]
@@ -22,6 +23,9 @@ public sealed class AuthenticationController(AppAuthenticationService authentica
     /// <summary>
     /// 校验凭据并签发认证 Cookie
     /// </summary>
+    /// <param name="request">Login请求。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含验证登录请求并建立用户会话结果的 HTTP 响应。</returns>
     [HttpPost("login")]
     [AllowAnonymous]
     [RequireBrowserOrigin(true)]
@@ -39,6 +43,11 @@ public sealed class AuthenticationController(AppAuthenticationService authentica
         return await SignInUser(result.User!);
     }
 
+    /// <summary>处理 HTTP 账号注册请求。</summary>
+    /// <param name="request">Login请求。</param>
+    /// <param name="accounts">账号集合。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含处理 HTTP 账号注册请求结果的 HTTP 响应。</returns>
     [HttpPost("register")]
     [AllowAnonymous]
     [RequireBrowserOrigin(true)]
@@ -65,6 +74,8 @@ public sealed class AuthenticationController(AppAuthenticationService authentica
     /// <summary>
     /// 返回当前认证 Cookie 对应的用户
     /// </summary>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含读取当前登录用户信息结果的 HTTP 响应。</returns>
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType(typeof(CurrentUserDto), StatusCodes.Status200OK)]
@@ -84,6 +95,7 @@ public sealed class AuthenticationController(AppAuthenticationService authentica
     /// <summary>
     /// 清除当前认证 Cookie
     /// </summary>
+    /// <returns>包含结束当前登录会话结果的 HTTP 响应。</returns>
     [HttpPost("logout")]
     [AllowAnonymous]
     [RequireBrowserOrigin]

@@ -7,12 +7,14 @@ namespace RoundTableMeeting.Errors;
 /// <summary>
 /// 将未处理异常转换为统一 API 错误响应
 /// </summary>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class ApiExceptionHandler(
     ILogger<ApiExceptionHandler> logger) : IExceptionHandler
 {
     /// <summary>
     /// 记录异常并写入统一问题详情响应
     /// </summary>
+    /// <inheritdoc/>
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,

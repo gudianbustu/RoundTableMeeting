@@ -17,6 +17,7 @@ public sealed class SqliteConnectionInterceptor : DbConnectionInterceptor
     /// <summary>
     /// 为同步打开的 SQLite 连接设置参数
     /// </summary>
+    /// <inheritdoc/>
     public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
     {
         SetBusyTimeout(connection);
@@ -26,6 +27,7 @@ public sealed class SqliteConnectionInterceptor : DbConnectionInterceptor
     /// <summary>
     /// 为异步打开的 SQLite 连接设置忙等待超时
     /// </summary>
+    /// <inheritdoc/>
     public override async Task ConnectionOpenedAsync(
         DbConnection connection,
         ConnectionEndEventData eventData,

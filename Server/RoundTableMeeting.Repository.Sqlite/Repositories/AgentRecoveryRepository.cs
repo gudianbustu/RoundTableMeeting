@@ -8,12 +8,15 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
+/// <inheritdoc/>
 public sealed class AgentRecoveryRepository(RoundTableMeetingDbContext db)
     : IAgentRecoveryRepository, IScopedDependency<IAgentRecoveryRepository>
 {
+    /// <inheritdoc/>
     public Task<AgentConnectionSession?> FindConnectionAsync(Guid connectionSessionId, CancellationToken cancellationToken = default)
         => db.AgentConnectionSessions.AsNoTracking().SingleOrDefaultAsync(item => item.ID == connectionSessionId, cancellationToken);
 
+    /// <inheritdoc/>
     public async Task<bool> SupersedeAsync(AgentConnectionFence fence, Guid replacementId, DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
@@ -38,6 +41,7 @@ public sealed class AgentRecoveryRepository(RoundTableMeetingDbContext db)
             """, cancellationToken) == 1;
     }
 
+    /// <inheritdoc/>
     public async Task<bool> DisconnectAsync(AgentConnectionFence fence, string reason, DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
@@ -54,6 +58,7 @@ public sealed class AgentRecoveryRepository(RoundTableMeetingDbContext db)
             """, cancellationToken) == 1;
     }
 
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<AgentConnectionSession>> ListUnsettledBatchAsync(Guid? afterId, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);

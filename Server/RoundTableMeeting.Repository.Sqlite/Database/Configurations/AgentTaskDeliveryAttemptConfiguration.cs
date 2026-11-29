@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 一次 Agent 任务投递的持久化记录 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentTaskDeliveryAttemptConfiguration : IEntityTypeConfiguration<AgentTaskDeliveryAttempt>
 {
+	/// <inheritdoc/>
 	public void Configure(EntityTypeBuilder<AgentTaskDeliveryAttempt> builder)
 	{
 		builder.ToTable("AgentTaskDeliveryAttempts", delegate(TableBuilder<AgentTaskDeliveryAttempt> table)

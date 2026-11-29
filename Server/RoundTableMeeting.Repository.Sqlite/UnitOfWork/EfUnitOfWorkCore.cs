@@ -7,24 +7,31 @@ namespace RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 /// <summary>
 /// 适配 EF Core 实体状态和工作单元操作
 /// </summary>
+/// <typeparam name="TDbContext">承载实体变更的 EF Core 上下文类型。</typeparam>
+/// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
 internal sealed class EfUnitOfWorkCore<TDbContext>(TDbContext dbContext) where TDbContext : DbContext
 {
     /// <summary>
     /// 登记实体新增操作
     /// </summary>
+    /// <param name="entity">要登记的实体。</param>
     public void RegisterAdd(IEntity<Guid> entity) => SetState(entity, Registration.Add);
     /// <summary>
     /// 登记实体修改操作
     /// </summary>
+    /// <param name="entity">要登记的实体。</param>
     public void RegisterEdit(IEntity<Guid> entity) => SetState(entity, Registration.Edit);
     /// <summary>
     /// 登记实体删除操作
     /// </summary>
+    /// <param name="entity">要登记的实体。</param>
     public void RegisterDelete(IEntity<Guid> entity) => SetState(entity, Registration.Delete);
 
     /// <summary>
     /// 提交工作单元中的实体变更
     /// </summary>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>实际保存的实体状态项数量。</returns>
     public async Task<int> CommitAsync(CancellationToken cancellationToken = default)
     {
         try

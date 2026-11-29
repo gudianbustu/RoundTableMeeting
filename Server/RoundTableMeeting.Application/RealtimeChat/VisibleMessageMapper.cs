@@ -3,8 +3,18 @@ using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 namespace RoundTableMeeting.Application.RealtimeChat;
+/// <summary>可见消息映射器。</summary>
+/// <param name="messages">消息仓储。</param>
+/// <param name="attachments">会议附件仓储。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
+/// <param name="discussion">会议讨论仓储。</param>
+/// <param name="avatars">头像仓储；没有匹配结果时为 null。</param>
 public sealed class VisibleMessageMapper(IMessageRepository messages, IMeetingAttachmentRepository attachments, IMeetingParticipantRepository participants, IMeetingDiscussionRepository discussion, IAvatarRepository? avatars = null) : IScopedDependency<VisibleMessageMapper>
 {
+    /// <summary>将可见消息记录转换为返回给参会者的消息详情。</summary>
+    /// <param name="row">数据行。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含正文和相关显示信息的消息详情。</returns>
     public async Task<MessageDto> MapAsync(VisibleMessage row, CancellationToken ct = default)
     {
         var m = row.Message;

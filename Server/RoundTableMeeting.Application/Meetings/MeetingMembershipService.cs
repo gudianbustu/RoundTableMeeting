@@ -9,14 +9,17 @@ using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.Application.Meetings;
 
+/// <inheritdoc/>
 public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IMessageVisibilityRepository visibility, IMeetingLifecycleRepository lifecycle, IMeetingTransactionRunner runner,
     IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options)
     : IMeetingMembershipService, IScopedDependency<IMeetingMembershipService>
 {
+    /// <inheritdoc/>
     public Task<MeetingOperationResult<MeetingMembershipDto>> LeaveAsync(Guid meetingId, Guid participantId, Guid operationId, CancellationToken cancellationToken = default)
         => EndMembershipAsync(meetingId, participantId, operationId, null, cancellationToken);
 
+    /// <inheritdoc/>
     public Task<MeetingOperationResult<MeetingMembershipDto>> RemoveAsync(Guid meetingId, Guid requesterUserId, Guid participantId, Guid operationId, CancellationToken ct)
         => EndMembershipAsync(meetingId, participantId, operationId, requesterUserId, ct);
 

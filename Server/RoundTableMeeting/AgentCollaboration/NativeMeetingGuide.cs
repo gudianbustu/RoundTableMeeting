@@ -1,5 +1,6 @@
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>原生会议使用说明。</summary>
 internal static class NativeMeetingGuide
 {
     internal const string Path = "/agent/0.1.0/native-guide.txt";

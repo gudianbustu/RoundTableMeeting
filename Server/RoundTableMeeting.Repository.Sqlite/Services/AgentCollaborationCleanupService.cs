@@ -6,9 +6,11 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Repository.Sqlite.Services;
 
+/// <inheritdoc/>
 public sealed class AgentCollaborationCleanupService(RoundTableMeetingDbContext dbContext)
     : IAgentCollaborationCleanupService, IScopedDependency<IAgentCollaborationCleanupService>
 {
+    /// <inheritdoc/>
     public async Task DeleteForMeetingAsync(Guid meetingId, DateTimeOffset cancelledAtUtc, CancellationToken cancellationToken = default)
     {
         if (dbContext.Database.CurrentTransaction is null)

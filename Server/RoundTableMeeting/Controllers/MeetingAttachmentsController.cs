@@ -12,6 +12,9 @@ using RoundTableMeeting.Errors;
 using RoundTableMeeting.RealtimeChat;
 namespace RoundTableMeeting.Controllers;
 
+/// <summary>提供会议附件列表相关的 HTTP 接口。</summary>
+/// <param name="attachments">附件服务。</param>
+/// <param name="options">附件配置项配置。</param>
 [ApiController, Authorize, NoStoreResponse]
 [ProducesResponseType(typeof(ApiProblemDetails), 400)]
 [ProducesResponseType(typeof(ApiProblemDetails), 401)]
@@ -23,6 +26,11 @@ namespace RoundTableMeeting.Controllers;
 [Route("api/meetings/{meetingId:guid}/attachments")]
 public sealed class MeetingAttachmentsController(IAttachmentService attachments, IOptions<AttachmentOptions> options) : ControllerBase
 {
+    /// <summary>接收并保存会议附件。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="uploadRequestId">上传请求标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含接收并保存会议附件结果的 HTTP 响应。</returns>
     [HttpPost, RequireBrowserOrigin(false), DisableRequestSizeLimit, StreamingUpload]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(AttachmentDto), StatusCodes.Status200OK)]
@@ -64,6 +72,11 @@ public sealed class MeetingAttachmentsController(IAttachmentService attachments,
         catch (InvalidDataException) { return Error("validation_failed", 400); }
         catch (IOException) { return Error("invalid_multipart", 400); }
     }
+    /// <summary>列出可访问的条目。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="request">消息分页请求。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含列出可访问的条目结果的 HTTP 响应。</returns>
     [HttpGet]
     [ProducesResponseType(typeof(AttachmentPageDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> List(Guid meetingId, [FromQuery] MessagePageRequest request, CancellationToken ct)
@@ -71,6 +84,12 @@ public sealed class MeetingAttachmentsController(IAttachmentService attachments,
         try { return Ok(await attachments.ListAsync(meetingId, request, ct)); }
         catch (AttachmentOperationException ex) { return Error(ex.Code, ex.Status, ex.LimitBytes); }
     }
+    /// <summary>读取附件内容。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="attachmentId">附件标识。</param>
+    /// <param name="mode">模式。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含读取附件内容结果的 HTTP 响应。</returns>
     [HttpGet("{attachmentId:guid}/content")]
     public async Task<IActionResult> Content(Guid meetingId, Guid attachmentId, [FromQuery] string mode = "download", CancellationToken ct = default)
     {
@@ -98,6 +117,8 @@ public sealed class MeetingAttachmentsController(IAttachmentService attachments,
         }
         catch (AttachmentOperationException ex) { return Error(ex.Code, ex.Status, ex.LimitBytes); }
     }
+    /// <summary>读取支持的通信能力。</summary>
+    /// <returns>包含读取支持的通信能力结果的 HTTP 响应。</returns>
     [HttpGet("/api/system/capabilities")]
     [ProducesResponseType(typeof(CommunicationCapabilitiesDto), StatusCodes.Status200OK)]
     public IActionResult Capabilities() => Ok(new CommunicationCapabilitiesDto("participant-sequence-v2", options.Value.MaxFileBytes, "bytes", true));

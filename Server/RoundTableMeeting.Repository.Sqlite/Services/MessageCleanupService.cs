@@ -6,8 +6,10 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Repository.Sqlite.Services;
 
+/// <inheritdoc/>
 public sealed class MessageCleanupService(RoundTableMeetingDbContext dbContext) : IMessageCleanupService, IScopedDependency<IMessageCleanupService>
 {
+    /// <inheritdoc/>
     public async Task DeleteForMeetingAsync(Guid meetingId, CancellationToken cancellationToken = default)
     {
         await dbContext.MessageEventDeliveries

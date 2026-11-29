@@ -3,9 +3,17 @@ using Microsoft.AspNetCore.Mvc;
 using RoundTableMeeting.Abstraction.Services;
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>提供MCP附件传输相关的 HTTP 接口。</summary>
+/// <param name="tickets">票据集合。</param>
+/// <param name="sessions">会话集合。</param>
+/// <param name="attachments">附件服务。</param>
 [ApiController, AllowAnonymous, Route("mcp-files")]
 public sealed class McpAttachmentTransferController(McpTransferTickets tickets, CurrentMcpSessionService sessions, IAttachmentService attachments) : ControllerBase
 {
+    /// <summary>接收并保存会议附件。</summary>
+    /// <param name="uploadRequestId">上传请求标识。</param>
+    /// <param name="name">目标名称。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
     [HttpPost, DisableRequestSizeLimit]
     public Task Upload([FromQuery] Guid uploadRequestId, [FromQuery] string name, CancellationToken ct)
         => Transfer("POST", async (binding, meetingId, token) =>
@@ -14,6 +22,8 @@ public sealed class McpAttachmentTransferController(McpTransferTickets tickets, 
             await Response.WriteAsJsonAsync(result, token);
         }, ct);
 
+    /// <summary>下载获准访问的附件。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
     [HttpGet]
     public Task Download(CancellationToken ct) => Transfer("GET", async (binding, meetingId, token) =>
     {

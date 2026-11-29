@@ -11,6 +11,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Database;
 /// <summary>
 /// 初始化 SQLite 数据库并校验关键参数
 /// </summary>
+/// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
+/// <param name="options">SQLite数据库配置项配置。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class SqliteDatabaseInitializer(
     RoundTableMeetingDbContext dbContext,
     IOptions<SqliteDatabaseOptions> options,
@@ -20,6 +23,7 @@ public sealed class SqliteDatabaseInitializer(
     /// <summary>
     /// 创建目录、应用迁移并校验 SQLite 参数
     /// </summary>
+    /// <inheritdoc/>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         var normalizedConnectionString = SqlitePathResolver.NormalizeConnectionString(options.Value.ConnectionString);

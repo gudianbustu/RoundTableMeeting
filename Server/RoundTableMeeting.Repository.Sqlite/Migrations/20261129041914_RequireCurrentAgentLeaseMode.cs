@@ -2,10 +2,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace RoundTableMeeting.Repository.Sqlite.Migrations;
 
+/// <summary>迁移数据库以支持要求当前Agent租约模式。</summary>
 public partial class RequireCurrentAgentLeaseMode : Migration
 {
+    /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder) => Rebuild(migrationBuilder, current: true);
 
+    /// <inheritdoc/>
     protected override void Down(MigrationBuilder migrationBuilder) => Rebuild(migrationBuilder, current: false);
 
     private static void Rebuild(MigrationBuilder migrationBuilder, bool current)

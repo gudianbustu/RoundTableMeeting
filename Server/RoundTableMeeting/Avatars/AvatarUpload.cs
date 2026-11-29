@@ -2,10 +2,15 @@ using SkiaSharp;
 
 namespace RoundTableMeeting.Avatars;
 
+/// <summary>头像上传。</summary>
 internal static class AvatarUpload
 {
     internal const int MaxBytes = 2 * 1024 * 1024;
 
+    /// <summary>读取指定范围的数据。</summary>
+    /// <param name="file">文件。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>二进制数据；没有匹配结果时为 null。</returns>
     public static async Task<byte[]?> ReadAsync(IFormFile file, CancellationToken ct)
     {
         if (file.Length is <= 0 or > MaxBytes) return null;

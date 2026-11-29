@@ -10,6 +10,7 @@ using RoundTableMeeting.Abstraction.Contracts.Meetings;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>跨站会议请求的 HTTP 传输。</summary>
 public sealed class PeerTransport : IDisposable
 {
     private readonly HashSet<Uri> trusted;
@@ -18,9 +19,16 @@ public sealed class PeerTransport : IDisposable
     private readonly IDataProtector files;
     private readonly TimeProvider clock;
     private readonly long fileLimit;
+    /// <summary>公开站点。</summary>
     public Uri? PublicSite { get; }
     internal sealed record FileRoute(string Site, string Secret, string Method, DateTimeOffset ExpiresAt, long Limit);
 
+    /// <summary>初始化跨站会议请求的 HTTP 传输。</summary>
+    /// <param name="config">映射配置。</param>
+    /// <param name="address">地址。</param>
+    /// <param name="protection">业务数据保护器Provider。</param>
+    /// <param name="clock">时钟。</param>
+    /// <param name="limits">附件配置项配置。</param>
     public PeerTransport(IConfiguration config, MeetingSiteAddress address, IDataProtectionProvider protection, TimeProvider clock, IOptions<AttachmentOptions> limits)
     {
         this.clock = clock;
@@ -32,6 +40,9 @@ public sealed class PeerTransport : IDisposable
         trustedClient = Client(true);
     }
 
+    /// <summary>规范化对端站点地址。</summary>
+    /// <param name="value">需要规范化的。</param>
+    /// <returns>用于访问对端站点的规范化地址。</returns>
     public static Uri Normalize(string value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")
@@ -84,6 +95,13 @@ public sealed class PeerTransport : IDisposable
         return publicClient;
     }
 
+    /// <summary>向目标站点调用指定会议操作。</summary>
+    /// <typeparam name="T">操作返回的数据类型。</typeparam>
+    /// <param name="destination">目的地。</param>
+    /// <param name="operation">需要执行的操作。</param>
+    /// <param name="command">要处理的命令。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>业务回调的返回值。</returns>
     public async Task<T> Call<T>(string destination, string operation, PeerCommand command, CancellationToken ct)
     {
         var site = Normalize(destination);
@@ -106,7 +124,14 @@ public sealed class PeerTransport : IDisposable
         catch (NotSupportedException) { throw new McpException("invalid_peer_response"); }
     }
 
+    /// <summary>对端错误。</summary>
+    /// <param name="Code">代码。</param>
     public sealed record PeerError(string Code);
+    /// <summary>将传输票据包装为可在对应站点使用的凭据。</summary>
+    /// <param name="site">站点。</param>
+    /// <param name="ticket">票据。</param>
+    /// <param name="pathBase">路径基础。</param>
+    /// <returns>MCP传输票据。</returns>
     public McpTransferTicket WrapTicket(string site, McpTransferTicket ticket, string pathBase)
     {
         if (ticket.Method is not ("GET" or "POST") || ticket.ExpiresAt <= clock.GetUtcNow() || ticket.MaxFileBytes <= 0)
@@ -125,5 +150,6 @@ public sealed class PeerTransport : IDisposable
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException) { return null; }
     }
 
+    /// <inheritdoc/>
     public void Dispose() { publicClient.Dispose(); trustedClient.Dispose(); }
 }

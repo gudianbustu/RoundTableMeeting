@@ -7,11 +7,14 @@ namespace RoundTableMeeting.Authentication;
 /// <summary>
 /// 校验浏览器来源和请求媒体类型
 /// </summary>
+/// <param name="next">下一次。</param>
+/// <param name="options">身份验证配置配置。</param>
 public sealed class OriginValidationMiddleware(RequestDelegate next, IOptions<AuthenticationOptions> options)
 {
     /// <summary>
     /// 执行来源校验和后续中间件调用
     /// </summary>
+    /// <param name="context">本次操作的调用上下文。</param>
     public async Task InvokeAsync(HttpContext context)
     {
         var endpoint = context.GetEndpoint();

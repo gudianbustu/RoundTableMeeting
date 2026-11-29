@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent 在会议中持久化的连接和活动位置 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentContextCursorConfiguration : IEntityTypeConfiguration<AgentContextCursor>
 {
+	/// <inheritdoc/>
 	public void Configure(EntityTypeBuilder<AgentContextCursor> builder)
 	{
 		builder.ToTable("AgentContextCursors", delegate(TableBuilder<AgentContextCursor> table)

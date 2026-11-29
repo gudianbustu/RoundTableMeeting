@@ -10,4 +10,6 @@ using RoundTableMeeting.Errors;
 
 namespace RoundTableMeeting.Controllers;
 
+/// <summary>已选头像结果。</summary>
+/// <param name="AvatarUrl">头像地址。</param>
 public sealed record SelectedAvatarResult(string AvatarUrl);

@@ -36,8 +36,12 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Hosting;
 
+/// <summary>服务集合扩展方法。</summary>
 public static class ServiceCollectionExtensions
 {
+	/// <summary>注册会议服务、传输协议、持久化和认证依赖。</summary>
+	/// <param name="builder">用于注册和配置服务的构建器。</param>
+	/// <returns>WebApplication用于注册和配置服务的构建器。</returns>
 	public static WebApplicationBuilder AddRoundTableMeetingServices(this WebApplicationBuilder builder)
 	{
 		builder.Services.AddAutoService(typeof(RoundTableMeeting.Application.AssemblyMarker).Assembly, typeof(RoundTableMeeting.Repository.Sqlite.AssemblyMarker).Assembly);

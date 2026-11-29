@@ -6,12 +6,14 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentActivityNotifier(
     IHubContext<MeetingChatHub> hub,
     IServiceScopeFactory scopes,
     IMeetingRealtimeGate gate,
     ILogger<AgentActivityNotifier> logger) : IAgentActivityNotifier
 {
+    /// <inheritdoc/>
     public async Task NotifyAsync(AgentActivityDto activity, bool notifyPresence = false, CancellationToken cancellationToken = default)
     {
         try

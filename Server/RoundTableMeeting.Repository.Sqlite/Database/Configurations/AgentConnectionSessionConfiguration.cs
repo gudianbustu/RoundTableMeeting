@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 Agent 在会议中的连接会话 的 SQLite 表结构、字段和约束。</summary>
 public sealed class AgentConnectionSessionConfiguration : IEntityTypeConfiguration<AgentConnectionSession>
 {
+	/// <inheritdoc/>
 	public void Configure(EntityTypeBuilder<AgentConnectionSession> builder)
 	{
 		builder.ToTable("AgentConnectionSessions", delegate(TableBuilder<AgentConnectionSession> table)

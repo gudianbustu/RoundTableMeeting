@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 消息正文中的参会者提及 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MessageMentionConfiguration : IEntityTypeConfiguration<MessageMention>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<MessageMention> builder)
     {
         builder.ToTable("MessageMentions", table => table.HasCheckConstraint("CK_MessageMentions_Range", "StartOffset >= 0 AND Length > 1"));

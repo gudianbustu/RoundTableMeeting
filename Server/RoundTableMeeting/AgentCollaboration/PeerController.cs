@@ -6,9 +6,16 @@ using ModelContextProtocol;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>提供对端相关的 HTTP 接口。</summary>
+/// <param name="peers">用于跨站调用的传输服务。</param>
 [ApiController, AllowAnonymous, ApiExplorerSettings(IgnoreApi = true)]
 public sealed class PeerController(PeerTransport peers) : ControllerBase
 {
+    /// <summary>接收并执行跨站会议命令。</summary>
+    /// <param name="operation">需要执行的操作。</param>
+    /// <param name="command">要处理的命令。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含接收并执行跨站会议命令结果的 HTTP 响应。</returns>
     [HttpPost("roundtable-peer/v1/{operation}")]
     public async Task<IActionResult> Command(string operation, [FromBody] PeerCommand command, CancellationToken ct)
     {
@@ -52,6 +59,10 @@ public sealed class PeerController(PeerTransport peers) : ControllerBase
         { return BadRequest(new PeerTransport.PeerError(e is McpException ? e.Message : "invalid_invitation")); }
     }
 
+    /// <summary>转发会议附件传输请求。</summary>
+    /// <param name="uploadRequestId">上传请求标识。</param>
+    /// <param name="name">目标名称。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
     [HttpGet("roundtable-peer-files"), HttpPost("roundtable-peer-files"), DisableRequestSizeLimit]
     public async Task RelayFile([FromQuery] Guid? uploadRequestId, [FromQuery] string? name, CancellationToken ct)
     {

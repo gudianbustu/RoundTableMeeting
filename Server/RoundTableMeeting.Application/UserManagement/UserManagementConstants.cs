@@ -5,5 +5,6 @@ namespace RoundTableMeeting.Application.UserManagement;
 /// </summary>
 internal static class UserManagementConstants
 {
+    /// <summary>重置密码。</summary>
     public const string ResetPassword = "123456";
 }

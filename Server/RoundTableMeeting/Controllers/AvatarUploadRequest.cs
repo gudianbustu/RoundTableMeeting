@@ -10,4 +10,7 @@ using RoundTableMeeting.Errors;
 
 namespace RoundTableMeeting.Controllers;
 
-public sealed class AvatarUploadRequest { public required IFormFile File { get; init; } }
+/// <summary>调用方提交的头像上传请求参数。</summary>
+public sealed class AvatarUploadRequest {
+    /// <summary>文件。</summary>
+    public required IFormFile File { get; init; } }

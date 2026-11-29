@@ -8,9 +8,11 @@ namespace RoundTableMeeting.Abstraction.Contracts.UserManagement;
 /// </summary>
 public sealed class CreateUserRequest
 {
+    /// <summary>用户名。</summary>
     [Required, StringLength(128)]
     public string? Username { get; init; }
 
+    /// <summary>昵称。</summary>
     [Required, StringLength(64)]
     public string? Nickname { get; init; }
 

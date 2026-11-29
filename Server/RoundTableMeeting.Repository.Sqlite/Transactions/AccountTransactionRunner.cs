@@ -9,11 +9,13 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 namespace RoundTableMeeting.Repository.Sqlite.Transactions;
 
 /// <summary>取得 SQLite 写锁后读取账号状态，并统一提交或回滚全部账号写入。</summary>
+/// <inheritdoc/>
 public sealed class AccountTransactionRunner(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork)
     : IAccountTransactionRunner, IScopedDependency<IAccountTransactionRunner>
 {
     private bool running;
 
+    /// <inheritdoc/>
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);

@@ -3,8 +3,10 @@ using System.Text;
 using RoundTableMeeting.Domain.Entities;
 namespace RoundTableMeeting.Application.RealtimeChat;
 
+/// <inheritdoc/>
 public sealed class MessageMentionParser : IMessageMentionParser
 {
+    /// <inheritdoc/>
     public IReadOnlyList<ParsedMention> Parse(string content, IReadOnlyList<MentionParticipant> participants, IReadOnlyList<RoundTableMeeting.Abstraction.Contracts.RealtimeChat.MentionCandidateDto>? candidates = null)
     {
         var parsed = ParseText(content, participants);

@@ -30,6 +30,8 @@ public sealed class SqliteDatabaseAvailabilityChecker : IDatabaseAvailabilityChe
     /// <summary>
     /// 使用两秒内部超时初始化生产探测器
     /// </summary>
+    /// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
+    /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
     public SqliteDatabaseAvailabilityChecker(
         RoundTableMeetingDbContext dbContext,
         ILogger<SqliteDatabaseAvailabilityChecker> logger)
@@ -55,6 +57,7 @@ public sealed class SqliteDatabaseAvailabilityChecker : IDatabaseAvailabilityChe
     /// <summary>
     /// 返回数据库可用性探测结果
     /// </summary>
+    /// <inheritdoc/>
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

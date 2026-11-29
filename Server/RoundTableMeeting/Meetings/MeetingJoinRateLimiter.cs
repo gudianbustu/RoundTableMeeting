@@ -3,11 +3,19 @@ using Microsoft.Extensions.Options;
 
 namespace RoundTableMeeting.Meetings;
 
+/// <summary>会议加入频率限制器。</summary>
+/// <param name="options">会议加入频率限制配置项配置。</param>
+/// <param name="timeProvider">提供当前时间的时钟。</param>
 public sealed class MeetingJoinRateLimiter(IOptions<MeetingJoinRateLimitOptions> options, TimeProvider timeProvider)
 {
     private readonly ConcurrentDictionary<string, Counter> counters = new();
     private long lastCleanupTicks;
 
+    /// <summary>检查限流窗口并尝试取得操作配额。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="source">待读取的输入流。</param>
+    /// <param name="retryAfterSeconds">被限流时建议等待的秒数。</param>
+    /// <returns>请求获准时为 true；超限时为 false。</returns>
     public bool TryAcquire(Guid userId, string? source, out int retryAfterSeconds)
     {
         var settings = options.Value;

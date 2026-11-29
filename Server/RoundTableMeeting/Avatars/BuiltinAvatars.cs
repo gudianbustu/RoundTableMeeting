@@ -2,8 +2,10 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.Avatars;
 
+/// <summary>内置头像库。</summary>
 internal static class BuiltinAvatars
 {
+    /// <summary>全部条目。</summary>
     public static IReadOnlyList<AvatarEntry> All { get; } = [
         Item("gpt", "GPT"), Item("claude", "Claude"), Item("gemini", "Gemini"), Item("deepseek", "DeepSeek"),
         Item("qwen", "通义千问"), Item("llama", "Llama"), Item("mistral", "Mistral"), Item("grok", "Grok"),

@@ -7,10 +7,12 @@ using RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
+/// <inheritdoc/>
 public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRepository, IScopedDependency<IAvatarRepository>
 {
     private static AvatarEntry Entry(string id, string name) => new(id, name, $"/api/avatars/{id}/image", "uploaded");
 
+    /// <inheritdoc/>
     public async Task<AvatarEntry> SaveUploadAsync(string name, byte[] png, Guid ownerId, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -23,18 +25,21 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
         return entry;
     }
 
+    /// <inheritdoc/>
     public Task<AvatarImage?> ReadImageAsync(string id, Guid viewer, CancellationToken ct) =>
         db.Set<AvatarAsset>().Where(a => a.Id == id && (a.OwnerId == null || a.OwnerId == viewer ||
             db.Set<MeetingParticipant>().Any(owner => owner.UserId == a.OwnerId &&
                 db.Set<MeetingParticipant>().Any(reader => reader.MeetingId == owner.MeetingId && reader.UserId == viewer))))
             .Select(a => new AvatarImage(a.Png, a.OwnerId)).SingleOrDefaultAsync(ct);
 
+    /// <inheritdoc/>
     public Task SetAccountAsync(Guid userId, string url, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO AvatarSelections (OwnerId, IsAccount, Url) VALUES ({userId}, 1, {url})
             ON CONFLICT(OwnerId, IsAccount) DO UPDATE SET Url=excluded.Url
             """, ct);
 
+    /// <inheritdoc/>
     public Task<string?> GetAccountAsync(Guid userId, CancellationToken ct) =>
         db.Set<AvatarSelection>().Where(x => x.IsAccount && x.OwnerId == userId).Select(x => x.Url).SingleOrDefaultAsync(ct);
 
@@ -45,19 +50,23 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
         where p.MeetingId == meetingId
         select color;
 
+    /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<Guid, ParticipantAvatar>> GetMeetingAsync(Guid meetingId, CancellationToken ct) =>
         await Participants(meetingId).AsNoTracking().ToDictionaryAsync(x => x.ParticipantId, x => new ParticipantAvatar(x.Url, x.Slot), ct);
 
+    /// <inheritdoc/>
     public Task<ParticipantAvatar?> GetParticipantAsync(Guid meetingId, Guid participantId, CancellationToken ct) =>
         Participants(meetingId).Where(x => x.ParticipantId == participantId)
             .Select(x => new ParticipantAvatar(x.Url, x.Slot)).SingleOrDefaultAsync(ct);
 
+    /// <inheritdoc/>
     public async Task CreateInvitationAsync(Guid meetingId, string normalizedName, string digest, string url, CancellationToken ct)
     {
         db.Add(new AvatarInvitation { MeetingId = meetingId, NormalizedName = normalizedName, Digest = digest, Url = url });
         await db.SaveChangesAsync(ct);
     }
 
+    /// <inheritdoc/>
     public async Task<bool> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct)
     {
         var invite = await db.Set<AvatarInvitation>().AsTracking().SingleOrDefaultAsync(x => x.Digest == digest, ct);

@@ -12,18 +12,22 @@ using DomainAuthorKind = RoundTableMeeting.Domain.Enums.MessageAuthorKind;
 using TransportAuthorKind = RoundTableMeeting.Abstraction.Contracts.RealtimeChat.MessageAuthorKind;
 namespace RoundTableMeeting.Application.RealtimeChat;
 
+/// <inheritdoc/>
 public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IMessageRepository messages, IMessageVisibilityRepository visibility, IMeetingAttachmentRepository attachments,
     IUnitOfWork unitOfWork, IMeetingDiscussionRepository discussion, IMessageMentionParser parser, IMessageEventConsumerCatalog consumerCatalog,
     RealtimeChatOptions options, TimeProvider timeProvider) : IResolvedMessageAppendCore
 {
+    /// <inheritdoc/>
     public Task<ResolvedMessageAppendResult> AppendAgentAsync(Guid meetingId, Guid participantId, string authorDisplayName,
         string content, Guid clientSubmissionId, CancellationToken cancellationToken = default)
         => AppendAsync(meetingId, new(participantId, authorDisplayName, TransportAuthorKind.Agent), content, clientSubmissionId, cancellationToken: cancellationToken);
+    /// <inheritdoc/>
     public Task<ResolvedMessageAppendResult> AppendAsync(Guid meetingId, ResolvedMessageAuthor author, string content,
         Guid clientSubmissionId, IReadOnlyList<MentionCandidateDto>? mentionCandidates = null, CancellationToken cancellationToken = default)
         => AppendScopedAsync(meetingId, author, new(clientSubmissionId, content, mentionCandidates, Visibility: "public"), cancellationToken);
 
+    /// <inheritdoc/>
     public async Task<ResolvedMessageAppendResult> AppendScopedAsync(Guid meetingId, ResolvedMessageAuthor author, SubmitMessageRequest request, CancellationToken ct = default)
     {
         if (meetingId == Guid.Empty || request.ClientSubmissionId == Guid.Empty || !Enum.IsDefined(author.Kind)

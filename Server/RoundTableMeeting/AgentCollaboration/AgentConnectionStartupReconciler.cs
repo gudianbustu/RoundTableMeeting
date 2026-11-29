@@ -5,6 +5,12 @@ using RoundTableMeeting.Application.AgentCollaboration;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>Agent连接启动状态核对服务。</summary>
+/// <param name="scopes">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="options">Agent协作配置项。</param>
+/// <param name="time">提供当前时间的时钟。</param>
+/// <param name="registry">Agent连接登记表。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class AgentConnectionStartupReconciler(
     IServiceScopeFactory scopes,
     AgentCollaborationOptions options,
@@ -12,12 +18,14 @@ public sealed class AgentConnectionStartupReconciler(
     IAgentConnectionRegistry registry,
     ILogger<AgentConnectionStartupReconciler> logger) : BackgroundService
 {
+    /// <inheritdoc/>
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await ReconcileAsync(cancellationToken);
         await base.StartAsync(cancellationToken);
     }
 
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.RecoveryScanIntervalSeconds));
@@ -32,6 +40,8 @@ public sealed class AgentConnectionStartupReconciler(
         }
     }
 
+    /// <summary>扫描连接并收敛过期或失去传输绑定的状态。</summary>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
         await using var scope = scopes.CreateAsyncScope();

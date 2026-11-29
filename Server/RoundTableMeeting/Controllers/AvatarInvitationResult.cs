@@ -10,4 +10,6 @@ using RoundTableMeeting.Errors;
 
 namespace RoundTableMeeting.Controllers;
 
+/// <summary>头像邀请结果。</summary>
+/// <param name="InvitationKey">邀请密钥。</param>
 public sealed record AvatarInvitationResult(string InvitationKey);
