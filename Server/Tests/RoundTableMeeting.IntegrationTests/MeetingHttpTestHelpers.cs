@@ -52,6 +52,7 @@ internal static class MeetingHttpTestHelpers
 		{
 			Content = JsonContent.Create(new
 			{
+				visibility = "public",
 				clientSubmissionId = Guid.NewGuid(),
 				content = content
 			})

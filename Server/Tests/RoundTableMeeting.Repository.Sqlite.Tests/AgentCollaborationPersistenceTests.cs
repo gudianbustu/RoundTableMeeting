@@ -109,7 +109,7 @@ public sealed class AgentCollaborationPersistenceTests
 			{
 				await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
 				Seed seed = await SeedAsync(context, "unique");
-				context.Add(AgentConnectionSession.Create(seed.MeetingId, seed.AgentParticipantId, 12000, "another-binding", BaseTime.AddSeconds(10.0)));
+				context.Add(CreateConnectedSession(seed.MeetingId, seed.AgentParticipantId, 12000, "another-binding", BaseTime.AddSeconds(10.0)));
 				await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(TestContext.Current.CancellationToken));
 				context.ChangeTracker.Clear();
 				AgentReplyTask duplicateTask = AgentReplyTask.Create(Guid.NewGuid(), seed.MeetingId, seed.AgentParticipantId, seed.TriggerMessageId, 1L, seed.TriggerMentionId, MessageAuthorKind.Human, seed.SourceParticipantId, 0L, Guid.NewGuid(), BaseTime.AddSeconds(11.0));
@@ -148,7 +148,7 @@ public sealed class AgentCollaborationPersistenceTests
 			UnitOfWorkImpl unitOfWork = new UnitOfWorkImpl(context);
 			MeetingTransactionRunner runner = new MeetingTransactionRunner(context, unitOfWork);
 			MeetingParticipant agent = MeetingParticipant.CreateAgent(seed.MeetingId, "Check Agent", BaseTime.AddSeconds(1.0));
-			AgentConnectionSession connection = AgentConnectionSession.Create(seed.MeetingId, agent.ID, 12000, "binding-transaction-check", BaseTime.AddSeconds(1.0));
+			AgentConnectionSession connection = CreateConnectedSession(seed.MeetingId, agent.ID, 12000, "binding-transaction-check", BaseTime.AddSeconds(1.0));
 			context.Entry(connection).Property((AgentConnectionSession item) => item.State).CurrentValue = (AgentConnectionState)999;
 			await Assert.ThrowsAsync<DbUpdateException>(() => runner.RunAsync(delegate
 			{
@@ -234,7 +234,7 @@ public sealed class AgentCollaborationPersistenceTests
 		MeetingParticipant agent = MeetingParticipant.CreateAgent(meeting.ID, "Analyst", BaseTime);
 		MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, human.ID, MessageAuthorKind.Human, human.DisplayName, "@Analyst please review", Guid.NewGuid(), BaseTime);
 		MessageMention mention = MessageMention.Create(meeting.ID, message.ID, agent.ID, agent.DisplayName, 0, 8);
-		AgentConnectionSession connection = AgentConnectionSession.Create(meeting.ID, agent.ID, 12000, "binding-" + suffix, BaseTime);
+		AgentConnectionSession connection = CreateConnectedSession(meeting.ID, agent.ID, 12000, "binding-" + suffix, BaseTime);
 		AgentContextCursor cursor = AgentContextCursor.Create(meeting.ID, agent.ID, 0L, BaseTime);
 		AgentReplyTask task = AgentReplyTask.Create(Guid.NewGuid(), meeting.ID, agent.ID, message.ID, message.Sequence, mention.ID, MessageAuthorKind.Human, human.ID, 0L, Guid.NewGuid(), BaseTime);
 		AgentTaskDeliveryAttempt attempt = AgentTaskDeliveryAttempt.Create(task.ID, connection.ID, meeting.ID, 1L, 1L, 12000, 24, truncated: false, overLimit: false, 0, BaseTime);
@@ -284,4 +284,11 @@ public sealed class AgentCollaborationPersistenceTests
 			Directory.Delete(root, recursive: true);
 		}
 	}
+    internal static AgentConnectionSession CreateConnectedSession(Guid meetingId, Guid participantId, int characterLimit, string binding, DateTimeOffset now)
+    {
+        var connection = AgentConnectionSession.CreateActivating(meetingId, participantId, characterLimit, binding, 1, new string('A', 64), now);
+        connection.Activate(1, now, 300);
+        return connection;
+    }
+
 }

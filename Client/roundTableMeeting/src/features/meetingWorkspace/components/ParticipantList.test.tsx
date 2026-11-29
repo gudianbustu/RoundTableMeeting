@@ -5,7 +5,7 @@ const agent = { participantId: 'worker', displayName: 'Worker', type: 'agent' as
 afterEach(cleanup)
 it('uses presence for online grouping without exposing retired task activity', () => {
   const onPrivateChat = vi.fn()
-  render(<ParticipantList participants={[agent]} presence={{ worker: 'online' }} onPrivateChat={onPrivateChat} agentActivities={{ worker: { meetingId: 'meeting', participantId: 'worker', state: 'blocked', reason: 'retry_exhausted', changedAt: new Date() } }} />)
+  render(<ParticipantList participants={[agent]} presence={{ worker: 'online' }} onPrivateChat={onPrivateChat} agentActivities={{ worker: { meetingId: 'meeting', participantId: 'worker', state: 'blocked', reason: 'retry_exhausted', revision: 1, changedAt: new Date() } }} />)
   expect(screen.getByText('在线 · 1')).toBeInTheDocument()
   expect(screen.queryByText('任务失败，等待重试')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '私聊 Worker' }))

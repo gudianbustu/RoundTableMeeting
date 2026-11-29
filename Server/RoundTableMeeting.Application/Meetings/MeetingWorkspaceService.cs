@@ -256,7 +256,7 @@ public sealed class MeetingWorkspaceService(
         return new(MeetingOperationStatus.Success, DeletionDto(deletion));
     }
 
-    public async Task<MeetingOperationResult<object>> DeleteAsync(Guid meetingId, string confirmationName, CancellationToken cancellationToken = default, Guid? operationId = null)
+    public async Task<MeetingOperationResult<object>> DeleteAsync(Guid meetingId, string confirmationName, Guid operationId, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
         if (operationId == Guid.Empty) return Invalid<object>("operationId");
@@ -312,7 +312,7 @@ public sealed class MeetingWorkspaceService(
         var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, p.ParticipantType == Domain.Enums.ParticipantType.Human ? ParticipantKind.Human : ParticipantKind.Agent, p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var current = all.Single(p => p.UserId == userId);
         var permissions = Permissions(meeting, current);
-        return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), permissions.CanDelete, permissions.CanInvite, mapped)
+        return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)
         { FreeDiscussion = await discussion.IsFreeAsync(meeting.ID, long.MaxValue, cancellationToken), MembershipState = MembershipName(current), Permissions = permissions };
     }
     private async Task<MeetingOperationStatus> UnavailableStatus(Guid meetingId, Guid userId, CancellationToken cancellationToken)

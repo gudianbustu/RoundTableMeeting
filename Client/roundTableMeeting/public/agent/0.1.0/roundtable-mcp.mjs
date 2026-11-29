@@ -21,7 +21,7 @@ export class ClientError extends Error {
 export class Transport {
   constructor(url, fetchImpl = fetch) {
     this.url = url; this.fetch = fetchImpl; this.sequence = 0;
-    this.session = null; this.version = '2024-11-05';
+    this.session = null; this.version = '2025-06-18';
   }
   headers() {
     return { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
@@ -84,9 +84,9 @@ export class Transport {
   }
   async call(name, args, timeout = 20000, signal) {
     const result = await this.request('tools/call', { name, arguments: args }, timeout, false, signal);
-    const value = result.structuredContent ?? JSON.parse(result.content.find(item => item.type === 'text').text);
-    if (result.isError || value.succeeded !== true) throw new ClientError(value.errorCode ?? 'tool_failed');
-    if (value.protocolVersion && value.protocolVersion !== 'participant-sequence-v2') throw new ClientError('unsupported_message_protocol');
+    const value = result.structuredContent;
+    if (result.isError || value?.succeeded !== true) throw new ClientError(value?.errorCode ?? 'tool_failed');
+    if (value.protocolVersion !== 'participant-sequence-v2') throw new ClientError('unsupported_message_protocol');
     return value.data;
   }
 }
@@ -214,6 +214,7 @@ export class MeetingClient {
   }
   async send(request) {
     const snapshot = structuredClone(request);
+    if (!snapshot.replyToMessageId && !snapshot.visibility) throw new ClientError('visibility_required');
     return this.exclusive(async () => {
       const payload = { ...snapshot, clientSubmissionId: snapshot.clientSubmissionId ?? randomUUID() };
       const id = payload.clientSubmissionId;

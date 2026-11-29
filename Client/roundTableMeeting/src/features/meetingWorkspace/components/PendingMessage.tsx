@@ -15,7 +15,7 @@ export function PendingMessage({ submission, status, attachments, readOnly, onRe
     : submission.errorCode === 'recipient_unavailable' ? '对方当前不能接收私聊，可能已退出会议。'
     : submission.errorCode === 'reply_scope_mismatch' ? '回复对象与交流范围不一致，请取消回复后重新选择。'
     : submission.errorCode === 'membership_left' ? '已退出会议，不能发送新消息。'
-    : submission.errorCode === 'local_attachment_missing' ? '此旧版附件未保留本地文件，请重新选择后发送。'
+    : submission.errorCode === 'local_attachment_missing' ? '本地文件不可用，请重新选择后发送。'
     : submission.uploadFailed ? '附件上传未完成，消息尚未发送。可重试，已上传成功的附件不会重复上传。'
     : submission.errorCode === 'submission_not_saved' ? '这条消息尚未发送成功，可以重试。'
     : '消息发送被拒绝，请检查内容后重试。'

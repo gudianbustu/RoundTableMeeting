@@ -6,6 +6,4 @@ public sealed record AgentConnectionRegistration(Guid MeetingId, Guid Participan
 {
     public long ConnectionGeneration { get; init; }
     public long BindingVersion { get; init; }
-    // Negotiated wire format only; durable ownership is still checked by Application.
-    public string ReliabilityMode { get; init; } = "legacy_v1";
 }

@@ -20,6 +20,28 @@ public sealed partial class AgentRecoveryMigrationTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-09T00:00:00Z");
 
     [Fact]
+    public async Task CurrentLeaseSchemaPreservesTriggersAndRejectsLegacyModeInBothTables()
+    {
+        using var fixture = new Fixture();
+        await using var db = fixture.Open();
+        var ct = TestContext.Current.CancellationToken;
+        await db.Database.MigrateAsync("20261125081526_AddMeetingAvatarColors", ct);
+        var triggers = db.Database.SqlQueryRaw<string>("SELECT sql AS Value FROM sqlite_schema WHERE type = 'trigger' ORDER BY name");
+        var before = await triggers.ToArrayAsync(ct);
+        Assert.NotEmpty(before);
+        await db.Database.MigrateAsync(ct);
+        Assert.Equal(before.Select(sql => sql.ReplaceLineEndings()), (await triggers.ToArrayAsync(ct)).Select(sql => sql.ReplaceLineEndings()));
+        var definitions = await db.Database.SqlQueryRaw<string>(
+            "SELECT sql AS Value FROM sqlite_schema WHERE type = 'table' AND name IN ('AgentConnectionSessions', 'AgentContextCursors')").ToArrayAsync(ct);
+        Assert.Equal(2, definitions.Length);
+        Assert.All(definitions, sql =>
+        {
+            Assert.Contains("DEFAULT 'explicit_ack_v1'", sql);
+            Assert.DoesNotContain("legacy_v1", sql);
+        });
+    }
+
+    [Fact]
     public async Task UpgradeBackfillsOwnershipAndExactUnicodeContextWithoutInventingConfirmation()
     {
         using var fixture = new Fixture();
@@ -98,7 +120,7 @@ public sealed partial class AgentRecoveryMigrationTests
         await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
         var connection = await db.AgentConnectionSessions.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var other = MeetingParticipant.CreateAgent(connection.MeetingId, "Other", Now);
-        var otherConnection = AgentConnectionSession.Create(connection.MeetingId, other.ID, 250, "other-binding", Now);
+        var otherConnection = AgentCollaborationPersistenceTests.CreateConnectedSession(connection.MeetingId, other.ID, 250, "other-binding", Now);
         var message = await db.MeetingMessages.SingleAsync(item => item.Sequence == 2, cancellationToken: TestContext.Current.CancellationToken);
         var mention = MessageMention.Create(connection.MeetingId, message.ID, seed.AgentId, "Worker", 0, 7);
         var task = AgentReplyTask.Create(Guid.NewGuid(), connection.MeetingId, seed.AgentId, message.ID, 2,
@@ -202,7 +224,7 @@ public sealed partial class AgentRecoveryMigrationTests
         }
         Assert.Equal(AgentConnectionState.Connected, (await repository.FindConnectionAsync(old.ID, TestContext.Current.CancellationToken))!.State);
         var next = AgentConnectionSession.CreateActivating(old.MeetingId, old.ParticipantId, 512, "takeover-binding", 2,
-            "explicit_ack_v1", new string('A', 64), Now);
+            new string('A', 64), Now);
         var operationId = Guid.NewGuid();
         await using (var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken))
         {
@@ -244,7 +266,7 @@ public sealed partial class AgentRecoveryMigrationTests
         {
             var agent = MeetingParticipant.CreateAgent(original.MeetingId, "Batch" + index, Now);
             var connection = AgentConnectionSession.CreateActivating(original.MeetingId, agent.ID, 250, "batch-binding-" + index,
-                1, "legacy_v1", null, Now);
+                1, new string('B', 64), Now);
             db.AddRange(agent, connection);
         }
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);

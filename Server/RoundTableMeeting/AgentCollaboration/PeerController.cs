@@ -20,7 +20,7 @@ public sealed class PeerController(PeerTransport peers) : ControllerBase
             {
                 if (string.IsNullOrWhiteSpace(command.DisplayName) || string.IsNullOrWhiteSpace(command.InvitationKey))
                     return BadRequest(new PeerTransport.PeerError("invalid_invitation"));
-                return new JsonResult(await local.Attend(command.MeetingCode, command.DisplayName, command.InvitationKey, ct), PeerJson.Options);
+                return new JsonResult(await local.Attend(command.MeetingCode, command.DisplayName, command.InvitationKey, ct, local.LocalSiteUrl), PeerJson.Options);
             }
             if (string.IsNullOrEmpty(command.Room)) return BadRequest(new PeerTransport.PeerError("invalid_room"));
             // Only a handle issued locally can be opened. This endpoint never forwards to a third site.

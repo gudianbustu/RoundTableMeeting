@@ -15,7 +15,7 @@ function DraftPreview({ file }: { file: ChatAttachment }) {
     setUrl(preview)
     return () => URL.revokeObjectURL(preview)
   }, [file.localPreviewFile])
-  if (!file.localPreviewFile) return <Alert type="info" title="此旧版附件未保留本地文件，请重新选择。" />
+  if (!file.localPreviewFile) return <Alert type="info" title="本地文件不可用，请重新选择。" />
   return url ? <AttachmentPreview file={file} url={url} /> : <Spin />
 }
 function DraftImage({ file }: { file: ChatAttachment }) {

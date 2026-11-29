@@ -32,8 +32,8 @@ public sealed class AccountSettingsContractTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/meetings/{id}", TestContext.Current.CancellationToken)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await Send(admin, HttpMethod.Post, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "denied" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await Send(admin, HttpMethod.Post, $"/api/meetings/{id}/deletion", new { confirmationName = "Private" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(admin, HttpMethod.Post, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "denied" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(admin, HttpMethod.Post, $"/api/meetings/{id}/deletion", new { confirmationName = "Private", operationId = Guid.NewGuid() })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await member.GetAsync($"/api/meetings/{id}", TestContext.Current.CancellationToken)).StatusCode);
     }
 

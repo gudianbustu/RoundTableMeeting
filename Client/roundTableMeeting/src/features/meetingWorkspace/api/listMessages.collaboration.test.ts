@@ -12,7 +12,7 @@ const messageId = '33333333-3333-4333-8333-333333333333'
 
 function wire(content: string, offsets: number[]) {
   return {
-    messageId, meetingId, sequence: 1,
+    messageId, meetingId, visibility: 'public', sequence: 1,
     author: { kind: 'agent', participantId, displayName: 'Agent A' },
     content, createdAt: '2026-09-11T00:00:00Z',
     mentions: offsets.map(startOffset => ({ participantId, displayName: 'B', startOffset, length: 2 })),
@@ -55,5 +55,5 @@ it('maps the explicit original text attachment on history and realtime payloads'
   const payload = wire('短预览', [])
   expect(mapMessage(payload).originalTextAttachmentId).toBeUndefined()
   expect(mapMessage({ ...payload, originalTextAttachmentId: id }).originalTextAttachmentId).toBe(id)
-  expect(mapMessage({ ...payload, additionalData: { originalTextAttachmentId: id } }).originalTextAttachmentId).toBe(id)
+  expect(mapMessage({ ...payload, additionalData: { originalTextAttachmentId: id } }).originalTextAttachmentId).toBeUndefined()
 })

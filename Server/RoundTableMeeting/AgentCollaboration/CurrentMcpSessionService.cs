@@ -231,5 +231,5 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         if (snapshot is not null) await notifier.NotifyAsync(snapshot, true, CancellationToken.None);
     }
     public static AgentConnectionRegistration Registration(AgentConnectionSession c) => new(c.MeetingId, c.ParticipantId, c.ID, c.McpTransportBinding)
-        { ConnectionGeneration = c.ConnectionGeneration, BindingVersion = c.BindingVersion, ReliabilityMode = c.ReliabilityMode };
+        { ConnectionGeneration = c.ConnectionGeneration, BindingVersion = c.BindingVersion };
 }

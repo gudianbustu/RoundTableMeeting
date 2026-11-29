@@ -19,7 +19,7 @@ public sealed class RealtimeChatContractTests
         await LoginAsync(client);
         using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Delivery" });
         var meetingId = (await (await client.SendAsync(create, TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "dispatch me" });
+        using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "dispatch me" });
         Assert.Equal(HttpStatusCode.Created, (await client.SendAsync(message, TestContext.Current.CancellationToken)).StatusCode);
 
         for (var attempt = 0; attempt < 50; attempt++)
@@ -43,11 +43,11 @@ public sealed class RealtimeChatContractTests
         var meetingId = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var participant = created.GetProperty("meeting").GetProperty("participants")[0];
         var submissionId = Guid.NewGuid();
-        using var first = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = submissionId, content = "@Alice hello", mentionCandidates = new[] { new { participantId = participant.GetProperty("participantId").GetGuid(), startOffset = 0, length = 6 } } });
+        using var first = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = submissionId, content = "@Alice hello", mentionCandidates = new[] { new { participantId = participant.GetProperty("participantId").GetGuid(), startOffset = 0, length = 6 } } });
         var firstResponse = await client.SendAsync(first, TestContext.Current.CancellationToken);
-        using var replay = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = submissionId, content = "@Alice hello", mentionCandidates = new[] { new { participantId = participant.GetProperty("participantId").GetGuid(), startOffset = 0, length = 6 } } });
+        using var replay = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = submissionId, content = "@Alice hello", mentionCandidates = new[] { new { participantId = participant.GetProperty("participantId").GetGuid(), startOffset = 0, length = 6 } } });
         var replayResponse = await client.SendAsync(replay, TestContext.Current.CancellationToken);
-        using var mismatch = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = submissionId, content = "different" });
+        using var mismatch = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = submissionId, content = "different" });
         var mismatchResponse = await client.SendAsync(mismatch, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
@@ -108,7 +108,7 @@ public sealed class RealtimeChatContractTests
         Assert.Contains("no-store", invalid.Headers.CacheControl?.ToString(), StringComparison.OrdinalIgnoreCase);
 
         const string content = "<script>alert('x')</script>";
-        using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content });
+        using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });
         var response = await client.SendAsync(message, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl?.ToString(), StringComparison.OrdinalIgnoreCase);
@@ -126,7 +126,7 @@ public sealed class RealtimeChatContractTests
         var meetingId = (await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         foreach (var content in new[] { "first", "second" })
         {
-            using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content });
+            using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });
             Assert.Equal(HttpStatusCode.Created, (await client.SendAsync(message, TestContext.Current.CancellationToken)).StatusCode);
         }
 
@@ -147,7 +147,7 @@ public sealed class RealtimeChatContractTests
         var meetingId = body.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         for (var index = 0; index <= 60; index++)
         {
-            using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content = $"message-{index}" });
+            using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = $"message-{index}" });
             var response = await client.SendAsync(message, TestContext.Current.CancellationToken);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {

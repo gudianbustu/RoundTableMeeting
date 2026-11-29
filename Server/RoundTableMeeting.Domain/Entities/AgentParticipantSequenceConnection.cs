@@ -8,7 +8,7 @@ public sealed partial class AgentConnectionSession
     public static AgentConnectionSession CreateParticipantSequence(Guid meetingId, Guid participantId, string binding, long generation, DateTimeOffset now)
     {
         var connection = CreateActivating(meetingId, participantId, 100000, binding, generation,
-            "explicit_ack_v1", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), now);
+            Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), now);
         connection.Transport = ParticipantSequenceTransport;
         return connection;
     }

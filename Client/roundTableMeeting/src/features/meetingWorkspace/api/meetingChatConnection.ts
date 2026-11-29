@@ -11,7 +11,7 @@ export function mapAgentActivity(value: any): AgentActivity {
   const changedAt = new Date(value?.changedAt)
   const state: AgentActivityState = ['waiting', 'processing', 'blocked', 'disconnected'].includes(value?.state) ? value.state : 'unknown'
   if (!isGuid(value?.meetingId) || !isGuid(value?.participantId) || Number.isNaN(changedAt.getTime())) throw new Error('invalid_agent_activity')
-  if (value.revision !== undefined && (!Number.isSafeInteger(value.revision) || value.revision < 0)) throw new Error('invalid_agent_activity_revision')
+  if (!Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('invalid_agent_activity_revision')
   const nextRetryAt = value.nextRetryAt == null ? undefined : new Date(value.nextRetryAt)
   if (nextRetryAt && Number.isNaN(nextRetryAt.getTime())) throw new Error('invalid_agent_activity_retry_time')
   return {
@@ -25,8 +25,8 @@ export function mapAgentActivity(value: any): AgentActivity {
 }
 
 function mapSubscription(value: any): Subscription {
-  if (!Array.isArray(value?.onlineParticipantIds) || !Number.isSafeInteger(Number(value?.highWatermarkSequence))) throw new Error('invalid_chat_subscription')
-  return { onlineParticipantIds: value.onlineParticipantIds.filter(isGuid), highWatermarkSequence: Number(value.highWatermarkSequence), agentActivities: Array.isArray(value?.agentActivities) ? value.agentActivities.map(mapAgentActivity) : [] }
+  if (!Array.isArray(value?.agentActivities) || !Array.isArray(value?.onlineParticipantIds) || !Number.isSafeInteger(Number(value?.highWatermarkSequence))) throw new Error('invalid_chat_subscription')
+  return { onlineParticipantIds: value.onlineParticipantIds.filter(isGuid), highWatermarkSequence: Number(value.highWatermarkSequence), agentActivities: value.agentActivities.map(mapAgentActivity) }
 }
 /** 管理会议聊天的 SignalR 连接和会议订阅，通过回调将实时事件交给工作区。 */
 export class MeetingChatConnection {

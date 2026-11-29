@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { chatReducer, createInitialChatState } from './messageReducer'
 
 const message = (id: string, sequence: number) => ({ messageId: id, meetingId: '11111111-1111-4111-8111-111111111111', sequence, author: { participantId: '22222222-2222-4222-8222-222222222222', kind: 'human' as const, displayName: 'Alice' }, content: id, mentions: [], createdAt: new Date() })
-const activity = (state: 'waiting' | 'processing' | 'disconnected', changedAt: string) => ({ meetingId: '11111111-1111-4111-8111-111111111111', participantId: '33333333-3333-4333-8333-333333333333', state, changedAt: new Date(changedAt) })
+const activity = (state: 'waiting' | 'processing' | 'disconnected', changedAt: string) => ({ meetingId: '11111111-1111-4111-8111-111111111111', participantId: '33333333-3333-4333-8333-333333333333', state, revision: Date.parse(changedAt), changedAt: new Date(changedAt) })
 
 describe('chatReducer', () => {
   it('preserves an uncertain submission across reconnect and ignores its old response until an idempotent retry completes', () => {
@@ -28,7 +28,7 @@ describe('chatReducer', () => {
     state = chatReducer(state, { ...scope, type: 'agentActivitySnapshot', activities: [{ ...activity('waiting', '2026-09-10T00:00:00Z'), revision: 11 }] })
     state = chatReducer(state, { ...scope, type: 'presenceChanged', participantId: current.participantId, state: 'online' })
     expect(state.agentActivities[current.participantId]).toEqual(current)
-    state = chatReducer(state, { ...scope, type: 'agentActivityChanged', activity: activity('waiting', '2026-09-11T00:00:00Z') })
+    state = chatReducer(state, { ...scope, type: 'agentActivityChanged', activity: { ...activity('waiting', '2026-09-11T00:00:00Z'), revision: 10 } })
     expect(state.agentActivities[current.participantId]).toEqual(current)
     state = chatReducer(state, { ...scope, type: 'connectionStateChanged', state: 'reconnecting' })
     expect(state.agentActivities[current.participantId].state).toBe('unknown')

@@ -39,7 +39,7 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000
 
 function isGroupedWithPrevious(previous: ChatMessage | undefined, current: ChatMessage) {
   if (!previous || current.replyToMessageId) return false
-  if ((previous.visibility ?? 'public') !== (current.visibility ?? 'public')) return false
+  if (previous.visibility !== current.visibility) return false
   if (previous.author.kind !== current.author.kind) return false
   const sameAuthor = previous.author.participantId && current.author.participantId
     ? previous.author.participantId === current.author.participantId

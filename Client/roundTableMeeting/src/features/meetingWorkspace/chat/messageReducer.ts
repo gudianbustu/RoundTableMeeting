@@ -49,12 +49,7 @@ function merge(state: ChatState, messages: ChatMessage[], initial = false): Chat
 
 function retainActivity(current: AgentActivity | undefined, incoming: AgentActivity): boolean {
   if (!current) return false
-  if (current.revision !== undefined) {
-    if (incoming.revision === undefined) return true
-    return current.revision > incoming.revision || current.revision === incoming.revision && current.state !== 'unknown'
-  }
-  if (incoming.revision !== undefined) return false
-  return current.changedAt.getTime() > incoming.changedAt.getTime()
+  return current.revision > incoming.revision || current.revision === incoming.revision && current.state !== 'unknown'
 }
 
 /** 将历史页、实时事件和发送状态变化归并为下一份聊天状态，供会话界面统一渲染。 */

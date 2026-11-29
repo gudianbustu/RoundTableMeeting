@@ -1,7 +1,6 @@
 import { AnnotationDraftContext } from '../components/AnnotationDraftContext'
 import { useAccountUnread } from '../chat/AccountUnreadProvider'
 import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
-import { useMessageNotifications } from '../hooks/useMessageNotifications'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { CloseOutlined } from '@ant-design/icons'
 import { Alert, Badge, Button, Dropdown, Tabs, Tag } from 'antd'
@@ -37,14 +36,13 @@ export function RealtimeChatRegion(props: ChatProps) {
   const accountUnread = useAccountUnread()
   const shared = accountUnread?.store
   const saved = shared?.meetings.get(props.meetingId)
-  const legacyNotices = useMessageNotifications(props.meetingId, props.participants.find(p => p.isCurrentUser)?.participantId, peerId ?? 'public', !props.readOnly && accountUnread === undefined)
   const syncUnread = useCallback(async () => shared?.refresh(props.meetingId), [props.meetingId, shared])
-  const notices = shared ? {
+  const notices = {
     publicUnread: saved?.scopes.public?.count ?? 0,
     privateUnread: (id: string) => saved?.scopes[id]?.count ?? 0,
     pending: Object.fromEntries(Object.entries(saved?.scopes ?? {}).filter(([, bucket]) => bucket.count > 0)),
-    receive: syncUnread, synchronize: syncUnread, retry: syncUnread, remove: syncUnread, failed: false,
-  } : legacyNotices
+    receive: syncUnread, synchronize: syncUnread, remove: syncUnread,
+  }
   const key = `${props.meetingId}:${peerId ?? 'public'}`
   const { meetingId, sessionCache } = props
   const updateTabs = useCallback((update: (current: string[]) => string[]) => {
@@ -89,7 +87,6 @@ export function RealtimeChatRegion(props: ChatProps) {
       ]} />}
     <ScopedChat key={`${key}:${props.readOnly ? 'history' : 'active'}`}  {...props} notificationControl={seenThrough => <div aria-live="polite" className="chat-message-notifications">
       {Object.keys(notices.pending).filter(id => id !== (peerId ?? 'public') || !shared || (saved?.scopes[id]?.last ?? 0) > seenThrough).map(id => <Button key={id} size="small" onClick={() => selectPeer(id === 'public' ? undefined : id)}>{id === 'public' ? '公开讨论有新消息' : `${props.participants.find(p => p.participantId === id)?.displayName ?? '参与者'}发来新私聊`}{id !== 'public' && privateBadge(id)}</Button>)}
-      {notices.failed && <Button size="small" onClick={notices.retry}>新消息提醒同步失败，重试</Button>}
     </div>} onNotificationMessage={notices.receive} onNotificationSnapshot={notices.synchronize} composerRef={editor} peerId={peerId} scopeControl={peerId && <span>私聊 · 仅你与{peer?.displayName ?? '对方'}可见</span>} initialState={cache.current.get(key)} onStateChanged={retain} onPrivateChat={selectPeer} onMeetingUnavailable={unavailable} />
   </div>
 }
@@ -112,7 +109,7 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
   const requestScope = useMemo(() => ({ scope: peerId ? 'private' as const : 'public' as const, peerParticipantId: peerId }), [peerId])
   const matches = useCallback((message: ChatMessage) => message.meetingId === meetingId && (peerId
     ? message.visibility === 'private' && (message.author.participantId === peerId || message.recipient?.participantId === peerId)
-    : (message.visibility ?? 'public') === 'public'), [meetingId, peerId])
+    : message.visibility === 'public'), [meetingId, peerId])
   const scope = useCallback(() => ({ meetingId, generation: generation.current }), [meetingId])
 
   const reportUnavailable = useCallback((expected: number) => {

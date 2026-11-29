@@ -200,7 +200,7 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
     [ProducesResponseType(typeof(ApiProblemDetails), StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> Delete(Guid meetingId, DeleteMeetingRequest request, CancellationToken cancellationToken)
     {
-        var result = await service.DeleteAsync(meetingId, request.ConfirmationName, cancellationToken, request.OperationId);
+        var result = await service.DeleteAsync(meetingId, request.ConfirmationName, request.OperationId, cancellationToken);
         return result.Status switch
         {
             MeetingOperationStatus.Accepted => Accepted(result.Data),

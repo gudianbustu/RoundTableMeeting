@@ -5,7 +5,7 @@ public sealed partial class AgentContextCursor
     public Guid? CurrentConnectionId { get; private set; }
     public long ConnectionGeneration { get; private set; }
     public long FirstJoinSnapshotSequence { get; private set; }
-    public string RequiredReliabilityMode { get; private set; } = "legacy_v1";
+    public string RequiredReliabilityMode { get; private set; } = "explicit_ack_v1";
     public long ActivityRevision { get; private set; }
     public DateTimeOffset ActivityChangedAtUtc { get; private set; }
 
@@ -19,12 +19,11 @@ public sealed partial class AgentContextCursor
     {
         if (connection.MeetingId != MeetingId || connection.ParticipantId != ParticipantId
             || connection.ConnectionGeneration != NextConnectionGeneration()) throw new InvalidOperationException("Connection ownership does not match the cursor.");
-        if (RequiredReliabilityMode == "explicit_ack_v1" && connection.ReliabilityMode != RequiredReliabilityMode)
+        if (connection.ReliabilityMode != RequiredReliabilityMode)
             throw new InvalidOperationException("A reliable participant cannot be downgraded.");
         EnsureUpdateTime(now);
         CurrentConnectionId = connection.ID;
         ConnectionGeneration = connection.ConnectionGeneration;
-        if (connection.ReliabilityMode == "explicit_ack_v1") RequiredReliabilityMode = connection.ReliabilityMode;
         UpdatedAtUtc = now;
     }
 

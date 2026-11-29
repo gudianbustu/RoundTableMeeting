@@ -34,11 +34,9 @@ it('counts deltas once and clears only visible messages of the selected conversa
   expect(store.meetings.get('room')?.scopes[peer].count).toBe(0)
 })
 
-it('migrates existing peer badges and catches up from the old device cursor', async () => {
-  localStorage.setItem('rtm-message-notifications-v1:room:me', JSON.stringify({
-    after: 4, pending: { [peer]: 4 }, cleared: {}, unreadPrivate: { [peer]: [2,4] },
-  }))
+it('starts a new device at the current meeting sequence', async () => {
   events = [{ sequence: 5, scope: peer }]
   store.list(['room'])
-  await vi.waitFor(() => expect(store.meetings.get('room')?.scopes[peer].count).toBe(3))
+  await vi.waitFor(() => expect(store.meetings.get('room')?.through).toBe(5))
+  expect(store.meetings.get('room')?.scopes).toEqual({})
 })

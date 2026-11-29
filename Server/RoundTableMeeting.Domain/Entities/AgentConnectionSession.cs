@@ -57,10 +57,6 @@ public sealed partial class AgentConnectionSession : BaseEntity
 		CreatedAtUtc = connectedAtUtc;
 	}
 
-	public static AgentConnectionSession Create(Guid meetingId, Guid participantId, int declaredContextCharacterLimit, string mcpTransportBinding, DateTimeOffset connectedAtUtc)
-	{
-		return new AgentConnectionSession(meetingId, participantId, declaredContextCharacterLimit, mcpTransportBinding, connectedAtUtc);
-	}
 
 	public void Touch(DateTimeOffset activityAtUtc)
 	{

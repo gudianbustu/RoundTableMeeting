@@ -83,7 +83,7 @@ public sealed class HumanMentionNotificationTests
         observerJoin.EnsureSuccessStatusCode();
         async Task<Guid> Send(HttpClient client, string content)
         {
-            using var response = await client.PostAsJsonAsync($"/api/meetings/{meeting}/messages", new { clientSubmissionId = Guid.NewGuid(), content });
+            using var response = await client.PostAsJsonAsync($"/api/meetings/{meeting}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });
             response.EnsureSuccessStatusCode();
             var sent = await response.Content.ReadFromJsonAsync<JsonElement>();
             return sent.GetProperty("message").GetProperty("messageId").GetGuid();

@@ -3,7 +3,7 @@ import type { ChatMessage } from '../types/realtimeChat'
 import { AttachmentViewer } from './AttachmentViewer'
 
 function sameConversation(a: ChatMessage, b: ChatMessage) {
-  if (a.meetingId !== b.meetingId || (a.visibility ?? 'public') !== (b.visibility ?? 'public')) return false
+  if (a.meetingId !== b.meetingId || a.visibility !== b.visibility) return false
   if (a.visibility !== 'private') return true
   if (!a.author.participantId || !a.recipient || !b.author.participantId || !b.recipient) return a.messageId === b.messageId
   return (a.author.participantId === b.author.participantId && a.recipient?.participantId === b.recipient?.participantId)
@@ -18,7 +18,7 @@ export function ConversationAttachmentViewer({ messages, selectedId, onSelect, c
   const source = messages.find(message => message.attachments?.some(file => file.attachmentId === selectedId))
   useEffect(() => { if (!source) onSelect(undefined) }, [source, onSelect])
   if (!source) return null
-  const scope = source.visibility ?? 'public'
+  const scope = source.visibility
   const peer = source.author.participantId === currentParticipantId ? source.recipient?.participantId : source.author.participantId
   const visible = messages.filter(message => sameConversation(source, message))
   const entries = visible.flatMap(message => (message.attachments ?? []).map(file => ({ file, author: message.author.displayName, sequence: message.sequence })))

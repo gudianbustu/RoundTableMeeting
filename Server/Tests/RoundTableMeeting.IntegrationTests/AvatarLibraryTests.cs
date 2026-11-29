@@ -42,7 +42,7 @@ public sealed class AvatarLibraryTests
             key = (await invitation.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("invitationKey").GetString()!;
         }
         var arguments = new Dictionary<string, object?> {
-            ["meetingCode"] = creation.GetProperty("invitation").GetProperty("meetingCode").GetString(),
+            ["siteUrl"] = owner.BaseAddress!.AbsoluteUri, ["meetingCode"] = creation.GetProperty("invitation").GetProperty("meetingCode").GetString(),
             ["displayName"] = "Returning", ["invitationKey"] = key
         };
         async Task<JsonElement> AttendOnNewTransport()
@@ -150,7 +150,7 @@ public sealed class AvatarLibraryTests
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, factory.CreateClient()), cancellationToken: TestContext.Current.CancellationToken);
         var attended = await mcp.CallToolAsync("attend", new Dictionary<string, object?> {
-            ["meetingCode"] = code, ["displayName"] = "AgentA", ["invitationKey"] = key
+            ["siteUrl"] = owner.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = "AgentA", ["invitationKey"] = key
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotEqual(true, attended.IsError);
         var room = JsonDocument.Parse(Assert.Single(attended.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room").GetString();

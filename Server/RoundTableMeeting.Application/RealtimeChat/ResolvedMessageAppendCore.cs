@@ -22,7 +22,7 @@ public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeet
         => AppendAsync(meetingId, new(participantId, authorDisplayName, TransportAuthorKind.Agent), content, clientSubmissionId, cancellationToken: cancellationToken);
     public Task<ResolvedMessageAppendResult> AppendAsync(Guid meetingId, ResolvedMessageAuthor author, string content,
         Guid clientSubmissionId, IReadOnlyList<MentionCandidateDto>? mentionCandidates = null, CancellationToken cancellationToken = default)
-        => AppendScopedAsync(meetingId, author, new(clientSubmissionId, content, mentionCandidates), cancellationToken);
+        => AppendScopedAsync(meetingId, author, new(clientSubmissionId, content, mentionCandidates, Visibility: "public"), cancellationToken);
 
     public async Task<ResolvedMessageAppendResult> AppendScopedAsync(Guid meetingId, ResolvedMessageAuthor author, SubmitMessageRequest request, CancellationToken ct = default)
     {
@@ -46,7 +46,6 @@ public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeet
                 throw new MeetingMessageAccessException("reply_scope_mismatch");
             scope = original.Message.Visibility; recipient = replyPeer;
         }
-        scope ??= "public";
         if (scope is not ("public" or "private") || scope == "public" && recipient is not null) throw new ArgumentException("Invalid scope.");
         var ids = request.AttachmentIds?.ToArray() ?? [];
         if (request.OriginalTextAttachmentId is Guid originalId && !ids.Contains(originalId)) throw new ArgumentException("Missing original text attachment.");
@@ -61,7 +60,6 @@ public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeet
             hash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes($"{hash}:text-draft:{draft:N}")));
         if (request.SourcePendingMessageId is Guid pending)
             hash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes($"{hash}:pending-reply:{pending:N}")));
-        var legacyHash = hash;
         if (request.SourceRecipient is { } selector)
         {
             // Keep the original MCP address form in the receipt, even if that nickname later changes hands.
@@ -72,14 +70,11 @@ public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeet
         if (existing is not null)
         {
             if (existing.OriginalTextAttachmentId != request.OriginalTextAttachmentId) throw new MeetingMessageAccessException("submission_mismatch");
-            var matchesLegacyRecipient = request.SourceRecipient is { } previousSelector
-                && previousSelector.CurrentlyResolvedId == existing.RecipientParticipantId && existing.PayloadFingerprint == legacyHash;
-            if (existing.PayloadFingerprint != hash && !matchesLegacyRecipient && !(existing.PayloadFingerprint == "" && scope == "public" && ids.Length == 0
-                && request.ReplyToMessageId is null && existing.Content == content)) throw new MeetingMessageAccessException("submission_mismatch");
+            if (existing.PayloadFingerprint != hash) throw new MeetingMessageAccessException("submission_mismatch");
             if (ids.Length > 1)
             {
                 var bound = await attachments.ForMessageAsync(meetingId, existing.ID, ct);
-                if (bound.Any(file => file.MessagePosition.HasValue) && !bound.Select(file => file.ID).SequenceEqual(ids))
+                if (!bound.Select(file => file.ID).SequenceEqual(ids))
                     throw new MeetingMessageAccessException("submission_mismatch");
             }
             return Result(existing) with { Replayed = true };

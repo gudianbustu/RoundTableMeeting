@@ -75,8 +75,7 @@ public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingPa
         var fence = new AgentConnectionFence(meetingId, participantId, id, connection.ConnectionGeneration, connection.BindingVersion, connection.McpTransportBinding);
         if (!await recovery.DisconnectAsync(fence, reason, now, token)) return;
         retired.Add(new(meetingId, participantId, id, connection.McpTransportBinding)
-        { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion,
-            ReliabilityMode = connection.ReliabilityMode });
+        { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion });
     }
 
     private sealed class SnapshotRosterChangedException : Exception;

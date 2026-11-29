@@ -28,7 +28,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
              0, 1, {Guid.NewGuid()}, 'Queued', {Now}, 0, 0, 0)
             """, cancellationToken: TestContext.Current.CancellationToken);
         var connection = AgentConnectionSession.CreateActivating(seed.Meeting.ID, seed.Agent.ID, 12000,
-            "legacy-fixture-binding", 1, "explicit_ack_v1", new string('B', 64), Now);
+            "legacy-fixture-binding", 1, new string('B', 64), Now);
         Assert.True(connection.Activate(1, Now, 120));
         db.Add(connection);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);

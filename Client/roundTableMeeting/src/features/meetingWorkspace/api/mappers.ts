@@ -10,8 +10,8 @@ export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   return {
     participantId: guid(value.participantId),
     displayName: value.displayName,
-    avatarColorSlot: avatarColorSlot(value.avatarColorSlot ?? value.additionalData?.avatarColorSlot),
-    avatarUrl: avatarUrl(value.avatarUrl ?? value.additionalData?.avatarUrl),
+    avatarColorSlot: avatarColorSlot(value.avatarColorSlot),
+    avatarUrl: avatarUrl(value.avatarUrl),
     type,
     membershipState: value.membershipState === 'left' ? 'left' : 'joined',
     isCurrentUser: Boolean(value.isCurrentUser),
@@ -33,8 +33,8 @@ export function mapMeetingDetails(value: Partial<MeetingDetailsDto>): MeetingDet
     canLeave: Boolean(value.permissions?.canLeave),
     canSend: Boolean(value.permissions?.canSend),
     freeDiscussion: value.freeDiscussion ?? undefined,
-    canDelete: Boolean(value.permissions?.canDelete ?? value.canDelete),
-    canManageInvitation: Boolean(value.permissions?.canInvite ?? value.canManageInvitation),
+    canDelete: Boolean(value.permissions?.canDelete),
+    canManageInvitation: Boolean(value.permissions?.canInvite),
     participants: (value.participants ?? []).map(mapParticipant),
   }
 }

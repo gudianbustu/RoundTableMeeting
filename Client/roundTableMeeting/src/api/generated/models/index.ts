@@ -376,6 +376,24 @@ export function createMeetingDeletionStatusDtoFromDiscriminatorValue(parseNode: 
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MeetingDetailsDto_currentParticipantMember1 | ParticipantDto}
+ */
+// @ts-ignore
+export function createMeetingDetailsDto_currentParticipantFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMeetingDetailsDto_currentParticipant;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MeetingDetailsDto_currentParticipantMember1}
+ */
+// @ts-ignore
+export function createMeetingDetailsDto_currentParticipantMember1FromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMeetingDetailsDto_currentParticipantMember1;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {MeetingDetailsDto}
  */
 // @ts-ignore
@@ -408,6 +426,24 @@ export function createMeetingLifecycleStatusDtoFromDiscriminatorValue(parseNode:
 // @ts-ignore
 export function createMeetingLifecycleStatusRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoMeetingLifecycleStatusRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto}
+ */
+// @ts-ignore
+export function createMeetingListItemDto_permissionsFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMeetingListItemDto_permissions;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MeetingListItemDto_permissionsMember1}
+ */
+// @ts-ignore
+export function createMeetingListItemDto_permissionsMember1FromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMeetingListItemDto_permissionsMember1;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -481,6 +517,24 @@ export function createMentionCandidateDtoFromDiscriminatorValue(parseNode: Parse
 // @ts-ignore
 export function createMessageAuthorDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoMessageAuthorDto;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MessageDto_recipientMember1 | MessageRecipientDto}
+ */
+// @ts-ignore
+export function createMessageDto_recipientFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMessageDto_recipient;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MessageDto_recipientMember1}
+ */
+// @ts-ignore
+export function createMessageDto_recipientMember1FromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoMessageDto_recipientMember1;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -571,6 +625,24 @@ export function createSelectedAvatarResultFromDiscriminatorValue(parseNode: Pars
 // @ts-ignore
 export function createSetDiscussionModeRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoSetDiscussionModeRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {MessageDto | SubmissionStatusDto_messageMember1}
+ */
+// @ts-ignore
+export function createSubmissionStatusDto_messageFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoSubmissionStatusDto_message;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {SubmissionStatusDto_messageMember1}
+ */
+// @ts-ignore
+export function createSubmissionStatusDto_messageMember1FromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoSubmissionStatusDto_messageMember1;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -1020,10 +1092,8 @@ export function deserializeIntoMeetingDeletionStatusDto(meetingDeletionStatusDto
 // @ts-ignore
 export function deserializeIntoMeetingDetailsDto(meetingDetailsDto: Partial<MeetingDetailsDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
-        "canDelete": n => { meetingDetailsDto.canDelete = n.getBooleanValue(); },
-        "canManageInvitation": n => { meetingDetailsDto.canManageInvitation = n.getBooleanValue(); },
         "createdAt": n => { meetingDetailsDto.createdAt = n.getDateValue(); },
-        "currentParticipant": n => { meetingDetailsDto.currentParticipant = n.getObjectValue<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
+        "currentParticipant": n => { meetingDetailsDto.currentParticipant = n.getObjectValue<MeetingDetailsDto_currentParticipantMember1>(createMeetingDetailsDto_currentParticipantMember1FromDiscriminatorValue) ?? n.getObjectValue<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
         "description": n => { meetingDetailsDto.description = n.getStringValue(); },
         "freeDiscussion": n => { meetingDetailsDto.freeDiscussion = n.getBooleanValue(); },
         "meetingId": n => { meetingDetailsDto.meetingId = n.getGuidValue(); },
@@ -1031,6 +1101,28 @@ export function deserializeIntoMeetingDetailsDto(meetingDetailsDto: Partial<Meet
         "name": n => { meetingDetailsDto.name = n.getStringValue(); },
         "participants": n => { meetingDetailsDto.participants = n.getCollectionOfObjectValues<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
         "permissions": n => { meetingDetailsDto.permissions = n.getObjectValue<MeetingPermissionsDto>(createMeetingPermissionsDtoFromDiscriminatorValue); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MeetingDetailsDto_currentParticipant The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMeetingDetailsDto_currentParticipant(meetingDetailsDto_currentParticipant: Partial<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        ...deserializeIntoMeetingDetailsDto_currentParticipantMember1(meetingDetailsDto_currentParticipant as MeetingDetailsDto_currentParticipantMember1),
+        ...deserializeIntoParticipantDto(meetingDetailsDto_currentParticipant as ParticipantDto),
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MeetingDetailsDto_currentParticipantMember1 The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMeetingDetailsDto_currentParticipantMember1(meetingDetailsDto_currentParticipantMember1: Partial<MeetingDetailsDto_currentParticipantMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
     }
 }
 /**
@@ -1084,7 +1176,29 @@ export function deserializeIntoMeetingListItemDto(meetingListItemDto: Partial<Me
         "membershipState": n => { meetingListItemDto.membershipState = n.getStringValue(); },
         "myDisplayName": n => { meetingListItemDto.myDisplayName = n.getStringValue(); },
         "name": n => { meetingListItemDto.name = n.getStringValue(); },
-        "permissions": n => { meetingListItemDto.permissions = n.getObjectValue<MeetingPermissionsDto>(createMeetingPermissionsDtoFromDiscriminatorValue); },
+        "permissions": n => { meetingListItemDto.permissions = n.getObjectValue<MeetingListItemDto_permissionsMember1>(createMeetingListItemDto_permissionsMember1FromDiscriminatorValue) ?? n.getObjectValue<MeetingPermissionsDto>(createMeetingPermissionsDtoFromDiscriminatorValue); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MeetingListItemDto_permissions The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMeetingListItemDto_permissions(meetingListItemDto_permissions: Partial<MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        ...deserializeIntoMeetingListItemDto_permissionsMember1(meetingListItemDto_permissions as MeetingListItemDto_permissionsMember1),
+        ...deserializeIntoMeetingPermissionsDto(meetingListItemDto_permissions as MeetingPermissionsDto),
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MeetingListItemDto_permissionsMember1 The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMeetingListItemDto_permissionsMember1(meetingListItemDto_permissionsMember1: Partial<MeetingListItemDto_permissionsMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
     }
 }
 /**
@@ -1166,10 +1280,32 @@ export function deserializeIntoMessageDto(messageDto: Partial<MessageDto> | unde
         "offsetUnit": n => { messageDto.offsetUnit = n.getStringValue(); },
         "optionalAgentResponse": n => { messageDto.optionalAgentResponse = n.getBooleanValue(); },
         "originalTextAttachmentId": n => { messageDto.originalTextAttachmentId = n.getGuidValue(); },
-        "recipient": n => { messageDto.recipient = n.getObjectValue<MessageRecipientDto>(createMessageRecipientDtoFromDiscriminatorValue); },
+        "recipient": n => { messageDto.recipient = n.getObjectValue<MessageDto_recipientMember1>(createMessageDto_recipientMember1FromDiscriminatorValue) ?? n.getObjectValue<MessageRecipientDto>(createMessageRecipientDtoFromDiscriminatorValue); },
         "replyToMessageId": n => { messageDto.replyToMessageId = n.getGuidValue(); },
         "sequence": n => { messageDto.sequence = n.getNumberValue(); },
         "visibility": n => { messageDto.visibility = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MessageDto_recipient The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMessageDto_recipient(messageDto_recipient: Partial<MessageDto_recipientMember1 | MessageRecipientDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        ...deserializeIntoMessageDto_recipientMember1(messageDto_recipient as MessageDto_recipientMember1),
+        ...deserializeIntoMessageRecipientDto(messageDto_recipient as MessageRecipientDto),
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param MessageDto_recipientMember1 The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoMessageDto_recipientMember1(messageDto_recipientMember1: Partial<MessageDto_recipientMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
     }
 }
 /**
@@ -1298,8 +1434,30 @@ export function deserializeIntoSetDiscussionModeRequest(setDiscussionModeRequest
 // @ts-ignore
 export function deserializeIntoSubmissionStatusDto(submissionStatusDto: Partial<SubmissionStatusDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
-        "message": n => { submissionStatusDto.message = n.getObjectValue<MessageDto>(createMessageDtoFromDiscriminatorValue); },
+        "message": n => { submissionStatusDto.message = n.getObjectValue<MessageDto>(createMessageDtoFromDiscriminatorValue) ?? n.getObjectValue<SubmissionStatusDto_messageMember1>(createSubmissionStatusDto_messageMember1FromDiscriminatorValue); },
         "status": n => { submissionStatusDto.status = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param SubmissionStatusDto_message The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoSubmissionStatusDto_message(submissionStatusDto_message: Partial<MessageDto | SubmissionStatusDto_messageMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        ...deserializeIntoMessageDto(submissionStatusDto_message as MessageDto),
+        ...deserializeIntoSubmissionStatusDto_messageMember1(submissionStatusDto_message as SubmissionStatusDto_messageMember1),
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param SubmissionStatusDto_messageMember1 The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoSubmissionStatusDto_messageMember1(submissionStatusDto_messageMember1: Partial<SubmissionStatusDto_messageMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
     }
 }
 /**
@@ -1517,21 +1675,13 @@ export interface MeetingDeletionStatusDto extends AdditionalDataHolder, Parsable
 }
 export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
     /**
-     * The canDelete property
-     */
-    canDelete?: boolean | null;
-    /**
-     * The canManageInvitation property
-     */
-    canManageInvitation?: boolean | null;
-    /**
      * The createdAt property
      */
     createdAt?: Date | null;
     /**
      * The currentParticipant property
      */
-    currentParticipant?: ParticipantDto | null;
+    currentParticipant?: MeetingDetailsDto_currentParticipantMember1 | ParticipantDto | null;
     /**
      * The description property
      */
@@ -1560,6 +1710,9 @@ export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
      * The permissions property
      */
     permissions?: MeetingPermissionsDto | null;
+}
+export type MeetingDetailsDto_currentParticipant = MeetingDetailsDto_currentParticipantMember1 | ParticipantDto;
+export interface MeetingDetailsDto_currentParticipantMember1 extends AdditionalDataHolder, Parsable {
 }
 export interface MeetingInvitationDto extends AdditionalDataHolder, Parsable {
     /**
@@ -1623,7 +1776,10 @@ export interface MeetingListItemDto extends AdditionalDataHolder, Parsable {
     /**
      * The permissions property
      */
-    permissions?: MeetingPermissionsDto | null;
+    permissions?: MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto | null;
+}
+export type MeetingListItemDto_permissions = MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto;
+export interface MeetingListItemDto_permissionsMember1 extends AdditionalDataHolder, Parsable {
 }
 export interface MeetingMembershipDto extends AdditionalDataHolder, Parsable {
     /**
@@ -1762,7 +1918,7 @@ export interface MessageDto extends AdditionalDataHolder, Parsable {
     /**
      * The recipient property
      */
-    recipient?: MessageRecipientDto | null;
+    recipient?: MessageDto_recipientMember1 | MessageRecipientDto | null;
     /**
      * The replyToMessageId property
      */
@@ -1775,6 +1931,9 @@ export interface MessageDto extends AdditionalDataHolder, Parsable {
      * The visibility property
      */
     visibility?: string | null;
+}
+export type MessageDto_recipient = MessageDto_recipientMember1 | MessageRecipientDto;
+export interface MessageDto_recipientMember1 extends AdditionalDataHolder, Parsable {
 }
 export interface MessageMentionDto extends AdditionalDataHolder, Parsable {
     /**
@@ -2235,10 +2394,8 @@ export function serializeMeetingDeletionStatusDto(writer: SerializationWriter, m
 // @ts-ignore
 export function serializeMeetingDetailsDto(writer: SerializationWriter, meetingDetailsDto: Partial<MeetingDetailsDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!meetingDetailsDto || isSerializingDerivedType) { return; }
-    writer.writeBooleanValue("canDelete", meetingDetailsDto.canDelete);
-    writer.writeBooleanValue("canManageInvitation", meetingDetailsDto.canManageInvitation);
     writer.writeDateValue("createdAt", meetingDetailsDto.createdAt);
-    writer.writeObjectValue<ParticipantDto>("currentParticipant", meetingDetailsDto.currentParticipant, serializeParticipantDto);
+    writer.writeObjectValue<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto>("currentParticipant", meetingDetailsDto.currentParticipant, serializeMeetingDetailsDto_currentParticipant);
     writer.writeStringValue("description", meetingDetailsDto.description);
     writer.writeBooleanValue("freeDiscussion", meetingDetailsDto.freeDiscussion);
     writer.writeGuidValue("meetingId", meetingDetailsDto.meetingId);
@@ -2247,6 +2404,28 @@ export function serializeMeetingDetailsDto(writer: SerializationWriter, meetingD
     writer.writeCollectionOfObjectValues<ParticipantDto>("participants", meetingDetailsDto.participants, serializeParticipantDto);
     writer.writeObjectValue<MeetingPermissionsDto>("permissions", meetingDetailsDto.permissions, serializeMeetingPermissionsDto);
     writer.writeAdditionalData(meetingDetailsDto.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MeetingDetailsDto_currentParticipant The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMeetingDetailsDto_currentParticipant(writer: SerializationWriter, meetingDetailsDto_currentParticipant: Partial<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    serializeMeetingDetailsDto_currentParticipantMember1(writer, meetingDetailsDto_currentParticipant as MeetingDetailsDto_currentParticipantMember1);
+    serializeParticipantDto(writer, meetingDetailsDto_currentParticipant as ParticipantDto);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MeetingDetailsDto_currentParticipantMember1 The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMeetingDetailsDto_currentParticipantMember1(writer: SerializationWriter, meetingDetailsDto_currentParticipantMember1: Partial<MeetingDetailsDto_currentParticipantMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!meetingDetailsDto_currentParticipantMember1 || isSerializingDerivedType) { return; }
+    writer.writeAdditionalData(meetingDetailsDto_currentParticipantMember1.additionalData);
 }
 /**
  * Serializes information the current object
@@ -2303,8 +2482,30 @@ export function serializeMeetingListItemDto(writer: SerializationWriter, meeting
     writer.writeStringValue("membershipState", meetingListItemDto.membershipState);
     writer.writeStringValue("myDisplayName", meetingListItemDto.myDisplayName);
     writer.writeStringValue("name", meetingListItemDto.name);
-    writer.writeObjectValue<MeetingPermissionsDto>("permissions", meetingListItemDto.permissions, serializeMeetingPermissionsDto);
+    writer.writeObjectValue<MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto>("permissions", meetingListItemDto.permissions, serializeMeetingListItemDto_permissions);
     writer.writeAdditionalData(meetingListItemDto.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MeetingListItemDto_permissions The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMeetingListItemDto_permissions(writer: SerializationWriter, meetingListItemDto_permissions: Partial<MeetingListItemDto_permissionsMember1 | MeetingPermissionsDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    serializeMeetingListItemDto_permissionsMember1(writer, meetingListItemDto_permissions as MeetingListItemDto_permissionsMember1);
+    serializeMeetingPermissionsDto(writer, meetingListItemDto_permissions as MeetingPermissionsDto);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MeetingListItemDto_permissionsMember1 The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMeetingListItemDto_permissionsMember1(writer: SerializationWriter, meetingListItemDto_permissionsMember1: Partial<MeetingListItemDto_permissionsMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!meetingListItemDto_permissionsMember1 || isSerializingDerivedType) { return; }
+    writer.writeAdditionalData(meetingListItemDto_permissionsMember1.additionalData);
 }
 /**
  * Serializes information the current object
@@ -2390,11 +2591,33 @@ export function serializeMessageDto(writer: SerializationWriter, messageDto: Par
     writer.writeStringValue("offsetUnit", messageDto.offsetUnit);
     writer.writeBooleanValue("optionalAgentResponse", messageDto.optionalAgentResponse);
     writer.writeGuidValue("originalTextAttachmentId", messageDto.originalTextAttachmentId);
-    writer.writeObjectValue<MessageRecipientDto>("recipient", messageDto.recipient, serializeMessageRecipientDto);
+    writer.writeObjectValue<MessageDto_recipientMember1 | MessageRecipientDto>("recipient", messageDto.recipient, serializeMessageDto_recipient);
     writer.writeGuidValue("replyToMessageId", messageDto.replyToMessageId);
     writer.writeNumberValue("sequence", messageDto.sequence);
     writer.writeStringValue("visibility", messageDto.visibility);
     writer.writeAdditionalData(messageDto.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MessageDto_recipient The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMessageDto_recipient(writer: SerializationWriter, messageDto_recipient: Partial<MessageDto_recipientMember1 | MessageRecipientDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    serializeMessageDto_recipientMember1(writer, messageDto_recipient as MessageDto_recipientMember1);
+    serializeMessageRecipientDto(writer, messageDto_recipient as MessageRecipientDto);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param MessageDto_recipientMember1 The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeMessageDto_recipientMember1(writer: SerializationWriter, messageDto_recipientMember1: Partial<MessageDto_recipientMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!messageDto_recipientMember1 || isSerializingDerivedType) { return; }
+    writer.writeAdditionalData(messageDto_recipientMember1.additionalData);
 }
 /**
  * Serializes information the current object
@@ -2532,9 +2755,31 @@ export function serializeSetDiscussionModeRequest(writer: SerializationWriter, s
 // @ts-ignore
 export function serializeSubmissionStatusDto(writer: SerializationWriter, submissionStatusDto: Partial<SubmissionStatusDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!submissionStatusDto || isSerializingDerivedType) { return; }
-    writer.writeObjectValue<MessageDto>("message", submissionStatusDto.message, serializeMessageDto);
+    writer.writeObjectValue<MessageDto | SubmissionStatusDto_messageMember1>("message", submissionStatusDto.message, serializeSubmissionStatusDto_message);
     writer.writeStringValue("status", submissionStatusDto.status);
     writer.writeAdditionalData(submissionStatusDto.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param SubmissionStatusDto_message The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeSubmissionStatusDto_message(writer: SerializationWriter, submissionStatusDto_message: Partial<MessageDto | SubmissionStatusDto_messageMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    serializeMessageDto(writer, submissionStatusDto_message as MessageDto);
+    serializeSubmissionStatusDto_messageMember1(writer, submissionStatusDto_message as SubmissionStatusDto_messageMember1);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param SubmissionStatusDto_messageMember1 The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeSubmissionStatusDto_messageMember1(writer: SerializationWriter, submissionStatusDto_messageMember1: Partial<SubmissionStatusDto_messageMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!submissionStatusDto_messageMember1 || isSerializingDerivedType) { return; }
+    writer.writeAdditionalData(submissionStatusDto_messageMember1.additionalData);
 }
 /**
  * Serializes information the current object
@@ -2672,11 +2917,14 @@ export interface SubmissionStatusDto extends AdditionalDataHolder, Parsable {
     /**
      * The message property
      */
-    message?: MessageDto | null;
+    message?: MessageDto | SubmissionStatusDto_messageMember1 | null;
     /**
      * The status property
      */
     status?: string | null;
+}
+export type SubmissionStatusDto_message = MessageDto | SubmissionStatusDto_messageMember1;
+export interface SubmissionStatusDto_messageMember1 extends AdditionalDataHolder, Parsable {
 }
 export interface SubmitMessageRequest extends AdditionalDataHolder, Parsable {
     /**

@@ -19,6 +19,7 @@ export function useMeetingWorkspace() {
   activeRoute.current = routeId
   const navigate = useNavigate()
   const [view, setView] = useState<'active' | 'history'>('active')
+  const deleteOperations = useRef(new Map<string, string>())
   const leaveOperations = useRef(new Map<string, string>())
   const [lists, setLists] = useState<{ active: MeetingListItem[]; history: MeetingListItem[] }>({ active: [], history: [] })
   const [listReady, setListReady] = useState(false)
@@ -163,7 +164,9 @@ export function useMeetingWorkspace() {
   }
   const remove = async (id: string, name: string) => {
     setOperationLoading(true)
-    try { await deleteMeeting(id, name) } catch (value) {
+    const operationId = deleteOperations.current.get(id) ?? createUuid()
+    deleteOperations.current.set(id, operationId)
+    try { await deleteMeeting(id, name, operationId); deleteOperations.current.delete(id) } catch (value) {
       const apiError = value as MeetingWorkspaceApiError
       if (apiError.code !== 'meeting_not_found' && apiError.status !== 404) { setError(apiError); setOperationLoading(false); return false }
     }

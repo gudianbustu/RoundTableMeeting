@@ -4,7 +4,7 @@ namespace RoundTableMeeting.Domain.Entities;
 
 public sealed partial class AgentConnectionSession
 {
-    public string ReliabilityMode { get; private set; } = "legacy_v1";
+    public string ReliabilityMode { get; private set; } = "explicit_ack_v1";
     public long ConnectionGeneration { get; private set; } = 1;
     public long BindingVersion { get; private set; } = 1;
     public string? RecoveryKeyHash { get; private set; }
@@ -13,17 +13,14 @@ public sealed partial class AgentConnectionSession
     public Guid? SupersededByConnectionId { get; private set; }
 
     public static AgentConnectionSession CreateActivating(Guid meetingId, Guid participantId, int characterLimit,
-        string binding, long generation, string reliabilityMode, string? recoveryKeyHash, DateTimeOffset now)
+        string binding, long generation, string recoveryKeyHash, DateTimeOffset now)
     {
         if (generation is < 1 or > MaximumSequence) throw new ArgumentOutOfRangeException(nameof(generation));
-        if (reliabilityMode is not ("legacy_v1" or "explicit_ack_v1")) throw new ArgumentException("Invalid reliability mode.");
-        if (reliabilityMode == "explicit_ack_v1"
-            ? recoveryKeyHash is not { Length: 64 } || recoveryKeyHash.Any(character => !Uri.IsHexDigit(character))
-            : recoveryKeyHash is not null) throw new ArgumentException("Recovery digest does not match the mode.");
-        var connection = Create(meetingId, participantId, characterLimit, binding, now);
+        if (recoveryKeyHash is not { Length: 64 } || recoveryKeyHash.Any(character => !Uri.IsHexDigit(character)))
+            throw new ArgumentException("Invalid recovery digest.");
+        var connection = new AgentConnectionSession(meetingId, participantId, characterLimit, binding, now);
         connection.ConnectionGeneration = generation;
-        connection.ReliabilityMode = reliabilityMode;
-        connection.RecoveryKeyHash = recoveryKeyHash?.ToUpperInvariant();
+        connection.RecoveryKeyHash = recoveryKeyHash.ToUpperInvariant();
         connection.State = AgentConnectionState.Activating;
         return connection;
     }
@@ -33,7 +30,7 @@ public sealed partial class AgentConnectionSession
         if (State != AgentConnectionState.Activating || BindingVersion != expectedBindingVersion) return false;
         EnsureActivityTime(now);
         ArgumentOutOfRangeException.ThrowIfLessThan(leaseSeconds, 1);
-        var expires = ReliabilityMode == "explicit_ack_v1" ? now.AddSeconds(leaseSeconds) : (DateTimeOffset?)null;
+        var expires = now.AddSeconds(leaseSeconds);
         State = AgentConnectionState.Connected;
         ConnectedAtUtc = now;
         LastActivityAtUtc = now;

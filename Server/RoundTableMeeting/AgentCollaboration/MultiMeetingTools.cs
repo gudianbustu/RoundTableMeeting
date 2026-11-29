@@ -60,25 +60,29 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         }
     }
 
+    internal string LocalSiteUrl => localSite.AbsoluteUri;
+
     internal SimpleMeetingTools Local(string room) => Resolve(room);
 
     public sealed record Admission(string State, string Room, string? Guide = null);
 
     [McpServerTool(Name = "attend")]
     [Description("Pass the invited siteUrl to join or resume on that site using this MCP connection. Keep its private room handle for next, reply, skip, transfers and leave. Other meetings stay joined.")]
-    public async Task<Admission> Attend(Guid meetingCode, string displayName, string invitationKey, CancellationToken ct, string? siteUrl = null)
+    public async Task<Admission> Attend(Guid meetingCode, string displayName, string invitationKey, CancellationToken ct, string siteUrl)
     {
         if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
         var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
-        if (siteUrl is not null)
+        var site = PeerTransport.Normalize(siteUrl);
+        if (site != localSite && site != peers.PublicSite)
         {
-            var site = PeerTransport.Normalize(siteUrl);
-            if (site != localSite && site != peers.PublicSite)
-            {
-                var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey), ct);
-                return new("joined", "f1." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide ?? NativeMeetingGuide.Text);
-            }
+            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey), ct);
+            return new("joined", "f1." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide ?? NativeMeetingGuide.Text);
         }
+        return await AttendLocal(id, ct);
+    }
+
+    private async Task<Admission> AttendLocal(Identity id, CancellationToken ct)
+    {
         var session = Bind(id);
         await session.Attend(ct);
         return new("joined", handles.Protect(JsonSerializer.Serialize(id with { RemovalEpoch = session.AdmissionEpoch })), NativeMeetingGuide.Text);

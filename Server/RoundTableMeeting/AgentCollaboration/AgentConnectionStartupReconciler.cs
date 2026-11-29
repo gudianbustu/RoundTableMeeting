@@ -49,8 +49,7 @@ public sealed class AgentConnectionStartupReconciler(
                 await using var itemScope = scopes.CreateAsyncScope();
                 await itemScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>().ReconcileConnectionAsync(
                     new AgentConnectionRegistration(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)
-                    { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion,
-                        ReliabilityMode = connection.ReliabilityMode }, cancellationToken: cancellationToken);
+                    { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion }, cancellationToken: cancellationToken);
             }
             afterId = batch[^1].ID;
         }

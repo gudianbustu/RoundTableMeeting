@@ -17,7 +17,7 @@ public sealed class RealtimeChatService(ICurrentUserContext currentUser, IMeetin
     {
         if (string.IsNullOrWhiteSpace(submission.Code) || string.IsNullOrWhiteSpace(submission.OccurrenceKey)) return Invalid<MessageDto>("submission");
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(submission.Code + "\0" + submission.OccurrenceKey)); var id = new Guid(bytes[..16]);
-        return await AppendAsync(meetingId, new SubmitMessageRequest(id, submission.Content), DomainAuthorKind.System, ct, submission.AuthorDisplayName);
+        return await AppendAsync(meetingId, new SubmitMessageRequest(id, submission.Content, Visibility: "public"), DomainAuthorKind.System, ct, submission.AuthorDisplayName);
     }
     private async Task<MessageOperationResult<MessageDto>> AppendAsync(Guid meetingId, SubmitMessageRequest request, DomainAuthorKind kind, CancellationToken ct, string? systemName = null)
     {
