@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Materal.Extensions.DependencyInjection;
-using Materal.TTA.Common;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
@@ -13,14 +12,13 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <inheritdoc/>
-public sealed class MeetingParticipantRepository : SqliteRepository<MeetingParticipant, Guid>, IMeetingParticipantRepository, IRepository<MeetingParticipant, Guid>, IRepository<MeetingParticipant>, IRepository, IScopedDependency<IMeetingParticipantRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingParticipantRepository>
+public sealed class MeetingParticipantRepository : IMeetingParticipantRepository, IScopedDependency<IMeetingParticipantRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingParticipantRepository>
 {
 	private readonly RoundTableMeetingDbContext dbContext;
 
 	/// <summary>初始化会议中的参会身份及成员状态仓储。</summary>
 	/// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
 	public MeetingParticipantRepository(RoundTableMeetingDbContext dbContext)
-		: base(dbContext)
 	{
 		this.dbContext = dbContext;
 	}

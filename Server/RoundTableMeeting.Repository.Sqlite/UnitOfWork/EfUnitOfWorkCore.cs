@@ -1,4 +1,4 @@
-using Materal.TTA.Common;
+using RoundTableMeeting.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Exceptions;
 
@@ -15,17 +15,17 @@ internal sealed class EfUnitOfWorkCore<TDbContext>(TDbContext dbContext) where T
     /// 登记实体新增操作
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    public void RegisterAdd(IEntity<Guid> entity) => SetState(entity, Registration.Add);
+    public void RegisterAdd(BaseEntity entity) => SetState(entity, Registration.Add);
     /// <summary>
     /// 登记实体修改操作
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    public void RegisterEdit(IEntity<Guid> entity) => SetState(entity, Registration.Edit);
+    public void RegisterEdit(BaseEntity entity) => SetState(entity, Registration.Edit);
     /// <summary>
     /// 登记实体删除操作
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    public void RegisterDelete(IEntity<Guid> entity) => SetState(entity, Registration.Delete);
+    public void RegisterDelete(BaseEntity entity) => SetState(entity, Registration.Delete);
 
     /// <summary>
     /// 提交工作单元中的实体变更
@@ -52,12 +52,12 @@ internal sealed class EfUnitOfWorkCore<TDbContext>(TDbContext dbContext) where T
     /// <summary>
     /// 根据登记操作设置 EF Core 实体状态
     /// </summary>
-    private void SetState(IEntity<Guid> entity, Registration registration)
+    private void SetState(BaseEntity entity, Registration registration)
     {
         ArgumentNullException.ThrowIfNull(entity);
         var existing = dbContext.ChangeTracker.Entries()
             .Select(entry => entry.Entity)
-            .OfType<IEntity<Guid>>()
+            .OfType<BaseEntity>()
             .FirstOrDefault(tracked => tracked.GetType() == entity.GetType()
                 && tracked.ID == entity.ID
                 && !ReferenceEquals(tracked, entity));

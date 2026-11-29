@@ -9,7 +9,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 /// <summary>
 /// 提供用户账号的 SQLite 查询能力
 /// </summary>
-public sealed class UserAccountRepository : SqliteRepository<UserAccount, Guid>, IUserAccountRepository, IScopedDependency<IUserAccountRepository>
+public sealed class UserAccountRepository : IUserAccountRepository, IScopedDependency<IUserAccountRepository>
 {
     /// <summary>
     /// 用于数据库操作的 EF Core 上下文
@@ -21,7 +21,6 @@ public sealed class UserAccountRepository : SqliteRepository<UserAccount, Guid>,
     /// </summary>
     /// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
     public UserAccountRepository(RoundTableMeetingDbContext dbContext)
-        : base(dbContext)
     {
         this.dbContext = dbContext;
     }

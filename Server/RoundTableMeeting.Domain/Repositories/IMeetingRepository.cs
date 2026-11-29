@@ -1,9 +1,8 @@
-using Materal.TTA.Common;
 using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Domain.Repositories;
 /// <summary>查询会议、用户的参会记录和幂等创建回执。</summary>
-public interface IMeetingRepository : IRepository<Meeting, Guid>
+public interface IMeetingRepository
 {
     /// <summary>按主键查找会议，不限定会议的生命周期状态。</summary>
     /// <param name="id">会议的唯一标识。</param>

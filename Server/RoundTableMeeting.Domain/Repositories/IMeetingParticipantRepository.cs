@@ -2,13 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Materal.TTA.Common;
 using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Domain.Repositories;
 
 /// <summary>按用户或参会名称查询会议成员，并核对名称是否已被使用。</summary>
-public interface IMeetingParticipantRepository : IRepository<MeetingParticipant, Guid>, IRepository<MeetingParticipant>, IRepository
+public interface IMeetingParticipantRepository
 {
 	/// <summary>查找用户在指定会议中的参会身份。</summary>
 	/// <param name="meetingId">会议标识。</param>

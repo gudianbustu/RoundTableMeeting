@@ -1,4 +1,4 @@
-using Materal.TTA.Common;
+using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Domain.UnitOfWork;
 
@@ -11,19 +11,19 @@ public interface IUnitOfWork
     /// 登记实体新增
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    void RegisterAdd(IEntity<Guid> entity);
+    void RegisterAdd(BaseEntity entity);
 
     /// <summary>
     /// 登记实体修改
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    void RegisterEdit(IEntity<Guid> entity);
+    void RegisterEdit(BaseEntity entity);
 
     /// <summary>
     /// 登记实体删除
     /// </summary>
     /// <param name="entity">要登记的实体。</param>
-    void RegisterDelete(IEntity<Guid> entity);
+    void RegisterDelete(BaseEntity entity);
 
     /// <summary>
     /// 提交当前工作单元中的所有变更

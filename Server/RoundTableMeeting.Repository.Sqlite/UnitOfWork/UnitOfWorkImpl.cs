@@ -1,10 +1,9 @@
 using Materal.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Exceptions;
-using RoundTableMeeting.Domain.UnitOfWork;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using TtaEntity = Materal.TTA.Common.IEntity<System.Guid>;
 using ProjectUnitOfWork = RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.UnitOfWork;
@@ -25,19 +24,19 @@ public sealed class UnitOfWorkImpl(RoundTableMeetingDbContext dbContext)
     /// 登记实体新增操作
     /// </summary>
     /// <inheritdoc/>
-    public void RegisterAdd(TtaEntity entity) => core.RegisterAdd(entity);
+    public void RegisterAdd(BaseEntity entity) => core.RegisterAdd(entity);
 
     /// <summary>
     /// 登记实体修改操作
     /// </summary>
     /// <inheritdoc/>
-    public void RegisterEdit(TtaEntity entity) => core.RegisterEdit(entity);
+    public void RegisterEdit(BaseEntity entity) => core.RegisterEdit(entity);
 
     /// <summary>
     /// 登记实体删除操作
     /// </summary>
     /// <inheritdoc/>
-    public void RegisterDelete(TtaEntity entity) => core.RegisterDelete(entity);
+    public void RegisterDelete(BaseEntity entity) => core.RegisterDelete(entity);
 
     /// <summary>
     /// 提交工作单元中的实体变更

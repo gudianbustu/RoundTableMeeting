@@ -112,10 +112,10 @@ Kiota 通过仓库内 .NET Tool Manifest 使用 `Microsoft.OpenApi.Kiota` `1.34.
 
 实施内容：
 
-1. 在 Domain 建立项目级 `BaseEntity : IEntity<Guid>`，主要实体统一使用 Guid 主键。首版不向基础实体添加未经确认的审计、软删除或并发字段。
-2. 在每个实际聚合出现时建立空的 `IXxxRepository : IRepository<TEntity, Guid>`。框架阶段可以不创建业务实体和业务仓储，只验证基类和未来的扩展位置。
+1. 在 Domain 建立项目级 `BaseEntity`，主要实体统一使用 Guid 主键。首版不向基础实体添加未经确认的审计、软删除或并发字段。
+2. 在每个实际聚合出现时定义业务所需的 `IXxxRepository`。框架阶段可以不创建业务实体和业务仓储，只验证领域契约和实现的依赖方向。
 3. 在 Domain 固定实现 `IUnitOfWork` 的接口形状；Application 只依赖该接口和领域仓储，不引用 EF Core。
-4. 在 Repository.Sqlite 实现 `RoundTableMeetingDbContext`、通用 SQLite Repository 基类和工作单元。工作单元组合 DbContext，不继承 TTA 的工作单元实现。
+4. 在 Repository.Sqlite 实现 `RoundTableMeetingDbContext`、各领域接口的 EF Core 仓储实现和工作单元。工作单元组合 DbContext。
 5. 全局设置 `QueryTrackingBehavior.NoTracking`。`RegisterEdit` 对 detached 实体明确设置为 Modified，普通查询不能偷偷恢复跟踪。
 6. 在 Abstraction 放置 `IDatabaseInitializer`，在 Repository.Sqlite 实现 SQLite 初始化器。初始化器确保目录存在后调用 `Database.MigrateAsync`，迁移异常必须向宿主抛出。
 7. 建立第一条空 Migration，配置默认路径 `data/round-table-meeting.db`，并归一化为基于 `AppContext.BaseDirectory` 的稳定路径。

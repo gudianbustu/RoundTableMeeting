@@ -30,9 +30,6 @@
 
 | 包 | 版本 | 使用项目 |
 | --- | --- | --- |
-| `Materal.TTA.Common` | `1.4.7` | Domain |
-| `Materal.TTA.EFRepository` | `1.4.7` | Repository.Sqlite |
-| `Materal.TTA.SqliteEFRepository` | `1.4.7` | Repository.Sqlite |
 | `Materal.Extensions.DependencyInjection` | `1.4.4` | Application、Repository.Sqlite |
 | `Materal.Extensions.DependencyInjection.AspNetCore` | `1.4.4` | 不引用；仅记录 keyed service 兼容性边界 |
 | `Microsoft.EntityFrameworkCore.Sqlite` | `10.0.11` | Repository.Sqlite |
@@ -48,7 +45,7 @@
 | `Microsoft.NET.Test.Sdk` | `18.9.0` | 所有测试项目 |
 | `Microsoft.AspNetCore.Mvc.Testing` | `10.0.11` | IntegrationTests |
 
-Materal TTA `1.4.7` 在 `net10.0` 下依赖 EF Core `10.0.8`；Repository.Sqlite 对 EF Core `10.0.11` 的直接引用目标是把同一依赖图统一到当前实施基线。完成实现后必须通过还原和集成测试确认兼容性，并检查没有同时加载多个 EF Core 补丁版本。
+EF Core 的 SQLite 提供程序和设计工具版本由 Server/Directory.Packages.props 统一维护。
 
 `Microsoft.EntityFrameworkCore.Design`、测试 runner 等只在需要的项目中设置 `PrivateAssets=all`，不让设计时和测试依赖进入发布产物。由于 `dotnet-ef` 在指定 Web startup project 时要求启动项目直接引用 Design 包，`RoundTableMeeting.csproj` 也直接引用 `Microsoft.EntityFrameworkCore.Design` 且设置 `PrivateAssets=all`；该引用仅用于设计时，不应出现在 publish 输出的运行时依赖清单或程序集目录中。
 
@@ -187,7 +184,7 @@ Server/
 `RoundTableMeeting.Domain/Entities/BaseEntity.cs` 实现：
 
 ```csharp
-public abstract class BaseEntity : IEntity<Guid>
+public abstract class BaseEntity
 {
     public Guid ID { get; protected set; } = Guid.NewGuid();
 }
@@ -200,7 +197,7 @@ public abstract class BaseEntity : IEntity<Guid>
 当后续主题引入聚合时，在 `Domain/Repositories/` 建立：
 
 ```csharp
-public interface IXxxRepository : IRepository<Xxx, Guid>
+public interface IXxxRepository
 {
 }
 ```
@@ -214,11 +211,11 @@ public interface IXxxRepository : IRepository<Xxx, Guid>
 ```csharp
 public interface IUnitOfWork
 {
-    void RegisterAdd(IEntity<Guid> entity);
+    void RegisterAdd(BaseEntity entity);
 
-    void RegisterEdit(IEntity<Guid> entity);
+    void RegisterEdit(BaseEntity entity);
 
-    void RegisterDelete(IEntity<Guid> entity);
+    void RegisterDelete(BaseEntity entity);
 
     Task<int> CommitAsync(CancellationToken cancellationToken = default);
 }
@@ -285,31 +282,9 @@ options.EnableSensitiveDataLogging(false);
 
 `OnModelCreating` 使用当前 Repository.Sqlite 程序集中的 `IEntityTypeConfiguration<T>` 自动应用映射。Migration 程序集固定为 Repository.Sqlite。
 
-### 6.3 Repository 基类
+### 6.3 领域仓储实现
 
-Repository.Sqlite 建立项目自己的通用基类：
-
-```csharp
-public abstract class SqliteRepository<TEntity, TPrimaryKeyType>(RoundTableMeetingDbContext dbContext)
-    : SqliteEFRepositoryImpl<TEntity, TPrimaryKeyType, RoundTableMeetingDbContext>(dbContext)
-    where TEntity : class, IEntity<TPrimaryKeyType>, new()
-    where TPrimaryKeyType : struct
-{
-}
-```
-
-后续具体实现采用：
-
-```csharp
-public sealed class XxxRepository(RoundTableMeetingDbContext dbContext)
-    : SqliteRepository<Xxx, Guid>(dbContext), IXxxRepository, IScopedDependency<IXxxRepository>
-{
-}
-```
-
-该基类只复用 TTA 查询能力。不得向领域仓储添加 Add、Update、Delete 或自动保存方法，也不得把 `RoundTableMeetingDbContext` 暴露给 Application。
-
-TTA 的 SQLite Repository 基类带有 `new()` 约束，因此后续由该基类承载的具体领域实体必须提供 public 无参构造函数。该构造函数可以只用于 ORM/Repository 创建，领域正常创建仍通过有语义的构造方法或工厂完成；不得为了满足约束开放实体属性写入口。
+具体仓储实现领域接口，通过构造函数接收作用域内的 `RoundTableMeetingDbContext`，使用 EF Core 查询和显式数据库操作。实现类通过 `IScopedDependency<IXxxRepository>` 注册。Application 依赖领域接口，查询参数与结果只暴露业务所需的数据。
 
 ### 6.4 工作单元状态语义
 

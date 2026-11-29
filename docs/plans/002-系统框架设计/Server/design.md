@@ -50,13 +50,13 @@ Server/
 ## 4. 项目依赖方向
 
 - `RoundTableMeeting.Abstraction` 不引用其他服务端业务项目。
-- `RoundTableMeeting.Domain` 不引用其他服务端业务项目；允许引用 `Materal.TTA.Common`。
+- `RoundTableMeeting.Domain` 不引用其他服务端业务项目。
 - `RoundTableMeeting.Application` 引用 `RoundTableMeeting.Domain` 和 `RoundTableMeeting.Abstraction`。
 - `RoundTableMeeting.Repository.Sqlite` 引用 `RoundTableMeeting.Domain` 和 `RoundTableMeeting.Abstraction`。
 - `RoundTableMeeting` 引用 `RoundTableMeeting.Application`、`RoundTableMeeting.Abstraction` 和 `RoundTableMeeting.Repository.Sqlite`。
 - 测试项目只引用其测试目标所需的项目，不为生产项目制造反向依赖。
 
-Application 不引用 Repository、TTA EF 实现或 EF Core。Domain 不引用 TTA 的 EF Core、SQLite 或其他数据库实现。Application 只使用 Abstraction 中的 DTO、枚举、基础类型和应用服务接口；应用服务接口不得暴露 Domain 实体、领域仓储或值对象，实体到 DTO 的映射由 Application 完成。Repository.Sqlite 引用 Abstraction 仅用于实现 `IDatabaseInitializer` 等技术契约，不消费应用 DTO 或应用服务接口。项目引用方向由 `.csproj` 和架构约束测试共同保证。
+Application 不引用 Repository 或 EF Core。Domain 不引用 EF Core、SQLite 或其他数据库实现。Application 只使用 Abstraction 中的 DTO、枚举、基础类型和应用服务接口；应用服务接口不得暴露 Domain 实体、领域仓储或值对象，实体到 DTO 的映射由 Application 完成。Repository.Sqlite 引用 Abstraction 仅用于实现 `IDatabaseInitializer` 等技术契约，不消费应用 DTO 或应用服务接口。项目引用方向由 `.csproj` 和架构约束测试共同保证。
 
 ## 5. Domain 设计
 
@@ -65,20 +65,20 @@ Application 不引用 Repository、TTA EF 实现或 EF Core。Domain 不引用 T
 第一版主要领域实体统一使用 `Guid` 主键。Domain 提供项目级基础实体：
 
 ```csharp
-public abstract class BaseEntity : IEntity<Guid>
+public abstract class BaseEntity
 {
     public Guid ID { get; protected set; } = Guid.NewGuid();
 }
 ```
 
-`ID` 使用与 TTA 契约一致的属性名，并且不提供公开修改入口。创建时间、更新时间、软删除、并发版本和审计字段不是所有实体已经确认的共同属性，首版不放入 `BaseEntity`。
+`ID` 由领域实体基类生成，不提供公开修改入口。创建时间、更新时间、软删除、并发版本和审计字段不是所有实体已经确认的共同属性，首版不放入 `BaseEntity`。
 
 ### 5.2 领域仓储
 
-每个聚合在 Domain 中定义独立的 `IXxxRepository`，直接继承 TTA 的 `IRepository<TEntity, Guid>`：
+每个聚合在 Domain 中定义独立的 `IXxxRepository`，按业务需要声明方法：
 
 ```csharp
-public interface IUserAccountRepository : IRepository<UserAccount, Guid>
+public interface IUserAccountRepository
 {
 }
 ```
@@ -87,7 +87,7 @@ public interface IUserAccountRepository : IRepository<UserAccount, Guid>
 
 Application 只注入 `IXxxRepository`，不直接注入 `IRepository<TEntity, Guid>`。Repository 实现不向 Application 暴露 `DbContext`、`DbSet<T>`、`IQueryable<T>` 或 EF Core 实体状态类型。
 
-TTA 的 `IRepository<TEntity, Guid>` 在本项目中只作为查询契约使用，不提供新增、修改和删除方法。禁止在 `IXxxRepository` 上扩展 Add、Update、Delete 等写入方法；所有持久化写入必须且只能通过 `IUnitOfWork.RegisterAdd`、`RegisterEdit`、`RegisterDelete` 和 `CommitAsync` 完成。TTA 查询契约带来的表达式和查询模型依赖是本项目明确接受的框架耦合；新增聚合专用查询时优先使用明确的领域语义和基元参数。
+领域仓储使用业务参数表达查询和专用操作。实体的新增、修改和删除由项目工作单元登记；按列更新和批量写入使用各领域接口定义的操作。
 
 ### 5.3 工作单元
 
@@ -96,17 +96,17 @@ TTA 的 `IRepository<TEntity, Guid>` 在本项目中只作为查询契约使用�
 ```csharp
 public interface IUnitOfWork
 {
-    void RegisterAdd(IEntity<Guid> entity);
+    void RegisterAdd(BaseEntity entity);
 
-    void RegisterEdit(IEntity<Guid> entity);
+    void RegisterEdit(BaseEntity entity);
 
-    void RegisterDelete(IEntity<Guid> entity);
+    void RegisterDelete(BaseEntity entity);
 
     Task<int> CommitAsync(CancellationToken cancellationToken = default);
 }
 ```
 
-工作单元保持显式注册新增、修改和删除的模式，但不复制 TTA 工作单元中的 `TryRegister*`、同步 `Commit`、`IServiceProvider` 和 `GetRepository<T>`。常规仓储通过构造函数注入，不通过工作单元动态获取。
+工作单元显式登记新增、修改和删除，通过异步提交保存变更。业务服务通过构造函数获取仓储。
 
 工作单元必须满足：
 
@@ -120,7 +120,7 @@ public interface IUnitOfWork
 - 同一作用域内的工作单元和 `DbContext` 不允许被多个并发执行流同时使用；每个 HTTP 请求、后台任务或消息处理都使用独立 DI scope。
 - 不在工作单元内部自动串行化并发调用；并发复用同一个 `DbContext` 属于编程错误，应通过 EF Core 线程安全检查和测试尽早暴露。
 
-本项目工作单元必须完全自研并组合 `DbContext`，不得继承 TTA 的 `IUnitOfWork`、`EFUnitOfWorkImpl` 或 SQLite 工作单元基类。原因是 TTA 工作单元会在并发异常时重新加载实体并使提交失败不可见，且其内部同步等待不符合本项目的提交边界。未来若需要多次保存、跨数据库或外部资源协调，再独立设计显式事务能力；首版不提前扩展。
+项目工作单元使用作用域内的 `DbContext` 设置实体状态、转换并发异常并清理跟踪器。
 
 ## 6. Abstraction 设计
 
@@ -155,7 +155,7 @@ public interface IDatabaseInitializer
 - EF Core `DbContext`。
 - SQLite 实体映射。
 - SQLite Migration。
-- 基于 TTA EF Core/SQLite 能力的领域仓储实现。
+- 基于 EF Core/SQLite 能力的领域仓储实现。
 - 本项目 `IUnitOfWork` 的实现。
 - `IDatabaseInitializer` 的 SQLite 实现。
 - 数据库目录创建和 SQLite 连接配置。
@@ -202,7 +202,7 @@ ASP.NET Core 启动时：
 
 `IScopedDependency<T>` 的泛型参数 `T` 是容器注册时对外暴露的服务类型，例如实现类使用 `IScopedDependency<IUserService>` 时注册为 `IUserService -> 实现类`。
 
-Materal 的 `AddAutoService` 必须接收明确的程序集清单，不依赖默认的全进程程序集扫描。最终方案使用 ASP.NET Core 默认 DI 容器；不调用 `AddMateralServiceProvider()`，不启用 `Materal.Extensions.DependencyInjection.AspNetCore` 或 AspectCore 容器集成。原因是该容器无法满足 ASP.NET Core OpenAPI 命名服务的 keyed service 解析，`MapOpenApi` 和官方文档 provider 会在运行时失败。默认容器仍通过一次 `AddAutoService` 扫描 Application 与当前 SQLite Repository 程序集中的标记服务；不调用 TTA 的 `AddTTARepository` 或 `AddTTASqliteEFRepository` 扫描扩展，避免将宽泛的 `IRepository<TEntity, Guid>` 注册为 Application 可直接解析的服务。实现类同时注册多个服务时使用 Materal 的多泛型参数标记接口，不使用多个单参数标记接口。容器集成测试验证标记服务解析、Scoped 生命周期、同 scope DbContext 共享、跨 scope 隔离、WebApplicationFactory 替换、测试 ApplicationPart、Serilog 和 OpenAPI。
+Materal 的 `AddAutoService` 必须接收明确的程序集清单，不依赖默认的全进程程序集扫描。最终方案使用 ASP.NET Core 默认 DI 容器；不调用 `AddMateralServiceProvider()`，不启用 `Materal.Extensions.DependencyInjection.AspNetCore` 或 AspectCore 容器集成。原因是该容器无法满足 ASP.NET Core OpenAPI 命名服务的 keyed service 解析，`MapOpenApi` 和官方文档 provider 会在运行时失败。默认容器仍通过一次 `AddAutoService` 扫描 Application 与当前 SQLite Repository 程序集中的标记服务。实现类同时注册多个服务时使用 Materal 的多泛型参数标记接口，不使用多个单参数标记接口。容器集成测试验证标记服务解析、Scoped 生命周期、同 scope DbContext 共享、跨 scope 隔离、WebApplicationFactory 替换、测试 ApplicationPart、Serilog 和 OpenAPI。
 
 未来存在多套数据库 Repository 源码时，每个发布构建的 Web 组合根只引用并注册其中一套，避免同一个领域仓储或 `IDatabaseInitializer` 出现多个实现冲突。
 
@@ -210,18 +210,13 @@ Materal 的 `AddAutoService` 必须接收明确的程序集清单，不依赖默
 
 本项目只通过官方 NuGet 源引用已经发布的 Materal 包，不引用本地源码路径，也不复制源码。
 
-- `Materal.TTA.Common`：提供 `IEntity<Guid>` 和 `IRepository<TEntity, Guid>`。
-- `Materal.TTA.EFRepository`：提供 EF Core 通用仓储基础实现。
-- `Materal.TTA.SqliteEFRepository`：提供 SQLite EF Core 仓储能力。
 - `Materal.Extensions.DependencyInjection`：提供标记接口自动注册。
 - `Materal.Extensions.DependencyInjection.AspNetCore`：本主题不直接引用；其容器集成存在 ASP.NET Core OpenAPI keyed service 兼容性边界，不作为框架运行时前提。
-- Materal.Utils 仅在代码出现明确工具需求时直接引用；由 TTA 传递引入不视为项目主动采用其全部能力。
+- Materal.Utils 仅在代码出现明确工具需求时直接引用。
 
-Materal 包首版基线为：`Materal.TTA.Common`、`Materal.TTA.EFRepository`、`Materal.TTA.SqliteEFRepository` 使用 `1.4.7`，`Materal.Extensions.DependencyInjection` 使用 `1.4.4`。本主题不直接引用 `Materal.Extensions.DependencyInjection.AspNetCore`，也不引入没有已确认用途的 MergeBlock。
+依赖注入标记使用 `Materal.Extensions.DependencyInjection` 1.4.4。本主题不直接引用 `Materal.Extensions.DependencyInjection.AspNetCore`，也不引入没有已确认用途的 MergeBlock。
 
 自动注册集成方式固定为默认 ASP.NET Core DI 容器加显式 `AddAutoService(assemblies)`；只扫描 Application 和当前 SQLite Repository 程序集，不通过默认构建路径隐式扫描已加载程序集。`AddMateralServiceProvider()`、`MateralServiceContextProviderFactory` 和 AspectCore 服务提供程序不属于本主题最终方案；IntegrationTests 必须验证默认容器下的作用域、服务解析、测试替换和 OpenAPI 兼容性。
-
-本项目不直接使用 TTA 的 `IUnitOfWork` 和 `EFUnitOfWorkImpl`。工作单元改进成熟后可以反向沉淀到 TTA，再评估是否切回 TTA 的新实现。
 
 ## 11. API、OpenAPI 与错误处理
 
@@ -310,7 +305,7 @@ Origin 校验固定规则：
 - `RoundTableMeeting.Application.Tests`：应用服务编排、仓储交互和工作单元调用。
 - `RoundTableMeeting.Repository.Sqlite.Tests`：真实 SQLite 查询、状态注册、事务、映射、Migration 和数据库初始化。
 - `RoundTableMeeting.IntegrationTests`：HTTP 管道、默认 ASP.NET Core DI、显式 Materal 标记扫描、OpenAPI、ProblemDetails、状态接口、未知 API 404 和静态文件托管；为 `WebApplicationFactory` 提供明确的宿主入口可见性。
-- `RoundTableMeeting.ArchitectureTests`：项目引用、程序集依赖、Application 不注入宽泛 TTA Repository、Abstraction 不暴露 Domain 类型等禁止依赖规则。
+- `RoundTableMeeting.ArchitectureTests`：项目引用、程序集依赖、Application 通过领域接口访问仓储、Abstraction 不暴露 Domain 类型等禁止依赖规则。
 
 Repository 测试不能使用开发数据库文件。每次测试使用独立 SQLite 数据库或等价隔离方式，不使用 EF Core InMemory 替代关系型行为测试。
 
@@ -321,7 +316,7 @@ Repository.Sqlite 使用仓库级 .NET Tool Manifest 固定 `dotnet-ef`。项目
 - `global.json` 锁定的 .NET 10 SDK 小版本、具体 NuGet 版本和兼容性验证结果。
 - Abstraction 中 DTO、应用服务接口和其他技术契约的实际目录。
 - `MateralServiceContextProviderFactory`、`AddAutoService` 的组合根代码和精确程序集清单。
-- TTA 仓储基类、`DbContext` 和工作单元共享实例的具体注册代码。
+- 具体领域仓储、`DbContext` 和工作单元共享实例的具体注册代码。
 - `Register*` 对重复注册、同主键实体和已跟踪实体的幂等或报错语义。
 - 并发冲突的项目级异常类型和 `ProblemDetails` 错误标识。
 - Options 类型、配置键、`ValidateOnStart` 规则，以及 Serilog 最低级别、分类覆盖、Console Sink、输出格式和请求日志补充字段。

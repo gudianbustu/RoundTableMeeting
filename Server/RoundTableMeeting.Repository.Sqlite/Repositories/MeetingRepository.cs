@@ -8,12 +8,12 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <inheritdoc/>
-public sealed class MeetingRepository : SqliteRepository<Meeting, Guid>, IMeetingRepository, IScopedDependency<IMeetingRepository>
+public sealed class MeetingRepository : IMeetingRepository, IScopedDependency<IMeetingRepository>
 {
     private readonly RoundTableMeetingDbContext dbContext;
     /// <summary>初始化会议仓储。</summary>
     /// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
-    public MeetingRepository(RoundTableMeetingDbContext dbContext) : base(dbContext) => this.dbContext = dbContext;
+    public MeetingRepository(RoundTableMeetingDbContext dbContext) => this.dbContext = dbContext;
     /// <inheritdoc/>
     public Task<Meeting?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default)
         => dbContext.Set<Meeting>().SingleOrDefaultAsync(x => x.ID == id, cancellationToken);

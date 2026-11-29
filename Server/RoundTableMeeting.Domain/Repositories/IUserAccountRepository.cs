@@ -1,12 +1,11 @@
 using RoundTableMeeting.Domain.Entities;
-using Materal.TTA.Common;
 
 namespace RoundTableMeeting.Domain.Repositories;
 
 /// <summary>
 /// 定义用户账号的持久化查询
 /// </summary>
-public interface IUserAccountRepository : IRepository<UserAccount, Guid>
+public interface IUserAccountRepository
 {
     /// <summary>统计具有管理员权限的账号数量。</summary>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>

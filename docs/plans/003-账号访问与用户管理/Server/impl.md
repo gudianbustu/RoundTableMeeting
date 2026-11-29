@@ -90,7 +90,7 @@ Web 绑定并验证 Options，再映射为 SeedAccountInput 传给 Application�
 
 UserAccount 继承 BaseEntity，包含 Username、NormalizedUsername、Nickname、PasswordHash 和默认 false 的 IsAdmin。用户名显示值使用 Trim + Unicode NFC，比较值再执行 ToUpperInvariant。昵称使用 Trim + NFC，不要求唯一。Username 和 Nickname 最大 64，NormalizedUsername 最大 128，PasswordHash 最大 512；请求密码最大 256。
 
-由于现有 `SqliteRepository<TEntity, TPrimaryKeyType>` 具有 `new()` 约束，UserAccount 保留 public 无参构造，仅供 EF/TTA 物化；属性 setter 保持 private/protected。业务创建固定使用 `UserAccount.Create(username, nickname)`，随后调用一次性 `InitializePasswordHash(hash)`；该方法拒绝空 hash 和第二次调用。只有 PasswordHash 已初始化的实体才能交给种子用例注册新增，测试验证无参构造不能产生可提交的合法账号。
+UserAccount 保留 public 无参构造用于 EF Core 物化；属性 setter 保持 private/protected。业务创建固定使用 `UserAccount.Create(username, nickname)`，随后调用一次性 `InitializePasswordHash(hash)`；该方法拒绝空 hash 和第二次调用。只有 PasswordHash 已初始化的实体才能交给种子用例注册新增，测试验证无参构造不能产生可提交的合法账号。
 
 规范化由 Domain 中单一纯函数完成，配置、登录、实体构造和仓储查询必须复用。实体不包含 Cookie、Claim、复杂角色对象、禁用状态或会话字段。
 
