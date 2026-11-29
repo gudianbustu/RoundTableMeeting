@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { useAuthentication } from '@/features/authentication'
 import type { RefreshCurrentUserResult } from '@/features/authentication/types/authentication'
-import { ErrorState, LoadingState } from '@/shared/components/PageState'
+import { ErrorState } from '@/shared/components/ErrorState'
+import { LoadingState } from '@/shared/components/LoadingState'
 
 /** 首次准入绑定完整刷新结果；准入后只由身份失效撤销。 */
 export function AdminGate() {

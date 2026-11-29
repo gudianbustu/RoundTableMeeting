@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
-import { ErrorState, LoadingState } from '@/shared/components/PageState'
+import { ErrorState } from '@/shared/components/ErrorState'
+import { LoadingState } from '@/shared/components/LoadingState'
 import { useAuthentication } from '../hooks/useAuthentication'
 
 /** 确保登录后导航保持同源并移除不安全目标 */

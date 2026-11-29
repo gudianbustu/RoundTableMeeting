@@ -1,17 +1,15 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { Alert, Button, Drawer, Modal, Spin, Tabs, Tooltip, Typography } from 'antd'
-import { AimOutlined, DownloadOutlined, FolderOpenOutlined, PaperClipOutlined } from '@ant-design/icons'
-import { createUuid } from '@/shared/utils/createUuid'
-import { attachmentUrl, getCommunicationCapabilities, listAttachments } from '../api/messageResources'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Button, Modal, Spin, Tabs, Tooltip, Typography } from 'antd'
+import { AimOutlined, DownloadOutlined } from '@ant-design/icons'
+import { attachmentUrl, listAttachments } from '../api/messageResources'
 import type { MessagePageRequest } from '../api/listMessages'
 import type { ChatAttachment } from '../types/realtimeChat'
-import { AttachmentViewer } from './ConversationAttachmentViewer'
+import { AttachmentViewer } from './AttachmentViewer'
 import AttachmentPreview from './AttachmentPreview'
-import AttachmentCard, { attachmentPreviewKind } from './AttachmentCard'
+import { attachmentPreviewKind } from './AttachmentCard'
 import { decodePreview, isTextAttachment } from './TextAttachmentPreview'
-
-
-const sizeLabel = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
+import { sizeLabel } from './attachmentSize'
+import { AttachmentLinks } from './AttachmentLinks'
 
 function fileExtension(name: string) {
   const match = /\.([a-zA-Z0-9]{1,5})$/.exec(name.trim())
@@ -75,59 +73,7 @@ function CompactFileSnippet({ url, size }: { url: string; size: number }) {
   }, [visible, url, size])
   return <span ref={host} className={snippet ? 'meeting-file-snippet' : 'meeting-file-snippet-probe'}>{snippet}</span>
 }
-export type AttachmentUploadHandle = { addFiles: (files: File[]) => boolean }
-export function AttachmentUpload({ uploadRef, attachments, disabled, onChange, iconOnly = false }: { uploadRef?: Ref<AttachmentUploadHandle>; attachments: ChatAttachment[]; disabled?: boolean; onChange: (files: ChatAttachment[]) => void; iconOnly?: boolean }) {
-  const input = useRef<HTMLInputElement>(null)
-  const currentAttachments = useRef(attachments)
-  currentAttachments.current = attachments
-  const [limit, setLimit] = useState<number>()
-  const [error, setError] = useState('')
-  useEffect(() => {
-    const current = new AbortController()
-    void getCommunicationCapabilities(current.signal).then(value => { if (!current.signal.aborted) setLimit(value.maxFileBytes) }).catch(() => { if (!current.signal.aborted) setError('无法读取附件大小限制，请重新打开此交流区域后重试。') })
-    return () => current.abort()
-  }, [])
-  const addFiles = (files: File[]) => {
-    if (disabled || !files.length) return false
-    if (!limit) { setError('附件大小限制尚未就绪，请稍后重新添加。'); return false }
-    const slots = Math.max(0, 20 - currentAttachments.current.length)
-    const accepted: ChatAttachment[] = []; const rejected: string[] = []
-    for (const file of files) {
-      if (file.size > limit) { rejected.push(`${file.name} 超过附件大小限制 ${sizeLabel(limit)}`); continue }
-      if (accepted.length >= slots) { rejected.push('每条消息最多附带 20 个文件'); break }
-      const id = createUuid()
-      const mediaType = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'].includes(file.type) ? file.type : 'application/octet-stream'
-      accepted.push({ attachmentId: id, uploadRequestId: id, name: file.name, sizeBytes: file.size, mediaType, state: 'local', localPreviewFile: file })
-    }
-    setError(rejected.join('；'))
-    if (accepted.length) { const next = [...currentAttachments.current, ...accepted]; currentAttachments.current = next; onChange(next) }
-    return accepted.length === files.length
-  }
-  useImperativeHandle(uploadRef, () => ({ addFiles }))
-  return <div className={iconOnly ? 'attachment-upload attachment-upload-icon' : 'attachment-upload'}>
-    <Tooltip title={limit ? `添加附件 · 单文件上限 ${sizeLabel(limit)} · 发送时上传` : '正在读取附件大小限制'}><Button type="text" aria-label="添加附件" icon={<PaperClipOutlined />} disabled={disabled || !limit} onClick={() => input.current?.click()}>{iconOnly ? null : '附件'}</Button></Tooltip>
-    <input ref={input} type="file" multiple hidden aria-label="选择附件" disabled={disabled || !limit} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; addFiles(files) }} />
-    {error && <Typography.Text type="danger" role="alert" className="attachment-upload-error">{error}</Typography.Text>}
-  </div>
-}
-export function AttachmentLinks({ meetingId, attachments, onOpenViewer, onOpenMarkdownFile, compact = false }: { compact?: boolean; meetingId: string; attachments: ChatAttachment[]; onOpenViewer?: (id: string) => void; onOpenMarkdownFile?: (file: ChatAttachment) => void }) {
-  const [preview, setPreview] = useState<ChatAttachment>()
-  const renderCard = (file: ChatAttachment) => <AttachmentCard compact={compact} key={file.attachmentId} meetingId={meetingId} file={file} onPreview={() => {
-    const kind = attachmentPreviewKind(file)
-    if (onOpenMarkdownFile && /\.md$/i.test(file.name)) { onOpenMarkdownFile(file); return }
-    if (onOpenViewer && (kind === 'image' || (kind === 'text' && /\.md$/i.test(file.name)))) onOpenViewer(file.attachmentId)
-    else setPreview(file)
-  }} />
-  const images = compact ? attachments.filter(file => attachmentPreviewKind(file) === 'image') : []
-  const files = compact ? attachments.filter(file => attachmentPreviewKind(file) !== 'image') : attachments
-  return <div className="message-attachments">
-    {images.length > 0 && <div className="chat-image-group">{images.map(renderCard)}</div>}
-    {files.map(renderCard)}
-    <Modal open={!!preview} title={preview?.name} footer={preview ? <Button icon={<DownloadOutlined />} href={attachmentUrl(meetingId, preview.attachmentId)} target="_blank" rel="noopener noreferrer">下载</Button> : null} destroyOnHidden onCancel={() => setPreview(undefined)} width="min(900px, 92vw)">
-      {preview && <AttachmentPreview key={preview.attachmentId} file={preview} url={attachmentUrl(meetingId, preview.attachmentId, true)} />}
-    </Modal>
-  </div>
-}
+
 export function MeetingAttachmentPanel({ meetingId, scope, peerParticipantId, onLocate, onClose, onOpenMarkdownFile, kind }: {
   meetingId: string; scope: 'public' | 'private'; peerParticipantId?: string; onLocate: (id: string) => Promise<void>; onClose?: () => void; onOpenMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void; kind?: 'files' | 'images'
 }) {
@@ -234,14 +180,4 @@ export function MeetingAttachmentPanel({ meetingId, scope, peerParticipantId, on
       {modalPreview && <AttachmentPreview key={modalPreview.attachmentId} file={modalPreview} url={attachmentUrl(meetingId, modalPreview.attachmentId, true)} />}
     </Modal>
   </div>
-}
-export function MeetingAttachmentList({ meetingId, scope, peerParticipantId, onLocate, onOpenPanel }: { meetingId: string; scope: 'public' | 'private'; peerParticipantId?: string; onLocate: (id: string) => Promise<void>; onOpenPanel?: () => void }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => { setOpen(false) }, [meetingId, scope, peerParticipantId])
-  if (onOpenPanel) {
-    return <Tooltip title="在右侧栏浏览当前会话的文件与图片"><Button type="text" className="browse-attachments" icon={<FolderOpenOutlined aria-hidden />} onClick={onOpenPanel}>附件列表</Button></Tooltip>
-  }
-  return <><Tooltip title="浏览当前会话的附件"><Button type="text" className="browse-attachments" icon={<FolderOpenOutlined aria-hidden />} onClick={() => setOpen(true)}>附件列表</Button></Tooltip><Drawer title={scope === 'private' ? '此私聊的附件' : '公开讨论附件'} open={open} onClose={() => setOpen(false)}>
-    {open && <MeetingAttachmentPanel meetingId={meetingId} scope={scope} peerParticipantId={peerParticipantId} onLocate={onLocate} onClose={() => setOpen(false)} />}
-  </Drawer></>
 }

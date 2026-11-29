@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { MeetingAttachmentList } from './AttachmentControls'
+import { MeetingAttachmentList } from './MeetingAttachmentList'
 import { listAttachments } from '../api/messageResources'
 
 vi.mock('../api/messageResources', async original => ({ ...await original<object>(), listAttachments: vi.fn() }))

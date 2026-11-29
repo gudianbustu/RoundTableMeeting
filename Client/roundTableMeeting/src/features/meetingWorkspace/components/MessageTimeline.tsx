@@ -10,7 +10,7 @@ import type { ChatAttachment, ChatMessage, ChatScrollPosition } from '../types/r
 import { getMessage } from '../api/messageResources'
 import { OriginalMessageText } from './OriginalMessageText'
 import { ConversationAttachmentViewer } from './ConversationAttachmentViewer'
-import { AttachmentLinks } from './AttachmentControls'
+import { AttachmentLinks } from './AttachmentLinks'
 
 function ReplyQuote({ meetingId, id, loaded, onLocate }: {
   meetingId: string; id: string; loaded?: ChatMessage; onLocate?: (id: string) => Promise<void>

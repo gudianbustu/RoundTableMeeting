@@ -1,1 +1,2 @@
-export { NotFoundPage, SystemStatusPage } from './pages/SystemStatusPage'
+export { NotFoundPage } from './pages/NotFoundPage'
+export { SystemStatusPage } from './pages/SystemStatusPage'

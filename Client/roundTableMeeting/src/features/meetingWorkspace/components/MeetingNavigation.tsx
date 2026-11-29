@@ -1,7 +1,7 @@
 import { useEffect, useState, type ButtonHTMLAttributes } from 'react'
 import { CSS } from '@dnd-kit/utilities'
 import { useSortable } from '@dnd-kit/sortable'
-import { SortableList } from '@/features/avatars/AvatarLibrarySort'
+import { SortableList } from '@/features/avatars/SortableList'
 import { useMeetingOrder } from '../hooks/useMeetingOrder'
 import { Badge, Button, Dropdown, Empty, Flex, Input, Popover, Segmented, Skeleton, Typography } from 'antd'
 import { SearchOutlined, RightOutlined, DeleteOutlined, EllipsisOutlined, InfoCircleOutlined, LoginOutlined, PlusOutlined } from '@ant-design/icons'

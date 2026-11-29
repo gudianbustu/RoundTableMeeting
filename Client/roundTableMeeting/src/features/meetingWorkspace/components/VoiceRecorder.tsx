@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioOutlined, PauseOutlined, CaretRightOutlined } from '@ant-design/icons'
+import { AudioOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
-
-function clock(seconds: number) {
-  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
-}
+import { clock } from './voiceClock'
 
 export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveChange?: (active: boolean) => void; disabled: boolean; onFile: (file: File) => void }) {
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'finishing'>('idle')
@@ -81,23 +78,4 @@ export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveCh
     </>}
     {error && <span role="alert">{error}</span>}
   </span>
-}
-
-export function DraftVoice({ file }: { file: File }) {
-  const audio = useRef<HTMLAudioElement>(null)
-  const [playing, setPlaying] = useState(false)
-  const [error, setError] = useState(false)
-  const duration = Number(/-(\d+)s\./.exec(file.name)?.[1] ?? 0)
-  useEffect(() => {
-    const element = audio.current!
-    const url = URL.createObjectURL(file)
-    element.src = url
-    return () => { element.removeAttribute('src'); element.load(); URL.revokeObjectURL(url) }
-  }, [file])
-  return <><audio ref={audio} preload="none" onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-    <button type="button" className="draft-attachment-preview" aria-label={`${playing ? '暂停' : '试听'} ${file.name}`} onClick={() => {
-      if (playing) audio.current?.pause()
-      else void audio.current?.play().catch(() => setError(true))
-    }}>{playing ? <PauseOutlined /> : <CaretRightOutlined />} {clock(duration)}</button>
-    {error && <span role="alert">无法播放</span>}</>
 }

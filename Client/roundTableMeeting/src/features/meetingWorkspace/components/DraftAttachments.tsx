@@ -1,4 +1,4 @@
-import { DraftVoice } from './VoiceRecorder'
+import { DraftVoice } from './DraftVoice'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Modal, Spin } from 'antd'
 import { CloseOutlined, FileOutlined } from '@ant-design/icons'
