@@ -11,9 +11,6 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
-public sealed record TextPartReceipt(Guid DraftId, int Index, int PartCount);
-public sealed record MessageTextPage(string Text, long? NextByteOffset, long TotalBytes);
-
 public sealed class McpLongText(IAttachmentService files, IAttachmentStore store, IMeetingAttachmentRepository repository,
     RealtimeChatOptions chat, IOptions<AttachmentOptions> limits, IMessageLookupService messages, IMessageRepository sent)
 {

@@ -20,8 +20,8 @@ public sealed class AgentConnectionCompensator(IServiceScopeFactory scopeFactory
 			bool result;
 			await using (AsyncServiceScope scope = scopeFactory.CreateAsyncScope())
 			{
-                result = await scope.ServiceProvider.GetRequiredService<AgentCollaborationService>()
-                    .ReconcileConnectionAsync(registration, AgentTaskFailureCode.TransportClosed, cancellationToken);
+                result = await scope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>()
+                    .ReconcileConnectionAsync(registration, transportClosed: true, cancellationToken: cancellationToken);
 			}
 			return result;
 		}

@@ -55,9 +55,8 @@ public sealed class AgentActivityTransactions(IMeetingTransactionRunner transact
             if (cursor is null) continue;
             var connection = cursor.CurrentConnectionId is Guid connectionId
                 ? await agents.FindConnectionAsync(meetingId, connectionId, token) : null;
-            var initial = connection is null ? null : await agents.FindInitialContextAsync(meetingId, participant.ID, connection.ID, token);
-            var head = await agents.FindQueueHeadAsync(meetingId, participant.ID, token);
-            result[participant.ID] = (cursor, AgentActivityPayload.Build(connection, initial, head is null ? [] : [head]));
+            if (connection is not null && connection.Transport != AgentConnectionSession.ParticipantSequenceTransport) continue;
+            result[participant.ID] = (cursor, AgentActivityPayload.Build(connection));
         }
         return result;
     }

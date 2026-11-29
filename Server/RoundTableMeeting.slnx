@@ -6,6 +6,7 @@
     <Project Path="Tests/RoundTableMeeting.IntegrationTests/RoundTableMeeting.IntegrationTests.csproj" />
     <Project Path="Tests/RoundTableMeeting.Repository.Sqlite.Tests/RoundTableMeeting.Repository.Sqlite.Tests.csproj" />
   </Folder>
+  <Project Path="RoundTableMeeting.Analyzers/RoundTableMeeting.Analyzers.csproj" />
   <Project Path="RoundTableMeeting.Abstraction/RoundTableMeeting.Abstraction.csproj" />
   <Project Path="RoundTableMeeting.Application/RoundTableMeeting.Application.csproj" />
   <Project Path="RoundTableMeeting.Domain/RoundTableMeeting.Domain.csproj" />

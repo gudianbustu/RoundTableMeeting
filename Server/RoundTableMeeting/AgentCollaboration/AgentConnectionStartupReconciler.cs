@@ -14,7 +14,7 @@ public sealed class AgentConnectionStartupReconciler(
 {
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await ReconcileAsync(cancellationToken, currentProtocolOnly: true);
+        await ReconcileAsync(cancellationToken);
         await base.StartAsync(cancellationToken);
     }
 
@@ -23,7 +23,7 @@ public sealed class AgentConnectionStartupReconciler(
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.RecoveryScanIntervalSeconds));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try { await ReconcileAsync(stoppingToken, currentProtocolOnly: true); }
+            try { await ReconcileAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception exception)
             {
@@ -32,7 +32,7 @@ public sealed class AgentConnectionStartupReconciler(
         }
     }
 
-    public async Task ReconcileAsync(CancellationToken cancellationToken = default, bool currentProtocolOnly = false)
+    public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
         await using var scope = scopes.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IAgentRecoveryRepository>();
@@ -43,14 +43,11 @@ public sealed class AgentConnectionStartupReconciler(
             if (batch.Count == 0) break;
             foreach (var connection in batch)
             {
-                if (currentProtocolOnly)
-                {
-                    if (connection.Transport != RoundTableMeeting.Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport) continue;
-                    if (connection.LeaseExpiresAtUtc > time.GetUtcNow() &&
-                        registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)) continue;
-                }
+                if (connection.Transport != RoundTableMeeting.Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport) continue;
+                if (connection.LeaseExpiresAtUtc > time.GetUtcNow() &&
+                    registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)) continue;
                 await using var itemScope = scopes.CreateAsyncScope();
-                await itemScope.ServiceProvider.GetRequiredService<AgentCollaborationService>().ReconcileConnectionAsync(
+                await itemScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>().ReconcileConnectionAsync(
                     new AgentConnectionRegistration(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)
                     { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion,
                         ReliabilityMode = connection.ReliabilityMode }, cancellationToken: cancellationToken);

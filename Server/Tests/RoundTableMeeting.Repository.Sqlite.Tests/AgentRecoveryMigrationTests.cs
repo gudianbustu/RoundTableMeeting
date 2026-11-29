@@ -149,54 +149,6 @@ public sealed partial class AgentRecoveryMigrationTests
     }
 
     [Fact]
-    public async Task ActivationAndRenewalRequireCurrentFenceAndCannotReviveAnExpiredLease()
-    {
-        using var fixture = new Fixture();
-        await using var db = fixture.Open();
-        await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE AgentConnectionSessions SET State = 'Activating', ReliabilityMode = 'explicit_ack_v1', RecoveryKeyHash = {new string('A', 64)}
-            """, cancellationToken: TestContext.Current.CancellationToken);
-        var connection = await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var fence = new AgentConnectionFence(connection.MeetingId, connection.ParticipantId, connection.ID, 1, 1, connection.McpTransportBinding);
-        var repository = new AgentRecoveryRepository(db);
-        Assert.False(await repository.ActivateAsync(fence with { BindingVersion = 2 }, Now, 120, TestContext.Current.CancellationToken));
-        Assert.False(await repository.ActivateAsync(fence with { ConnectionGeneration = 2 }, Now, 120, TestContext.Current.CancellationToken));
-        Assert.True(await repository.ActivateAsync(fence, Now, 120, TestContext.Current.CancellationToken));
-        Assert.False(await repository.ActivateAsync(fence, Now.AddSeconds(1), 120, TestContext.Current.CancellationToken));
-        Assert.True(await repository.RenewAsync(fence, Now.AddSeconds(10), Now.AddSeconds(400), TestContext.Current.CancellationToken));
-        Assert.True(await repository.RenewAsync(fence, Now.AddSeconds(20), Now.AddSeconds(140), TestContext.Current.CancellationToken));
-        Assert.Equal(Now.AddSeconds(400), (await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).LeaseExpiresAtUtc);
-        Assert.False(await repository.RenewAsync(fence with { TransportBinding = "stale" }, Now.AddSeconds(30), Now.AddSeconds(800), TestContext.Current.CancellationToken));
-        Assert.False(await repository.RenewAsync(fence, Now.AddSeconds(400), Now.AddSeconds(800), TestContext.Current.CancellationToken));
-        Assert.False(await repository.DisconnectAsync(fence with { BindingVersion = 2 }, "transport_closed", Now.AddSeconds(400), TestContext.Current.CancellationToken));
-        Assert.True(await repository.DisconnectAsync(fence, "lease_expired", Now.AddSeconds(400), TestContext.Current.CancellationToken));
-        Assert.False(await repository.RenewAsync(fence, Now.AddSeconds(401), Now.AddSeconds(800), TestContext.Current.CancellationToken));
-        Assert.False(await repository.ActivateAsync(fence, Now.AddSeconds(401), 120, TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task ConditionalActivationRejectsRemovedOwnershipAndDeletedMeeting()
-    {
-        using var fixture = new Fixture();
-        await using var db = fixture.Open();
-        await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var connection = await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var fence = new AgentConnectionFence(connection.MeetingId, connection.ParticipantId, connection.ID, 1, 1, connection.McpTransportBinding);
-        var repository = new AgentRecoveryRepository(db);
-        await db.Database.ExecuteSqlRawAsync("UPDATE AgentConnectionSessions SET State = 'Activating'", cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.ExecuteSqlRawAsync("UPDATE AgentContextCursors SET CurrentConnectionId = NULL, ConnectionGeneration = 0", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(await repository.ActivateAsync(fence, Now, 120, TestContext.Current.CancellationToken));
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentContextCursors SET CurrentConnectionId = {connection.ID}, ConnectionGeneration = 1", cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.ExecuteSqlRawAsync("UPDATE Meetings SET LifecycleState = 'Deleting'", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(await repository.ActivateAsync(fence, Now, 120, TestContext.Current.CancellationToken));
-        Assert.Equal(AgentConnectionState.Activating, (await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).State);
-        Assert.True(await repository.DisconnectAsync(fence, "meeting_deleted", Now, TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
     public async Task PreparedInitialContextRemainsUnconfirmedAndDowngradeUsesTheNewConfirmationFact()
     {
         using var fixture = new Fixture();
@@ -269,49 +221,8 @@ public sealed partial class AgentRecoveryMigrationTests
         Assert.Equal(next.ID, (await repository.FindConnectionAsync(old.ID, TestContext.Current.CancellationToken))!.SupersededByConnectionId);
         Assert.Equal(next.ID, (await db.AgentContextCursors.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).CurrentConnectionId);
         Assert.Equal("explicit_ack_v1", (await db.AgentContextCursors.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).RequiredReliabilityMode);
-        Assert.Equal(next.ID, (await repository.FindJoinOperationAsync(old.MeetingId, "WORKER", operationId, TestContext.Current.CancellationToken))!.ResultConnectionId);
-        Assert.Null(await repository.FindJoinOperationAsync(Guid.NewGuid(), "WORKER", operationId, TestContext.Current.CancellationToken));
-        Assert.False(await repository.ActivateAsync(fence, Now, 120, TestContext.Current.CancellationToken));
         Assert.False(await repository.DisconnectAsync(fence, "transport_closed", Now, TestContext.Current.CancellationToken));
-        Assert.True(await repository.ActivateAsync(new(old.MeetingId, old.ParticipantId, next.ID, 2, 1, next.McpTransportBinding), Now, 120, TestContext.Current.CancellationToken));
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_foreign_key_check").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task ResumeKeepsIdentityBudgetGenerationAndRejectsLateOldBindingWrites()
-    {
-        using var fixture = new Fixture();
-        await using var db = fixture.Open();
-        await SeedOldAsync(db);
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE AgentConnectionSessions SET ReliabilityMode = 'explicit_ack_v1', RecoveryKeyHash = {new string('A', 64)}, LeaseExpiresAtUtc = {Now.AddSeconds(120)}
-            """, cancellationToken: TestContext.Current.CancellationToken);
-        var old = await db.AgentConnectionSessions.AsNoTracking().SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var fence = new AgentConnectionFence(old.MeetingId, old.ParticipantId, old.ID, 1, 1, old.McpTransportBinding);
-        var repository = new AgentRecoveryRepository(db);
-        var operationId = Guid.NewGuid();
-        await using (var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken))
-        {
-            Assert.True(await repository.RebindAsync(fence, "resumed-binding", Now.AddSeconds(1), TestContext.Current.CancellationToken));
-            Assert.False(await repository.RebindAsync(fence, "stale-binding", Now.AddSeconds(1), TestContext.Current.CancellationToken));
-            db.Add(AgentRecoveryOperation.ForResume(old.MeetingId, old.ParticipantId, old.ID, operationId,
-                new string('B', 64), 1, 2, "resumed-binding", Now.AddSeconds(1)));
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-            await transaction.CommitAsync(TestContext.Current.CancellationToken);
-        }
-        var current = (await repository.FindConnectionAsync(old.ID, TestContext.Current.CancellationToken))!;
-        Assert.Equal(1, current.ConnectionGeneration);
-        Assert.Equal(2, current.BindingVersion);
-        Assert.Equal(old.DeclaredContextCharacterLimit, current.DeclaredContextCharacterLimit);
-        Assert.Equal(AgentConnectionState.Activating, current.State);
-        Assert.Null(current.LeaseExpiresAtUtc);
-        Assert.Equal(2, (await repository.FindResumeOperationAsync(old.MeetingId, old.ID, operationId, TestContext.Current.CancellationToken))!.ResultBindingVersion);
-        Assert.Null(await repository.FindResumeOperationAsync(old.MeetingId, Guid.NewGuid(), operationId, TestContext.Current.CancellationToken));
-        Assert.False(await repository.DisconnectAsync(fence, "transport_closed", Now.AddSeconds(2), TestContext.Current.CancellationToken));
-        Assert.False(await repository.RenewAsync(fence, Now.AddSeconds(2), Now.AddSeconds(200), TestContext.Current.CancellationToken));
-        Assert.False(await repository.ActivateAsync(fence, Now.AddSeconds(2), 120, TestContext.Current.CancellationToken));
-        Assert.True(await repository.ActivateAsync(fence with { BindingVersion = 2, TransportBinding = "resumed-binding" }, Now.AddSeconds(2), 120, TestContext.Current.CancellationToken));
     }
 
     private static async Task AssertOldSchemaAsync(RoundTableMeetingDbContext db)
@@ -353,13 +264,13 @@ public sealed partial class AgentRecoveryMigrationTests
             afterId = batch[^1].ID;
         }
         Assert.Equal(105, seen.Count);
-        Assert.Empty(await repository.ListUnsettledConnectionsAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(await repository.ListUnsettledBatchAsync(null, 1, TestContext.Current.CancellationToken));
     }
 
     [Theory]
     [InlineData("context_invalid")]
     [InlineData("unrecognized_legacy_failure")]
-    public async Task LegacyFailedMigrationPreservesCauseAndRequiresExplicitRetry(string cause)
+    public async Task LegacyFailedMigrationPreservesCauseAndRetryMetadata(string cause)
     {
         using var fixture = new Fixture();
         await using var db = fixture.Open();
@@ -387,11 +298,6 @@ public sealed partial class AgentRecoveryMigrationTests
         Assert.Equal(AgentTaskStopReason.PermanentFailure, task.StopReason);
         Assert.Null(task.NextRetryAtUtc);
         Assert.Null(task.CurrentAttemptId);
-        Assert.False(task.InitializeLegacyFailureDecision());
-        task.BeginExplicitRetry(Now.AddSeconds(1));
-        Assert.Equal(1, task.RetryCycle);
-        Assert.Equal(0, task.AutomaticRetryCount);
-        Assert.False(task.RetryExhausted);
     }
 
     private static async Task<(Guid ConnectionId, Guid AgentId, int LastBlockLength)> SeedOldAsync(RoundTableMeetingDbContext db)

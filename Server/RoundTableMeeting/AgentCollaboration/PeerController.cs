@@ -116,9 +116,3 @@ public sealed class PeerController(PeerTransport peers) : ControllerBase
         protected override bool TryComputeLength(out long length) { length = 0; return false; }
     }
 }
-
-internal static class PeerJson
-{
-    // The wire format is independent of MVC's configured enum naming policy.
-    internal static readonly System.Text.Json.JsonSerializerOptions Options = new(System.Text.Json.JsonSerializerDefaults.Web);
-}

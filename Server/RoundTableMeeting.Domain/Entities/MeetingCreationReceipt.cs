@@ -17,4 +17,3 @@ public sealed class MeetingCreationReceipt : BaseEntity
     public static MeetingCreationReceipt Create(Guid creatorUserId, Guid requestId, Guid meetingId, DateTimeOffset createdAtUtc) => new(creatorUserId, requestId, meetingId, createdAtUtc);
     public void MarkDeleted(DateTimeOffset deletedAtUtc) { State = MeetingCreationReceiptState.Deleted; MeetingId = null; ExpiresAtUtc = null; }
 }
-public enum MeetingCreationReceiptState { Active, Deleted }

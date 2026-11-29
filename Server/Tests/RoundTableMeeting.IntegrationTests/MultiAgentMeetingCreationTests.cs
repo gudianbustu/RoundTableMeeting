@@ -1,3 +1,4 @@
+using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,7 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed partial class McpAgentContractTests
+public sealed class MultiAgentMeetingCreationTests
 {
     [Fact]
     public async Task MeetingBoundaryCreationRollsBackWithMeetingAndReplaysWithoutReplacement()

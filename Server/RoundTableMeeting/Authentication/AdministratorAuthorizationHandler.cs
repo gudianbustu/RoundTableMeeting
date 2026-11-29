@@ -3,8 +3,6 @@ using RoundTableMeeting.Abstraction.Services;
 
 namespace RoundTableMeeting.Authentication;
 
-public sealed class AdministratorRequirement : IAuthorizationRequirement;
-
 public sealed class AdministratorAuthorizationHandler(IAdministratorAccessService accessService, IHttpContextAccessor accessor)
     : AuthorizationHandler<AdministratorRequirement>
 {

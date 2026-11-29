@@ -1,15 +1,21 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using RoundTableMeeting.Authentication;
+using RoundTableMeeting.Domain.Enums;
+using RoundTableMeeting.RealtimeChat;
+using RoundTableMeeting.Repository.Sqlite.Database;
+using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using Microsoft.Extensions.Logging;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Application.RealtimeChat;
-using RoundTableMeeting.RealtimeChat;
-using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed partial class McpAgentContractTests
+public sealed class AgentSharedLogPrivacyTests
 {
     private const string SharedLogSecret = "private-agent-context-from-dependency";
 
@@ -83,5 +89,15 @@ public sealed partial class McpAgentContractTests
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         { if (level == LogLevel.Error) Written.TrySetResult((formatter(state, exception), exception)); }
+    }
+    private sealed class SubscriptionCaller(Guid userId) : HubCallerContext
+    {
+        public override string ConnectionId { get; } = Guid.NewGuid().ToString("N");
+        public override string? UserIdentifier => userId.ToString();
+        public override ClaimsPrincipal User { get; } = new(new ClaimsIdentity([new Claim(AuthenticationConstants.ClaimType, userId.ToString())], "test"));
+        public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
+        public override IFeatureCollection Features { get; } = new FeatureCollection();
+        public override CancellationToken ConnectionAborted => CancellationToken.None;
+        public override void Abort() { }
     }
 }

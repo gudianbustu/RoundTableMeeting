@@ -38,7 +38,7 @@
 | 可靠契约参数：租约 120s / 续租 30s / 安全边际 30s / 可靠等待 30s / 确认 60s / 最大等待取 `WaitTimeoutSeconds`(默认 300) | `AgentRecoveryOptions.cs:8-15,27-28,39`、`AgentCollaborationOptions.cs:19` |
 | `wait_for_mention` 在可靠模式接受可选 `waitTimeoutSeconds`（1~300，越界 `agent_request_invalid`） | `McpAgentTools.cs:30-37`、`AgentReliableWaitService.cs:15-16` |
 | `confirm_context` 的 `kind=initial` 无时限；`kind=task` 以 `ConfirmationDeadline`(=now+60) 判定 `confirmation_expired` | `AgentRecoveryContextService.cs:45-46`、`AgentReliableWaitService.cs:80` |
-| `joinMode` 仅 `create` / `takeover`（无 `resume` 值），`joinDisposition` 仅 `created` / `taken_over` | `AgentRecoveryContracts.cs:10-11`、`AgentReliableJoinService.cs:67,114` |
+| `joinMode` 仅 `create` / `takeover`（无 `resume` 值），`joinDisposition` 仅 `created` / `taken_over` | `AgentReliabilityProtocol.cs:10-11`、`AgentReliableJoinService.cs:67,114` |
 | 回复幂等键由 TaskId 经 UUIDv5 派生，可跨进程重算；已 `Replied` 时正文必须完全相等才重放，否则 `reply_idempotency_mismatch` | `AgentReplyIdempotencyKeyFactory.cs:7`、`AgentCollaborationService.cs:328-414` |
 | 服务端无 leave 工具、无自建 DELETE 处理；会话关闭依赖 MCP DELETE（SDK 能力） | `McpAgentTools.cs`（无 leave）、`Tests/.../McpAgentContractTests.cs:531-549` |
 | 静态文件仅 wwwroot；`MapFallback` 排除清单不含 `/downloads` | `Program.cs:88-89,106-131` |
@@ -325,7 +325,7 @@
 | O-3 9 个工具清单 | `Server/RoundTableMeeting/AgentCollaboration/McpAgentTools.cs:16,30,39,47,56,65,74,82,90` |
 | O-4 等待时限契约 | `McpAgentTools.cs:30-37`、`AgentRecoveryOptions.cs:8-15,27-28,39`、`Server/Tests/.../TestApplicationFactory.cs:113-116`、`007/design.md:165,191,274,300,316` |
 | O-5 错误码全集与 nextAction | `007-AI任务连续性与接管/design.md:287,347-403` |
-| O-6 接管承诺不一致 | `docs/需求分析/圆桌会议网站需求.md:48,72,223,225`、`006-AI参会/design.md:475`、`007/design.md:360`、`AgentRecoveryContracts.cs:10-11`（`joinMode` 无 `resume`） |
+| O-6 接管承诺不一致 | `docs/需求分析/圆桌会议网站需求.md:48,72,223,225`、`006-AI参会/design.md:475`、`007/design.md:360`、`AgentReliabilityProtocol.cs:10-11`（`joinMode` 无 `resume`） |
 | O-7 提示词地址清单不一致 | `006/design.md:460`、`004/.../InviteMeetingDialog/design.md:18`、`004/.../InviteMeetingDialog/impl.md:5`、`006/ReferenceAgent/README.md:21-37` |
 | O-8 客户端现状 | `invitePrompts.ts:1-13`、`components/InviteMeetingDialog.tsx:10`、`vite.config.ts:8,14`、`api/client/apiClient.ts:33` |
 | O-9 幂等与正文一致性 | `AgentReplyIdempotencyKeyFactory.cs:7`、`AgentCollaborationService.cs:328-414`、`AgentReliableTaskService.cs:80-116` |

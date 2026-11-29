@@ -34,7 +34,7 @@
 | 修改 | RoundTableMeeting.Abstraction/Contracts/Authentication/CurrentUserDto.cs | 增加 IsAdmin |
 | 修改 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UserSummaryDto.cs | 增加 IsAdmin |
 | 新增 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UpdateAdminRequest.cs | 必填 nullable bool IsAdmin |
-| 修改 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UserManagementResults.cs | Forbidden、LastAdminRequired |
+| 修改 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UserManagementStatus.cs | Forbidden、LastAdminRequired |
 | 修改 | RoundTableMeeting.Abstraction/Services/IUserManagementService.cs | UpdateAdminAsync |
 | 修改 | RoundTableMeeting.Application/UserManagement/UserManagementService.cs | 事务内授权及管理员设置 |
 | 新增 | RoundTableMeeting.Abstraction/Services/IAdministratorAccessService.cs | 当前操作者管理员查询 |

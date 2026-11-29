@@ -10,13 +10,6 @@ using RoundTableMeeting.Errors;
 
 namespace RoundTableMeeting.Controllers;
 
-public sealed record SelectAvatarRequest(string AvatarId);
-public sealed record AvatarInvitationRequest(string DisplayName, string AvatarId);
-public sealed record AvatarInvitationResult(string InvitationKey);
-public sealed record SelectedAvatarResult(string AvatarUrl);
-public sealed class AvatarUploadRequest { public required IFormFile File { get; init; } }
-public sealed class LibraryAvatarUploadRequest { public string Group { get; init; } = "自定义"; public required string Name { get; init; } public required IFormFile File { get; init; } }
-
 [ApiController, Route("api/avatars"), Authorize]
 public sealed class AvatarsController(PublicAvatarLibrary library, IAvatarRepository avatars, IMeetingWorkspaceService meetings, ICurrentUserContext current) : ControllerBase
 {

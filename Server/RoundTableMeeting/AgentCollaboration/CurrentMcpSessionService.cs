@@ -153,6 +153,46 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 p.MembershipState.ToString().ToLowerInvariant(), p.MembershipState == MeetingMembershipState.Joined
                     && (p.ParticipantType == ParticipantType.Agent ? agentOnline.Contains(p.ID) : accounts.IsOnline(p.UserId) || humanOnline.Contains(p.ID)) ? "online" : "offline", p.UserId == m.CreatorUserId)).ToArray());
     }
+    // The transport may close after a takeover. Only retire the exact binding observed by the caller.
+    public async Task<bool> ReconcileConnectionAsync(AgentConnectionRegistration expected,
+        bool transportClosed = false, CancellationToken cancellationToken = default)
+    {
+        using var shared = await gate.AcquireSharedAsync(expected.MeetingId, cancellationToken);
+        if (shared is null) return false;
+        var participant = (await participants.ListAsync(expected.MeetingId, cancellationToken))
+            .SingleOrDefault(item => item.ID == expected.ParticipantId);
+        if (participant is null) return false;
+        await using var lease = await joins.AcquireAsync(expected.MeetingId, participant.NormalizedDisplayName, cancellationToken);
+        var changed = await transactions.RunAsync(expected.MeetingId, async token =>
+        {
+            if (await meetings.FindActiveByIdAsync(expected.MeetingId, token) is null) return false;
+            var connection = await agents.FindConnectionAsync(expected.MeetingId, expected.ConnectionSessionId, token);
+            var cursor = await agents.FindCursorAsync(expected.MeetingId, expected.ParticipantId, token);
+            if (connection?.Transport != AgentConnectionSession.ParticipantSequenceTransport || cursor is null
+                || cursor.CurrentConnectionId != connection.ID || cursor.ConnectionGeneration != expected.ConnectionGeneration
+                || Registration(connection) != expected || connection.State is not (AgentConnectionState.Activating or AgentConnectionState.Connected))
+                return false;
+            var now = time.GetUtcNow();
+            string? reason = transportClosed ? "transport_closed" : null;
+            if (reason is null && !registry.IsRegistered(expected.MeetingId, expected.ParticipantId, connection.ID, expected.TransportBinding))
+                reason = "server_restart";
+            if (reason is null && connection.State == AgentConnectionState.Connected && connection.LeaseExpiresAtUtc <= now)
+                reason = "connection_lease_expired";
+            if (reason is null) return false;
+            var fence = new AgentConnectionFence(expected.MeetingId, expected.ParticipantId, connection.ID,
+                connection.ConnectionGeneration, connection.BindingVersion, connection.McpTransportBinding);
+            if (!await recovery.DisconnectAsync(fence, reason, now, token)) return false;
+            unitOfWork.RegisterEdit(cursor);
+            return true;
+        }, cancellationToken);
+        if (!changed) return false;
+        registry.Retire(expected);
+        await lease.DisposeAsync();
+        shared.Dispose();
+        await NotifyAsync(expected.MeetingId, expected.ParticipantId);
+        return true;
+    }
+
     public async Task<McpAcknowledgement> DisconnectAsync(AgentConnectionSession c, CancellationToken ct)
     {
         await transactions.RunAsync(c.MeetingId, token => { c.DisconnectBinding(c.BindingVersion, "client_disconnected", time.GetUtcNow()); unitOfWork.RegisterEdit(c); return Task.FromResult(true); }, ct);

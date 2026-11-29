@@ -3,8 +3,7 @@ using Microsoft.Extensions.Options;
 using RoundTableMeeting.Application.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 namespace RoundTableMeeting.AgentCollaboration;
-public sealed record McpTransferTicket(string Url, string Method, string BearerToken, DateTimeOffset ExpiresAt, long MaxFileBytes);
-public sealed record McpTransferBinding(McpTransportSessionKey Transport, Guid ConnectionId, string Method, Guid? AttachmentId, DateTimeOffset ExpiresAt);
+
 public sealed class McpTransferTickets(TimeProvider time, IOptions<AttachmentOptions> options)
 {
     private readonly Dictionary<string, McpTransferBinding> tickets = [];

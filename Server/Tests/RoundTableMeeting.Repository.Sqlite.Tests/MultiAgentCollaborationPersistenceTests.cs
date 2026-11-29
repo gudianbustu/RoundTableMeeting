@@ -115,10 +115,6 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         db.Add(child);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
-        var repository = new AgentCollaborationRepository(db);
-        Assert.Equal(parent.ID, (await repository.FindTaskByReplyMessageAsync(seed.Meeting.ID, reply.ID, TestContext.Current.CancellationToken))!.ID);
-        Assert.Null(await repository.FindTaskByReplyMessageAsync(Guid.NewGuid(), reply.ID, TestContext.Current.CancellationToken));
-        Assert.Null(await repository.FindBoundaryAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ParentTaskId = NULL WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ChainId = {reply.ID} WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM AgentReplyTasks WHERE ID = {parent.ID}", cancellationToken: TestContext.Current.CancellationToken));

@@ -7,4 +7,8 @@
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'RoundTableMeeting.Analyzers'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)RoundTableMeeting.Analyzers/RoundTableMeeting.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

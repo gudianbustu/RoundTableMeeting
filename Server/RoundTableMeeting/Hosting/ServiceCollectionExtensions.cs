@@ -42,21 +42,14 @@ public static class ServiceCollectionExtensions
 	{
 		builder.Services.AddAutoService(typeof(RoundTableMeeting.Application.AssemblyMarker).Assembly, typeof(RoundTableMeeting.Repository.Sqlite.AssemblyMarker).Assembly);
 		builder.Services.AddOptions<AgentCollaborationOptions>().Bind(builder.Configuration.GetSection("AgentCollaboration")).ValidateDataAnnotations()
-			.Validate((AgentCollaborationOptions options) => options.MinimumContextCharacterLimit <= options.DefaultContextCharacterLimit, "Minimum context character limit cannot exceed the default.")
-			.Validate((AgentCollaborationOptions options) => options.DefaultContextCharacterLimit <= options.MaximumContextCharacterLimit, "Default context character limit cannot exceed the maximum.")
 			.ValidateOnStart();
 		builder.Services.AddSingleton((IServiceProvider sp) => sp.GetRequiredService<IOptions<AgentCollaborationOptions>>().Value);
-		builder.Services.AddScoped<AgentCollaborationService>();
-		builder.Services.AddScoped((Func<IServiceProvider, IAgentCollaborationService>)((IServiceProvider sp) => sp.GetRequiredService<AgentCollaborationService>()));
-		builder.Services.AddScoped<AgentContextBuilder>();
 		builder.Services.AddScoped<IResolvedMessageAppendCore, ResolvedMessageAppendCore>();
 		builder.Services.AddSingleton<IAgentJoinRateLimiter, AgentJoinRateLimiter>();
-        builder.Services.AddSingleton<IAgentResumeRateLimiter, AgentResumeRateLimiter>();
 		builder.Services.AddSingleton<IAgentConnectionRegistry, AgentConnectionRegistry>();
 		builder.Services.AddSingleton<IAgentJoinCoordinator, AgentJoinCoordinator>();
 		builder.Services.AddSingleton<IAgentConnectionCompensator, AgentConnectionCompensator>();
 		builder.Services.AddSingleton<IAgentActivityNotifier, AgentActivityNotifier>();
-		builder.Services.AddSingleton<IAgentTaskSignalRegistry, AgentTaskSignalRegistry>();
 		builder.Services.AddScoped<MeetingAgentContext>();
         builder.Services.AddScoped<CurrentMcpSessionService>();
         builder.Services.AddScoped<MeetingNicknameService>();

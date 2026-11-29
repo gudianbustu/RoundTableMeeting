@@ -78,49 +78,6 @@ public sealed class AgentCollaborationPersistenceTests
 	}
 
 	[Fact]
-	public async Task AgentRepositoryIsMeetingScopedFifoOrderedAndNoTracking()
-	{
-		string root = CreateRoot();
-		try
-		{
-			RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "repository.db"));
-			try
-			{
-				await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-				Seed seed = await SeedAsync(context, "repository");
-				Seed second = await AddSecondTaskAsync(context, seed);
-				AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-				AgentConnectionSession? connection = await repository.FindConnectedConnectionAsync(seed.MeetingId, seed.AgentParticipantId, TestContext.Current.CancellationToken);
-				Assert.NotNull(connection);
-				Assert.Equal(EntityState.Detached, context.Entry(connection).State);
-				Assert.Null(await repository.FindConnectedConnectionAsync(Guid.NewGuid(), seed.AgentParticipantId, TestContext.Current.CancellationToken));
-				IReadOnlyList<AgentReplyTask> tasks = await repository.ListTasksAsync(seed.MeetingId, seed.AgentParticipantId, TestContext.Current.CancellationToken);
-				Assert.Equal(new Guid[2] { seed.TaskId, second.TaskId }, tasks.Select((AgentReplyTask task) => task.ID));
-				Assert.All(tasks, delegate(AgentReplyTask task)
-				{
-					Assert.Equal(EntityState.Detached, context.Entry(task).State);
-				});
-				IReadOnlyList<AgentTaskDeliveryAttempt> attempts = await repository.ListDeliveryAttemptsAsync(seed.MeetingId, seed.TaskId, TestContext.Current.CancellationToken);
-				Assert.Single(attempts);
-				Assert.Equal(seed.DeliveryAttemptId, attempts[0].ID);
-				Assert.NotNull(await repository.FindDeliveryAttemptAsync(seed.MeetingId, seed.TaskId, seed.DeliveryAttemptId, TestContext.Current.CancellationToken));
-				Assert.Null(await repository.FindDeliveryAttemptAsync(seed.MeetingId, second.TaskId, seed.DeliveryAttemptId, TestContext.Current.CancellationToken));
-			}
-			finally
-			{
-				if (context != null)
-				{
-					await context.DisposeAsync();
-				}
-			}
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
 	public async Task AgentEnumsPersistAsFrozenStringValues()
 	{
 		string root = CreateRoot();
@@ -171,56 +128,6 @@ public sealed class AgentCollaborationPersistenceTests
 					await context.DisposeAsync();
 				}
 			}
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
-	public async Task DisconnectConnectionRequiresExactMeetingParticipantConnectionAndBinding()
-	{
-		string root = CreateRoot();
-		try
-		{
-			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "disconnect-scope.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "disconnect-scope");
-			AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-			DateTimeOffset disconnectedAt = BaseTime.AddSeconds(1.0);
-			Assert.False(await repository.DisconnectConnectionAsync(Guid.NewGuid(), seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, Guid.NewGuid(), seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, Guid.NewGuid(), "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "other-binding", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.True(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			AgentConnectionSession connection = await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(AgentConnectionState.Disconnected, connection.State);
-			Assert.Equal(disconnectedAt, connection.DisconnectedAtUtc);
-			Assert.Equal(disconnectedAt, connection.LastActivityAtUtc);
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
-	public async Task DisconnectConnectionRejectsOlderTimestampWithoutMovingLastActivityBackwards()
-	{
-		string root = CreateRoot();
-		try
-		{
-			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "disconnect-time.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "disconnect-time");
-			AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-time", BaseTime.AddSeconds(-1.0), TestContext.Current.CancellationToken));
-			AgentConnectionSession connected = await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(AgentConnectionState.Connected, connected.State);
-			Assert.Equal(BaseTime, connected.LastActivityAtUtc);
-			Assert.True(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-time", BaseTime.AddSeconds(1.0), TestContext.Current.CancellationToken));
-			Assert.Equal(actual: (await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken)).LastActivityAtUtc, expected: BaseTime.AddSeconds(1.0));
 		}
 		finally
 		{

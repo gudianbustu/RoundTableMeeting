@@ -7,13 +7,6 @@ using RoundTableMeeting.Repository.Sqlite.Configuration;
 
 namespace RoundTableMeeting.Avatars;
 
-public sealed record AvatarGroup(string Name, IReadOnlyList<AvatarEntry> Items);
-public sealed record LibraryEdit(string Action, string? Group, string? Name, int Direction = 0, string? Target = null, bool After = false);
-internal sealed class LibraryError(string message, int status = 400) : Exception(message)
-{
-    internal int Status { get; } = status;
-}
-
 public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> database)
 {
     private readonly string connection = SqlitePathResolver.NormalizeConnectionString(database.Value.ConnectionString);

@@ -9,9 +9,9 @@ using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.Application.AgentCollaboration;
 
 public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
-    IAgentCollaborationRepository agents, IAgentRecoveryRepository recovery, IUnitOfWork unitOfWork,
+    IAgentCollaborationRepository agents, IAgentRecoveryRepository recovery,
     IAgentConnectionRegistry registry, IAgentJoinCoordinator joins, AgentActivityTransactions transactions,
-    AgentCollaborationOptions options, TimeProvider time, IAgentTaskSignalRegistry signals, IAgentActivityNotifier notifier)
+    TimeProvider time, IAgentActivityNotifier notifier)
     : IAgentActivityService, IScopedDependency<IAgentActivityService>
 {
     // Subscription owns the meeting shared gate. Participant locks prevent observing
@@ -49,7 +49,6 @@ public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingPa
             foreach (var registration in retired)
             {
                 registry.Retire(registration);
-                signals.Signal(registration.MeetingId, registration.ParticipantId);
             }
             foreach (var changed in snapshot.Where(item => transactions.ChangedParticipants.Contains(item.ParticipantId)))
                 await notifier.NotifyAsync(changed, notifyPresence: true, cancellationToken);
@@ -67,27 +66,14 @@ public sealed class AgentActivityService(IMeetingRepository meetings, IMeetingPa
         var cursor = await agents.FindCursorAsync(meetingId, participantId, token);
         if (cursor?.CurrentConnectionId is not Guid id) return;
         var connection = await agents.FindConnectionAsync(meetingId, id, token);
-        if (connection is null || connection.State is not (AgentConnectionState.Connected or AgentConnectionState.Activating)) return;
+        if (connection?.Transport != Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport || connection.State is not (AgentConnectionState.Connected or AgentConnectionState.Activating)) return;
         var now = time.GetUtcNow();
-        AgentTaskFailureCode? reason = !registry.IsRegistered(meetingId, participantId, id, connection.McpTransportBinding)
-            ? AgentTaskFailureCode.ServerRestart : connection.ReliabilityMode == "explicit_ack_v1" && connection.LeaseExpiresAtUtc <= now
-                ? AgentTaskFailureCode.ConnectionLeaseExpired : null;
+        string? reason = !registry.IsRegistered(meetingId, participantId, id, connection.McpTransportBinding)
+            ? "server_restart" : connection.ReliabilityMode == "explicit_ack_v1" && connection.LeaseExpiresAtUtc <= now
+                ? "connection_lease_expired" : null;
         if (reason is null) return;
         var fence = new AgentConnectionFence(meetingId, participantId, id, connection.ConnectionGeneration, connection.BindingVersion, connection.McpTransportBinding);
-        if (!await recovery.DisconnectAsync(fence, AgentTaskFailurePolicy.ToStoredCode(reason.Value), now, token)) return;
-        var policy = new AgentTaskFailurePolicy(options.MaximumAutomaticRetries, options.RetryBackoffSeconds);
-        foreach (var task in connection.Transport == Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport
-            ? [] : await agents.ListTasksAsync(meetingId, participantId, token))
-        {
-            if (connection.ReliabilityMode == "legacy_v1" && task.InitializeLegacyFailureDecision()) unitOfWork.RegisterEdit(task);
-            if (task.State is not (AgentReplyTaskState.Delivered or AgentReplyTaskState.Processing)) continue;
-            if (task.CurrentAttemptId is Guid attemptId)
-            {
-                var attempt = await agents.FindDeliveryAttemptAsync(meetingId, task.ID, attemptId, token);
-                if (attempt is not null && attempt.Invalidate(reason.Value, now)) unitOfWork.RegisterEdit(attempt);
-            }
-            if (task.FailReliable(reason.Value, policy, now)) unitOfWork.RegisterEdit(task);
-        }
+        if (!await recovery.DisconnectAsync(fence, reason, now, token)) return;
         retired.Add(new(meetingId, participantId, id, connection.McpTransportBinding)
         { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion,
             ReliabilityMode = connection.ReliabilityMode });

@@ -8,8 +8,6 @@ using RoundTableMeeting.Meetings;
 
 namespace RoundTableMeeting.Controllers;
 
-public sealed record RenameMeetingParticipantRequest(string DisplayName);
-
 [ApiController, Authorize, NoStoreResponse]
 public sealed class MeetingNicknameController(ICurrentUserContext currentUser, IMeetingRealtimeGate gate, MeetingNicknameService names) : ControllerBase
 {

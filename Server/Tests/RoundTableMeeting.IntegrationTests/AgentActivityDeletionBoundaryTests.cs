@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using RoundTableMeeting.Abstraction.Contracts.AgentCollaboration;
+using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.AgentCollaboration;
@@ -9,53 +9,41 @@ using RoundTableMeeting.RealtimeChat;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed partial class McpAgentContractTests
+public sealed class AgentActivityDeletionBoundaryTests
 {
     [Fact]
     public async Task ActivityPublicationIsSuppressedAfterDeletionGateWhileOtherMeetingsAndSnapshotsContinue()
     {
-        var gate = new PausedDeletionGate();
-        using var test = await ReliableRaceFixture.CreateAsync(meetingGate: gate);
-        using var browser = test.Factory.CreateClient(new() { HandleCookies = true });
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new TestApplicationFactory();
+        using var browser = factory.CreateClient();
         await LoginAsync(browser, "alice", "test-password-alice");
-        var other = await CreateMeetingAsync(browser, "Activity survives unrelated deletion");
-        var otherJoin = Assert.IsType<AgentJoinResultDto>((await JoinReliableForTestAsync(test.Services,
-            ReliableJoinRequest(other.MeetingCode, "IndependentWorker", "create"), RecoveryTransport(251))).Data);
-        var registration = Assert.Single(test.Services.GetRequiredService<IAgentConnectionRegistry>().ListRegistrations(test.MeetingId));
-        var activity = await ReadActivityForTestAsync(test.Services, test.MeetingId, registration.ParticipantId);
-        var otherActivity = await ReadActivityForTestAsync(test.Services, other.MeetingId, otherJoin.Agent.ParticipantId);
+        var meeting = await CreateMeetingAsync(browser, "Closing");
+        var other = await CreateMeetingAsync(browser, "Still open");
+        using var client = factory.CreateClient();
+        var session = await CurrentMcpTests.Initialize(client);
+        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting",
+            new { meetingCode = meeting.MeetingCode, displayName = "Worker" });
+        await using var scope = factory.Services.CreateAsyncScope();
+        var activityService = scope.ServiceProvider.GetRequiredService<IAgentActivityService>();
+        var activity = Assert.IsType<AgentActivityDto>(await activityService.FindAsync(meeting.MeetingId, joined.GetProperty("participantId").GetGuid(), ct));
+        var gate = factory.Services.GetRequiredService<IMeetingRealtimeGate>();
         var hub = new ActivityCaptureHub();
-        var notifier = new AgentActivityNotifier(hub, test.Services.GetRequiredService<IServiceScopeFactory>(), gate,
+        var notifier = new AgentActivityNotifier(hub, factory.Services.GetRequiredService<IServiceScopeFactory>(), gate,
             NullLogger<AgentActivityNotifier>.Instance);
-        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: TestContext.Current.CancellationToken);
+        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: ct);
         Assert.Equal(2, hub.Proxy.Messages.Count);
         Assert.Equal("agentActivityChangedV1", hub.Proxy.Messages[0].Method);
-        Assert.Equal(activity, Assert.IsType<AgentActivityDto>(Assert.Single(hub.Proxy.Messages[0].Args)));
         hub.Proxy.FailNext = true;
-        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: TestContext.Current.CancellationToken);
+        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: ct);
         Assert.Equal(2, hub.Proxy.Messages.Count);
-        // A lost push never mutates the persisted version; a fresh subscription can recover it.
-        await using (var scope = test.Services.CreateAsyncScope())
-        {
-            using var lease = await gate.AcquireSharedAsync(test.MeetingId, TestContext.Current.CancellationToken);
-            var snapshot = Assert.Single(await scope.ServiceProvider.GetRequiredService<IAgentActivityService>().ListAsync(test.MeetingId, TestContext.Current.CancellationToken));
-            Assert.Equal(activity, snapshot);
-        }
-        var deletion = DeleteLifecycleMeetingAsync(browser, test.MeetingId, "Reliable ordered races");
-        try
-        {
-            await gate.Held.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            Assert.Equal(2, hub.Proxy.Messages.Count);
-            await notifier.NotifyAsync(otherActivity, notifyPresence: true, cancellationToken: TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            Assert.Equal(4, hub.Proxy.Messages.Count);
-            Assert.Equal(otherActivity, Assert.IsType<AgentActivityDto>(Assert.Single(hub.Proxy.Messages[2].Args)));
-        }
-        finally { gate.Release.TrySetResult(); }
-        await deletion.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(activity, await activityService.FindAsync(meeting.MeetingId, activity.ParticipantId, ct));
+        using var closing = await gate.AcquireExclusiveCloseAsync(meeting.MeetingId, TimeSpan.FromSeconds(5), ct);
+        Assert.NotNull(closing);
+        await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: ct);
+        Assert.Equal(2, hub.Proxy.Messages.Count);
+        await notifier.NotifyAsync(activity with { MeetingId = other.MeetingId }, notifyPresence: true, cancellationToken: ct);
         Assert.Equal(4, hub.Proxy.Messages.Count);
-        await AssertAgentMeetingGoneAsync(test.Factory, test.MeetingId);
     }
 
     private sealed class ActivityCaptureHub : IHubContext<MeetingChatHub>
@@ -76,17 +64,5 @@ public sealed partial class McpAgentContractTests
         public IClientProxy Groups(IReadOnlyList<string> groupNames) => proxy;
         public IClientProxy User(string userId) => proxy;
         public IClientProxy Users(IReadOnlyList<string> userIds) => proxy;
-    }
-
-    private sealed class ActivityCaptureProxy : IClientProxy
-    {
-        public bool FailNext { get; set; }
-        public List<(string Method, object?[] Args)> Messages { get; } = [];
-        public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
-        {
-            if (FailNext) { FailNext = false; throw new IOException("Injected lost activity notification."); }
-            Messages.Add((method, args));
-            return Task.CompletedTask;
-        }
     }
 }

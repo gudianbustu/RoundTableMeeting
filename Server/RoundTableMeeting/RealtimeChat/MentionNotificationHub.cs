@@ -36,5 +36,3 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
     internal static string ActivityGroup(Guid userId) => $"meeting-activity:{userId:N}";
     internal static string AccountGroup(Guid userId) => $"human-mentions:{userId:N}";
 }
-
-public sealed record HumanMentionNotification(Guid MeetingId, Guid MessageId);

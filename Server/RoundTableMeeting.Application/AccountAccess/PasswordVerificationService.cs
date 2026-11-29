@@ -4,15 +4,6 @@ using RoundTableMeeting.Domain.Entities;
 namespace RoundTableMeeting.Application.AccountAccess;
 
 /// <summary>
-/// 表示密码哈希校验结果
-/// </summary>
-public enum AccountPasswordVerificationResult
-{
-    Invalid,
-    Success
-}
-
-/// <summary>
 /// 校验账号密码，并为未知账号保持一致的执行路径
 /// </summary>
 public sealed class PasswordVerificationService

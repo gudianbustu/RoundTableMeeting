@@ -1,9 +1,5 @@
 namespace RoundTableMeeting.Domain.Repositories;
 
-public sealed record AvatarEntry(string Id, string Name, string ImageUrl, string Category);
-public sealed record ParticipantAvatar(string Url, int ColorSlot);
-public sealed record AvatarImage(byte[] Bytes, Guid? OwnerId);
-
 public interface IAvatarRepository
 {
     Task<AvatarEntry> SaveUploadAsync(string name, byte[] png, Guid ownerId, CancellationToken ct);

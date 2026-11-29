@@ -13,7 +13,6 @@ public sealed class MeetingDeletionRecoveryService(
     IMeetingRealtimeTermination realtimeTermination,
     IMeetingRealtimeGate realtimeGate,
     IAgentConnectionRegistry agentConnections,
-    IAgentTaskSignalRegistry agentSignals,
     ILogger<MeetingDeletionRecoveryService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -52,7 +51,6 @@ public sealed class MeetingDeletionRecoveryService(
         {
             var deletedAt = timeProvider.GetUtcNow();
             agentConnections.TerminateMeeting(meetingId);
-            agentSignals.TerminateMeeting(meetingId);
             await realtimeTermination.NotifyDeletingAsync(meetingId, cancellationToken);
             await using var scope = scopeFactory.CreateAsyncScope();
             var meetings = scope.ServiceProvider.GetRequiredService<IMeetingRepository>();
