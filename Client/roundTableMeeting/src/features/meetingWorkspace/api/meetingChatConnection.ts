@@ -6,6 +6,7 @@ export type Subscription = { onlineParticipantIds: string[]; highWatermarkSequen
 const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const isGuid = (value: unknown): value is string => typeof value === 'string' && guidPattern.test(value)
 
+/** 校验活动事件所属会议、参与者和时间，将未识别的状态映射为 unknown。 */
 export function mapAgentActivity(value: any): AgentActivity {
   const changedAt = new Date(value?.changedAt)
   const state: AgentActivityState = ['waiting', 'processing', 'blocked', 'disconnected'].includes(value?.state) ? value.state : 'unknown'
@@ -27,6 +28,7 @@ function mapSubscription(value: any): Subscription {
   if (!Array.isArray(value?.onlineParticipantIds) || !Number.isSafeInteger(Number(value?.highWatermarkSequence))) throw new Error('invalid_chat_subscription')
   return { onlineParticipantIds: value.onlineParticipantIds.filter(isGuid), highWatermarkSequence: Number(value.highWatermarkSequence), agentActivities: Array.isArray(value?.agentActivities) ? value.agentActivities.map(mapAgentActivity) : [] }
 }
+/** 管理会议聊天的 SignalR 连接和会议订阅，通过回调将实时事件交给工作区。 */
 export class MeetingChatConnection {
   private readonly connection: HubConnection
   private readonly callbacks: ChatConnectionCallbacks

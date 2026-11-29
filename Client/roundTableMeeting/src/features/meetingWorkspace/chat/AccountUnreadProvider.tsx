@@ -4,8 +4,10 @@ import { subscribeAccountActivity } from '../api/accountActivityConnection'
 import { AccountUnreadStore } from './accountUnreadStore'
 
 const UnreadContext = createContext<{ store: AccountUnreadStore; revision: number } | null | undefined>(undefined)
+/** 从最近的账号未读提供器读取共享状态，供会议导航等组件显示跨会议未读数。 */
 export const useAccountUnread = () => useContext(UnreadContext)
 
+/** 为登录账号建立未读状态和活动订阅，在账号切换或组件卸载时清理旧订阅。 */
 export function AccountUnreadProvider({ children }: { children: ReactNode }) {
   const { state } = useAuthentication()
   const account = state.status === 'authenticated' ? state.user.userId : undefined

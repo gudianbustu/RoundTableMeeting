@@ -5,6 +5,7 @@ import type { CreateUserInput } from '../types/userManagement'
 
 type Props = { open: boolean; loading: boolean; error?: ApiError; onCancel: () => void; onSubmit: (input: CreateUserInput) => Promise<void> }
 
+/** 收集新账号的登录名和昵称，在对应字段上展示服务端校验错误或账号冲突。 */
 export function CreateUserForm({ open, loading, error, onCancel, onSubmit }: Props) {
   const [form] = Form.useForm<CreateUserInput>()
   useEffect(() => { if (open) form.resetFields() }, [open, form])

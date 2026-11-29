@@ -4,6 +4,7 @@ import { getApiClient } from '@/api/client/apiClient'
 import { meetingError } from '../api/helpers'
 import type { MeetingDetails } from '../types/meetingWorkspace'
 
+/** 在弹窗中展示会议资料，仍在会的创建者可编辑并在保存后通知上层刷新。 */
 export function MeetingInformationDialog({ meeting, onClose, onSaved }: {
   meeting: MeetingDetails
   onClose: () => void

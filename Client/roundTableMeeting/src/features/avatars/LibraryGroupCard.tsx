@@ -11,6 +11,7 @@ export type LibraryDialog = { kind: 'createGroup'; group?: undefined; item?: und
 
 type TileProps = { busy: boolean; selected: string; select: (id: string) => void; open: (dialog: LibraryDialog) => void }
 
+/** 展示可排序的头像分组，在卡片内提供头像排序和分组管理入口。 */
 export function LibraryGroupCard({ group, onMove, ...controls }: TileProps & { group: AvatarGroup; onMove: Reorder }) {
   const drag = useSortable({ id: group.name, disabled: controls.busy })
   const open = (kind: 'renameGroup' | 'deleteGroup' | 'upload') => controls.open({ kind, group })

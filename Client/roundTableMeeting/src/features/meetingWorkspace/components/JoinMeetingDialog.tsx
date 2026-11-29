@@ -9,6 +9,7 @@ type Props = {
   onPreview: (code: string) => void; onSubmit: (value: { code: string; displayName: string }) => void
 }
 
+/** 收集会议码和本场显示名，先展示入会预览，再提交加入请求；限流时按服务端给出的秒数等待。 */
 export function JoinMeetingDialog({ initialCode, open, loading, succeeded, previewLoading, preview, error, errorCode, retryAfterSeconds, onCancel, onCodeChange, onPreview, onSubmit }: Props) {
   const [code, setCode] = useState('')
   const [name, setName] = useState('')

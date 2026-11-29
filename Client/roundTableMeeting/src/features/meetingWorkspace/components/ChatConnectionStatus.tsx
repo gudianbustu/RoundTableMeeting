@@ -10,6 +10,7 @@ function ConnectingNotice() {
   return visible ? <Alert type="info" showIcon title="正在连接会议" /> : null
 }
 
+/** 将连接和历史同步状态转换为聊天提示，并在断开或请求失败时提供重试入口。 */
 export function ChatConnectionStatus({ connection, history, error, onRetry }: { connection: ConnectionState; history: HistoryState; error?: string; onRetry: () => void }) {
   if (error) return <Alert type="error" showIcon title="消息暂时不可用" description={error} action={<Button size="small" onClick={onRetry}>重试</Button>} />
   if (connection === 'rejected') return <Alert type="error" showIcon title="会议已不可访问" />

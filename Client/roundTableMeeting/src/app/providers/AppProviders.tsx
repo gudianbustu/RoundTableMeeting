@@ -3,6 +3,7 @@ import { ConfigProvider } from 'antd'
 import { appearanceTheme, useAppearance } from '../theme/appearance'
 import { AuthenticationProvider } from '@/features/authentication'
 
+/** 根据当前外观设置更新根元素的颜色变量和配色模式，使页面与 Ant Design 组件使用一致的主题。 */
 export function AppProviders({ children }: PropsWithChildren) {
   const { colors, mode } = useAppearance()
   useLayoutEffect(() => {

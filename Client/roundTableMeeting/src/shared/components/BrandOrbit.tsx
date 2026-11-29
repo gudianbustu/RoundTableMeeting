@@ -14,6 +14,7 @@ const nodes = [
   [271.71, -78.12, 26.55, 91.94, 5],
 ] as const
 
+/** 绘制随主题配色的装饰性轨道图形，用于品牌区域并对辅助技术隐藏。 */
 export function BrandOrbit({ className }: { className: string }) {
   return <svg className={`brand-orbit ${className}`} viewBox="-284 -139 568 278" aria-hidden="true">
     <g fill="none" stroke="var(--rt-accent)" opacity=".52">

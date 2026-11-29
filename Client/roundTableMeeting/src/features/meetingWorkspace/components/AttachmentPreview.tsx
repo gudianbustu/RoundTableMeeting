@@ -8,6 +8,7 @@ import MediaAttachmentPreview from './MediaAttachmentPreview'
 
 const PdfAttachmentPreview = lazy(() => import('./PdfAttachmentPreview'))
 
+/** 按附件类型选择图片、PDF、音视频或文本预览界面。 */
 export default function AttachmentPreview({ file, url }: { file: ChatAttachment; url: string }) {
   switch (attachmentPreviewKind(file)) {
     case 'image': return <ImageAttachmentPreview name={file.name} url={url} />

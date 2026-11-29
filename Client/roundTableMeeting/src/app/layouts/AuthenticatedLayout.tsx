@@ -4,6 +4,7 @@ import { MentionNotificationListener } from '@/features/meetingWorkspace/chat/Me
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { CurrentUserBar } from '@/features/authentication'
 
+/** 为登录后的子页面提供导航；从会议进入设置时，保留返回该会议的入口。 */
 export function AuthenticatedLayout() {
   const { pathname, state } = useLocation()
   const origin = state?.settingsReturnTo

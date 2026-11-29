@@ -6,6 +6,7 @@ import type { ChatAttachment } from '../types/realtimeChat'
 import { decodePreview, isTextAttachment } from './TextAttachmentPreview'
 
 const PdfThumbnail = lazy(() => import('./PdfAttachmentThumbnail'))
+/** 根据文件名或媒体类型确定适用的预览方式，供附件卡片和查看器选择展示组件。 */
 export function attachmentPreviewKind(file: ChatAttachment) {
   if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.mediaType)) return 'image'
   if (file.mediaType === 'application/pdf') return 'pdf'
@@ -50,6 +51,7 @@ function TextThumbnail({ url, size }: { url: string; size: number }) {
   return text !== undefined ? <pre>{text || '（空文件）'}</pre> : <span className="attachment-thumbnail-status">{failed ? '缩略预览暂不可用' : '正在加载预览…'}</span>
 }
 
+/** 在消息中展示附件名称和预览入口，并按文件类型生成缩略内容。 */
 export default function AttachmentCard({ meetingId, file, onPreview, compact = false }: { compact?: boolean; meetingId: string; file: ChatAttachment; onPreview: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)

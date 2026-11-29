@@ -3,6 +3,7 @@ import { Button, Drawer, Tooltip } from 'antd'
 import { FolderOpenOutlined } from '@ant-design/icons'
 import { MeetingAttachmentPanel } from './MeetingAttachmentPanel'
 
+/** 为当前公聊或私聊提供文件入口，可交给上层打开面板，也可在抽屉中浏览。 */
 export function MeetingAttachmentList({ meetingId, scope, peerParticipantId, onLocate, onOpenPanel }: { meetingId: string; scope: 'public' | 'private'; peerParticipantId?: string; onLocate: (id: string) => Promise<void>; onOpenPanel?: () => void }) {
   const [open, setOpen] = useState(false)
   useEffect(() => { setOpen(false) }, [meetingId, scope, peerParticipantId])

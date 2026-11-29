@@ -15,6 +15,7 @@ function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HT
     data-insert={isOver && !isDragging ? (activeIndex < index ? 'after' : 'before') : undefined} />
 }
 
+/** 在会议间切换，显示未读数并支持调整当前会议顺序，以及重新加入或隐藏历史会议。 */
 export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()

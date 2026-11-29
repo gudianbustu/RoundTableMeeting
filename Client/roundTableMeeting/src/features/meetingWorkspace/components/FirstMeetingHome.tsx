@@ -16,6 +16,7 @@ const features = [
   { icon: 'private', title: '一对一私聊', description: '在会议内单独联系一位参与者。' },
 ]
 
+/** 为尚无当前会议的用户提供创建和加入入口，并按是否有历史会议调整引导文案。 */
 export function FirstMeetingHome({ onCreate, onJoin, children, onlyHistory = false, welcome = false }: FirstMeetingHomeProps) {
   const HeroTitle = children ? 'h1' : 'h2'
   return <div className="first-home">

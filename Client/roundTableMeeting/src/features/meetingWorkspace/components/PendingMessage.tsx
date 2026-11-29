@@ -4,6 +4,7 @@ import { Button, Popover, Tag } from 'antd'
 import { ExclamationCircleFilled, LoadingOutlined } from '@ant-design/icons'
 import type { ChatAttachment, FailedSubmission, SendState } from '../types/realtimeChat'
 
+/** 展示尚待确认或发送失败的消息及附件，让用户在可操作时重试该次提交。 */
 export function PendingMessage({ submission, status, attachments, readOnly, onRetry }: { submission: FailedSubmission; status: SendState; attachments: ChatAttachment[]; readOnly: boolean; onRetry: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)

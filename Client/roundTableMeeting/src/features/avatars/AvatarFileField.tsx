@@ -2,6 +2,7 @@ import { Alert, Button, Flex, Upload } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { useEffect, useState, type ReactNode } from 'react'
 
+/** 接收本地头像文件并显示预览，通过 onChange 将选择交给上层表单。 */
 export function AvatarFileField({ file, onChange, disabled, children, previewName }: { file?: File; onChange: (file?: File) => void; disabled: boolean; children?: ReactNode; previewName?: string }) {
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<string>()

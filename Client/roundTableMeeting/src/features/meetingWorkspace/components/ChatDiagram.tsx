@@ -4,6 +4,7 @@ import './MermaidDiagram.css'
 
 const Renderer = lazy(() => import('./MermaidDiagram'))
 
+/** 为聊天消息按需渲染 Mermaid 图表，允许从消息内的预览打开全屏查看。 */
 export function ChatDiagram({ source }: { source: string }) {
   const host = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)

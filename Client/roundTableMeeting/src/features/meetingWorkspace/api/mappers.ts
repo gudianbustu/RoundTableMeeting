@@ -3,6 +3,7 @@ import type { MeetingDetailsDto, ParticipantDto } from '@/api/generated/models'
 import type { MeetingDetails, Participant } from '../types/meetingWorkspace'
 import { guid } from './helpers'
 
+/** 校验成员标识和显示名，将服务端成员类型与头像信息转换为工作区模型。 */
 export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   if (!value.participantId || !value.displayName) throw new Error('Invalid participant response')
   const type = String(value.type).toLowerCase() === 'agent' ? 'agent' : 'human'
@@ -19,6 +20,7 @@ export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   }
 }
 
+/** 校验会议标识和名称，整理成员列表及当前参会身份供详情页使用。 */
 export function mapMeetingDetails(value: Partial<MeetingDetailsDto>): MeetingDetails {
   if (!value.meetingId || !value.name) throw new Error('Invalid meeting details response')
   return {

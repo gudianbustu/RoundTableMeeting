@@ -18,7 +18,7 @@
     "generate:api": "node scripts/generate-api.mjs",
     "check:format": "node scripts/check-text-format.mjs",
     "check:toolchain": "node scripts/check-toolchain.mjs",
-    "lint": "eslint \"**/*.tsx\""
+    "lint": "eslint ."
   },
   "dependencies": {
     "@ant-design/icons": "6.3.2",

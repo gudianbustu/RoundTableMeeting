@@ -26,6 +26,7 @@ function edit(body: Edit) {
 }
 const filename = (url: string) => decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
 
+/** 管理公共头像及其分组，协调上传、重命名、删除和拖动排序操作。 */
 export function AvatarLibraryPage() {
   const [groups, setGroups] = useState<AvatarGroup[]>([])
   const [selected, setSelected] = useState('')

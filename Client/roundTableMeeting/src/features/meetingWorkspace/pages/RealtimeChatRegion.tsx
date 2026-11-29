@@ -26,6 +26,7 @@ import { getMentionCandidates, replyMentionName } from '../chat/mentionCandidate
 export type ChatSessionCache = { states: Map<string, ChatState>; selection: Record<string, string | undefined>; tabs?: Record<string, string[]> }
 export type ActiveChatScopeContext = { scope: 'public' | 'private'; peerParticipantId?: string; locate: (id: string) => Promise<void> }
 type ChatProps = { sessionCache?: ChatSessionCache; composerRef?: Ref<MessageComposerHandle>; composerTools?: ReactNode; meetingId: string; participants: Participant[]; readOnly?: boolean; onMeetingUnavailable?: () => void; onMeetingDetailsChanged?: () => void; onMembershipChanged?: () => void; onPresenceChanged?: (presence: Record<string, 'online' | 'offline'>) => void; onAgentActivitiesChanged?: (activities: Record<string, AgentActivity>) => void; onOpenAttachments?: () => void; onActiveScopeChanged?: (context: ActiveChatScopeContext) => void; onReadMessageInPanel?: (message: ChatMessage) => void; onReadMessageExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void }
+/** 管理会议内公聊与私聊的选择、标签和聊天缓存，在切换会话时恢复对应的消息状态。 */
 export function RealtimeChatRegion(props: ChatProps) {
   const [selection, setSelection] = useState<Record<string, string | undefined>>(props.sessionCache?.selection ?? {})
   const [tabs, setTabs] = useState<Record<string, string[]>>(props.sessionCache?.tabs ?? {})

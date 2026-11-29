@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AvatarChoice } from './avatar'
 import { listAvatars } from './avatarApi'
 
+/** 仅在选择器启用时加载头像目录，向界面提供加载状态和手动重试入口。 */
 export function useAvatarCatalog(active: boolean) {
   const [items, setItems] = useState<AvatarChoice[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')

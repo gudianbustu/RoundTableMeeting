@@ -10,6 +10,7 @@ type Props = {
   onReset: (user: UserSummaryViewModel) => void
 }
 
+/** 展示用户目录和逐行管理操作，按正在编辑或重置的用户标识更新操作状态。 */
 export function UserListTable({ users, emptyText, editingUserId, resettingUserId, onEdit, onAdmin, onReset }: Props) {
   return <>
     <table className="user-directory-table">

@@ -19,6 +19,7 @@ import { ResetPasswordDialog } from '../components/ResetPasswordDialog'
 import { UserListTable } from '../components/UserListTable'
 import type { CreateUserInput, UpdateNicknameInput, UserSummaryViewModel } from '../types/userManagement'
 
+/** 协调账号创建、昵称、管理员权限和密码重置操作，并处理当前用户权限变化。 */
 export function UserManagementPage() {
   const { state, refreshCurrentUser, invalidateAdminAccess } = useAuthentication()
   const navigate = useNavigate()

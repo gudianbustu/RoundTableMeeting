@@ -13,6 +13,7 @@ type ViewerProps = {
   peerParticipantId?: string; beforeSequence?: number; onAdded?: () => void; onClose: () => void
 }
 
+/** 在指定会议和会话范围内浏览附件，支持加载更早记录及将图片标注结果加入草稿。 */
 export function AttachmentViewer({ initialId, entries, scope, meetingId, peerParticipantId, beforeSequence, onAdded, onClose }: ViewerProps) {
   const addDraft = useContext(AnnotationDraftContext)
   const [editing, setEditing] = useState(false)

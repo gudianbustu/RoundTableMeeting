@@ -12,6 +12,7 @@ import { updateMyNickname } from '../api/updateMyNickname'
 import { changeMyPassword } from '../api/changeMyPassword'
 import type { ChangeMyPasswordInput, UpdateMyNicknameInput } from '../types/accountSettings'
 
+/** 集中处理本人昵称、头像、密码和显示偏好，资料变更后刷新当前身份。 */
 export function PersonalSettingsPage() {
   const location = useLocation()
   const { state, identityRevision, refreshCurrentUser } = useAuthentication()

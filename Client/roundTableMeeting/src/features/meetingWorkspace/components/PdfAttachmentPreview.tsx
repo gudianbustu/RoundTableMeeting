@@ -5,6 +5,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
+/** 按页加载和渲染 PDF 供翻阅，支持在文档加载失败后重试。 */
 export default function PdfAttachmentPreview({ url, name }: { url: string; name: string }) {
   const container = useRef<HTMLDivElement>(null)
   const [document, setDocument] = useState<PDFDocumentProxy>()

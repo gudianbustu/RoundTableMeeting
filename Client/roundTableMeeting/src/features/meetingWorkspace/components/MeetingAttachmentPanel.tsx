@@ -74,6 +74,7 @@ function CompactFileSnippet({ url, size }: { url: string; size: number }) {
   return <span ref={host} className={snippet ? 'meeting-file-snippet' : 'meeting-file-snippet-probe'}>{snippet}</span>
 }
 
+/** 分页展示当前会话的文件或图片，并支持预览附件和定位到来源消息。 */
 export function MeetingAttachmentPanel({ meetingId, scope, peerParticipantId, onLocate, onClose, onOpenMarkdownFile, kind }: {
   meetingId: string; scope: 'public' | 'private'; peerParticipantId?: string; onLocate: (id: string) => Promise<void>; onClose?: () => void; onOpenMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void; kind?: 'files' | 'images'
 }) {

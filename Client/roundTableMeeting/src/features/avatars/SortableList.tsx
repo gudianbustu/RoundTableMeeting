@@ -4,6 +4,7 @@ import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, vert
 
 export type Reorder = (from: string, target: string, after: boolean) => void
 
+/** 把鼠标、触摸或键盘排序操作转换为起点、目标和插入方向，由调用方更新列表顺序。 */
 export function SortableList({ ids, groups = false, listClassName, onMove, children }: {
   ids: string[]; groups?: boolean; listClassName?: string; onMove: Reorder; children: ReactNode
 }) {

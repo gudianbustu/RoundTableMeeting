@@ -4,6 +4,7 @@ import { toApiError } from '@/api/errors/toApiError'
 import type { UpdateAdminRequest } from '@/api/generated/models'
 import type { UpdateAdminInput, UserSummaryViewModel } from '../types/userManagement'
 
+/** 授予或撤销指定账号的管理员身份，并返回变更后的用户摘要。 */
 export async function updateAdmin(userId: string, input: UpdateAdminInput, signal?: AbortSignal): Promise<UserSummaryViewModel> {
   try {
     const body: UpdateAdminRequest = { isAdmin: input.isAdmin }

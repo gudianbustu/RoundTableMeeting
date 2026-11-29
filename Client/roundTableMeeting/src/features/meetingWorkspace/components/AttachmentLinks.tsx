@@ -6,6 +6,7 @@ import type { ChatAttachment } from '../types/realtimeChat'
 import AttachmentPreview from './AttachmentPreview'
 import AttachmentCard, { attachmentPreviewKind } from './AttachmentCard'
 
+/** 将消息中的附件渲染为可打开的卡片，并协调外部查看器、Markdown 阅读或内联预览。 */
 export function AttachmentLinks({ meetingId, attachments, onOpenViewer, onOpenMarkdownFile, compact = false }: { compact?: boolean; meetingId: string; attachments: ChatAttachment[]; onOpenViewer?: (id: string) => void; onOpenMarkdownFile?: (file: ChatAttachment) => void }) {
   const [preview, setPreview] = useState<ChatAttachment>()
   const renderCard = (file: ChatAttachment) => <AttachmentCard compact={compact} key={file.attachmentId} meetingId={meetingId} file={file} onPreview={() => {

@@ -20,6 +20,7 @@ function remember(source: string, blob: Blob) {
   }
 }
 
+/** 将图表源码渲染为预览，可向上层返回图像地址；超过 50000 个代码单元的输入跳过渲染。 */
 export default function MermaidDiagram({ source, onImage }: { source: string; onImage?: (url: string) => void }) {
   const [cached] = useState(() => onImage ? thumbnails.get(source) : undefined)
   const markup = useMemo(() => {

@@ -4,6 +4,7 @@ import type { ChatMessage } from '../types/realtimeChat'
 const unreadBadgeLimit = 1000
 
 export type NotificationState = { after?: number; pending: Record<string, number>; cleared: Record<string, number> }
+/** 按会议和参会身份记录公聊、私聊的未读消息及清除进度，可通过传入的存储恢复状态。 */
 export class MessageNotifications {
   state: NotificationState = { pending: {}, cleared: {} }
   readonly unreadPrivate = new Map<string, Set<number>>()

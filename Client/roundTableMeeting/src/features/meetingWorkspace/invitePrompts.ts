@@ -1,3 +1,4 @@
+/** 将 Agent 显示名、会议码、服务地址和邀请密钥组合为可复制的参会指令。 */
 export function buildAgentInvitePrompt(agentName: string, meetingCode: string, mcpUrl: string, invitationKey: string): string {
   const endpoint = new URL(mcpUrl)
   endpoint.search = ''

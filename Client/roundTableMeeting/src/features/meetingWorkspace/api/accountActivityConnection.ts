@@ -27,6 +27,7 @@ function connect() {
   return { listeners, stop() { stopped = true; clearTimeout(retry); void hub.stop().catch(() => {}) } }
 }
 const connections = new Map<string, ReturnType<typeof connect>>()
+/** 为同一账号的多个监听者复用实时连接；调用返回的清理函数移除监听，最后一个监听者退出时断开连接。 */
 export function subscribeAccountActivity(account: string, listener: Listener) {
   const connection = connections.get(account) ?? connect()
   connections.set(account, connection)

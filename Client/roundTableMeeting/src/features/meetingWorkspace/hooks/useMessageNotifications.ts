@@ -3,6 +3,7 @@ import { listMessages } from '../api/listMessages'
 import { MessageNotifications } from '../chat/messageNotifications'
 import type { ChatMessage } from '../types/realtimeChat'
 
+/** 结合实时消息和按序号补拉的记录，维护当前参会者的公聊、私聊未读数与待处理提醒。 */
 export function useMessageNotifications(meetingId: string, participantId: string | undefined, scope: string, enabled: boolean) {
   const tracker = useMemo(() => {
     let storage: Storage | undefined

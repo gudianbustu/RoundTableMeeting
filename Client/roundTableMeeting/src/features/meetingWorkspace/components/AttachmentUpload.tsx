@@ -7,6 +7,7 @@ import type { ChatAttachment } from '../types/realtimeChat'
 import { sizeLabel } from './attachmentSize'
 
 export type AttachmentUploadHandle = { addFiles: (files: File[]) => boolean }
+/** 按服务端单文件字节上限筛选本地文件并加入草稿，实际上传发生在发送消息时。 */
 export function AttachmentUpload({ uploadRef, attachments, disabled, onChange, iconOnly = false }: { uploadRef?: Ref<AttachmentUploadHandle>; attachments: ChatAttachment[]; disabled?: boolean; onChange: (files: ChatAttachment[]) => void; iconOnly?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const currentAttachments = useRef(attachments)

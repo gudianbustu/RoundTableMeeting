@@ -5,6 +5,7 @@ import './ParticipantList.css'
 import type { AgentActivity } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 
+/** 展示成员及其在线状态，并按传入的操作入口提供提及、私聊等成员操作。 */
 export function ParticipantList({ compact = false, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {} }: { compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
   const members = participants.filter(p => p.membershipState !== 'left')
   const online = members.filter(p => presence[p.participantId] === 'online')

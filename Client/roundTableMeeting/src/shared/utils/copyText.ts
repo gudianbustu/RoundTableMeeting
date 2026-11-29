@@ -29,6 +29,7 @@ function copyWithSelection(text: string): void {
   }
 }
 
+/** 将文本复制到剪贴板；现代接口不可用或写入失败时回退到选区复制。 */
 export async function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(text); return } catch { /* Try the HTTP-compatible path. */ }

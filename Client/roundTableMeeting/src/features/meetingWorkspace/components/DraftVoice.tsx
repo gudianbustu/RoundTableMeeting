@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PauseOutlined, CaretRightOutlined } from '@ant-design/icons'
 import { clock } from './voiceClock'
 
+/** 播放或暂停尚未发送的本地录音，并从录音文件名中读取秒数用于显示时长。 */
 export function DraftVoice({ file }: { file: File }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)

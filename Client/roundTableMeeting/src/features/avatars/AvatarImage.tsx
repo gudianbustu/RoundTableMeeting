@@ -8,6 +8,7 @@ const slotColors = [
   '#357F77', '#A06347', '#5F6EA2', '#937730', '#855F8B', '#53774E', '#9A5A6A', '#507990',
 ]
 
+/** 加载头像图片；地址缺失或图片请求失败时显示调用方提供的替代内容。 */
 export function AvatarImage({ src, fallback, colorSlot }: { src?: string; fallback: ReactNode; colorSlot?: number }) {
   const [failed, setFailed] = useState<string>()
   const image = src && src !== failed

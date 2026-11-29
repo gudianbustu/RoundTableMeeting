@@ -3,6 +3,7 @@ import { Alert, Button, Input, Modal } from 'antd'
 import { renameMeetingSelf } from '../api/renameMeetingSelf'
 import type { MeetingWorkspaceApiError } from '../types/meetingWorkspace'
 
+/** 修改本人在该场会议中的显示名，保存后通知工作区刷新成员资料。 */
 export function MeetingNicknameDialog({ meetingId, meetingName, name, onClose, onSaved }: {
   meetingId: string; meetingName: string; name: string; onClose: () => void; onSaved: () => void
 }) {

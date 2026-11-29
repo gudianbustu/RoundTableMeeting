@@ -31,6 +31,7 @@ function DraftImage({ file }: { file: ChatAttachment }) {
   return url && !failed ? <img src={url} alt={file.name} onError={() => setFailed(true)} /> : <span className="draft-image-fallback">图片预览不可用</span>
 }
 
+/** 在发送前展示已选文件，允许预览并通过 onChange 更新草稿附件列表。 */
 export function DraftAttachments({ attachments, disabled, onChange }: { attachments: ChatAttachment[]; disabled?: boolean; onChange: (files: ChatAttachment[]) => void }) {
   const [previewId, setPreviewId] = useState<string>()
   const preview = attachments.find(file => file.attachmentId === previewId)

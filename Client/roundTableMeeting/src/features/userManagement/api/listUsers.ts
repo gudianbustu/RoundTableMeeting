@@ -9,6 +9,7 @@ const toUser = (value: Partial<UserSummaryDto>): UserSummaryViewModel => {
   return { userId: value.userId, username: value.username, nickname: value.nickname, isAdmin: value.isAdmin }
 }
 
+/** 获取用户管理目录，并将服务端记录转换为列表使用的用户摘要。 */
 export async function listUsers(signal?: AbortSignal): Promise<UserSummaryViewModel[]> {
   try {
     const values = await getApiClient().api.users.get(signal ? { options: [new AbortRequestOption(signal)] } : undefined)

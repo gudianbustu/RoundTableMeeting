@@ -10,6 +10,7 @@ function sameConversation(a: ChatMessage, b: ChatMessage) {
     || (a.author.participantId === b.recipient?.participantId && a.recipient?.participantId === b.author.participantId)
 }
 
+/** 从选中附件所在消息推断公聊或私聊范围，只将同一会话的附件交给查看器。 */
 export function ConversationAttachmentViewer({ messages, selectedId, onSelect, currentParticipantId, hasEarlierMessages }: {
   messages: ChatMessage[]; selectedId: string; onSelect: (id?: string) => void
   currentParticipantId?: string; hasEarlierMessages?: boolean

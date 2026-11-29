@@ -11,6 +11,7 @@ export function toCurrentUserViewModel(value: Partial<CurrentUserDto>): CurrentU
   return { avatarUrl: avatarUrl(value.avatarUrl ?? value.additionalData?.avatarUrl), userId: value.userId, username: value.username, nickname: value.nickname, isAdmin: value.isAdmin }
 }
 
+/** 使用登录表单中的凭据注册账号，并将响应转换为界面使用的当前用户资料。 */
 export async function register(input: LoginInput, signal?: AbortSignal): Promise<CurrentUserViewModel> {
   try {
     const value = await getApiClient().api.auth.register.post(input, signal ? { options: [new AbortRequestOption(signal)] } : undefined)

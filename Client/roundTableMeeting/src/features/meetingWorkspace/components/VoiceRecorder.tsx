@@ -3,6 +3,7 @@ import { AudioOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { clock } from './voiceClock'
 
+/** 请求麦克风权限并录音，结束后将录音文件交给 onFile 作为待发送附件。 */
 export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveChange?: (active: boolean) => void; disabled: boolean; onFile: (file: File) => void }) {
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'finishing'>('idle')
   const active = phase !== 'idle'

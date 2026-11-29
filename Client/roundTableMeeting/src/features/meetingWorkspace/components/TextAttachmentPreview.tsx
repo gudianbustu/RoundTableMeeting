@@ -6,8 +6,10 @@ import { Alert, Button, Select, Spin } from 'antd'
 const MermaidDiagram = lazy(() => import('./MermaidDiagram'))
 
 export const textPreviewLimit = 1024 * 1024
+/** 按文件扩展名判断是否适合尝试文本预览，包括日志、配置和 Markdown 文件。 */
 export const isTextAttachment = (name: string) => /\.(txt|md|mmd|log|csv|tsv|json|xml|yaml|yml|ini|conf)$/i.test(name)
 
+/** 将预览字节解码成文本，自动模式识别 UTF-16 字节序标记，并在 UTF-8 校验失败时尝试 GB18030。 */
 export function decodePreview(bytes: Uint8Array, encoding = 'auto', truncated = false) {
   let selected = encoding
   if (selected === 'auto') {
@@ -23,6 +25,7 @@ export function decodePreview(bytes: Uint8Array, encoding = 'auto', truncated = 
   return { text, encoding: selected }
 }
 
+/** 最多展示文件开头 1 MiB 的文本，提示截断并允许切换解码方式。 */
 export default function TextAttachmentPreview({ url, sizeBytes, markdown = false, diagram = false }: { url: string; sizeBytes: number; markdown?: boolean; diagram?: boolean }) {
   const [bytes, setBytes] = useState<Uint8Array>()
   const [encoding, setEncoding] = useState('auto')

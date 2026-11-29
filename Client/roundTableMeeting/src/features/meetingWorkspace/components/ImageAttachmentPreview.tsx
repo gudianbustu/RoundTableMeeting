@@ -4,6 +4,7 @@ import './AttachmentViewer.css'
 
 const fit = { scale: 1, x: 0, y: 0 }
 
+/** 展示可平移和缩放的图片；maxScale 限制放大倍数，加载失败时可重新请求。 */
 export default function ImageAttachmentPreview({ url, name, maxScale = 8 }: { url: string; name: string; maxScale?: number }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')

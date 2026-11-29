@@ -6,6 +6,7 @@ import { AvatarGrid } from './AvatarGrid'
 import { selectPersonalAvatar, uploadPersonalAvatar } from './avatarApi'
 import { useAvatarCatalog } from './useAvatarCatalog'
 
+/** 允许当前用户从头像库选择或上传本地图片，保存成功后通知上层刷新头像。 */
 export function PersonalAvatarDialog({ currentUrl, onClose, onSaved }: {
   currentUrl?: string; onClose: () => void; onSaved: () => void
 }) {

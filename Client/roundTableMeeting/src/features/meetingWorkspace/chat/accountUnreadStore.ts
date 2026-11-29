@@ -19,6 +19,7 @@ async function fetchActivity(meeting: string, after: number | undefined, signal:
   return result
 }
 
+/** 按账号汇总当前会议的未读数，跟踪各会话已读序号并响应其他标签页的变更。 */
 export class AccountUnreadStore {
   readonly meetings = new Map<string, Saved>()
   readonly prefix: string

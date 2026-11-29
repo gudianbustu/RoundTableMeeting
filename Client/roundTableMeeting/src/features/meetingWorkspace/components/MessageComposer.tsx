@@ -8,6 +8,7 @@ import type { MentionCandidate, SendState } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 import { getMentionCandidates, groupMentionNames, mentionableParticipants } from '../chat/mentionCandidates'
 export interface MessageComposerHandle { mention: (displayName: string) => void; focus?: () => void; privateChat?: (participantId: string) => void }
+/** 编辑当前会话的消息草稿，处理提及、录音和文件选择，并在发送时提交匹配的提及信息。 */
 export function MessageComposer({ publicChat = false, placeholder = '输入消息', composerRef, attachments, onCancelReply, onFiles, tools, value, send, participants, onChange, onSend, hasAttachments = false, disabled = false }: { publicChat?: boolean; placeholder?: string; composerRef?: Ref<MessageComposerHandle>; attachments?: ReactNode; onCancelReply?: () => void; onFiles?: (files: File[]) => void; tools?: ReactNode; hasAttachments?: boolean; disabled?: boolean; value: string; send: SendState; participants: Participant[]; onChange: (value: string) => void; onSend: (candidates: MentionCandidate[]) => void }) {
   const [recording, setRecording] = useState(false)
   const inputRef = useRef<MentionsRef>(null)

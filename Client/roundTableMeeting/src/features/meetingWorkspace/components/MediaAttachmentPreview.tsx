@@ -21,6 +21,7 @@ function Player({ kind, name, url }: { kind: 'audio' | 'video'; name: string; ur
   </>
 }
 
+/** 根据附件类型使用音频或视频播放器，重新加载时重建播放器以重试资源请求。 */
 export default function MediaAttachmentPreview({ kind, name, url }: { kind: 'audio' | 'video'; name: string; url: string }) {
   const [attempt, setAttempt] = useState(0)
   return <div>

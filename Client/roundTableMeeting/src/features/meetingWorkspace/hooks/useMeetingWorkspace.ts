@@ -12,6 +12,7 @@ import { listMeetings } from '../api/listMeetings'
 import { previewJoinMeeting } from '../api/previewJoinMeeting'
 import type { CreateMeetingInput, JoinPreview, MeetingDetails, MeetingInvitation, MeetingListItem, MeetingWorkspaceApiError } from '../types/meetingWorkspace'
 
+/** 协调路由选中的会议、当前与历史目录以及入会和离会操作，为工作区提供一致的页面状态。 */
 export function useMeetingWorkspace() {
   const { meetingId: routeId } = useParams()
   const activeRoute = useRef(routeId)

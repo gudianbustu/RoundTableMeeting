@@ -6,6 +6,7 @@ import { meetingError } from '../api/helpers'
 import type { MeetingDetails } from '../types/meetingWorkspace'
 import { DiscussionModeControl } from './DiscussionModeControl'
 
+/** 在工作区内展示会议资料和讨论模式，仍在会的创建者可就地编辑会议资料。 */
 export function MeetingInformationPanel({ meeting, onSaved }: {
   meeting: MeetingDetails
   onSaved: () => void

@@ -72,16 +72,19 @@ function readOptionalStoredWidth(key: string, min: number) {
   } catch { return undefined }
 }
 
+/** 判断在线事件中是否出现当前在会名单之外的成员，以便工作区重新获取成员资料。 */
 export function hasUnknownOnlineParticipant(participants: Participant[], presence: Record<string, 'online' | 'offline'>) {
   const participantIds = new Set(participants.filter(p => p.membershipState !== 'left').map(p => p.participantId))
   return Object.entries(presence).some(([participantId, state]) => state === 'online' && !participantIds.has(participantId))
 }
 
+/** 检查活动记录中的参与者是否都在已知名单中，用于判断成员资料是否需要刷新。 */
 export function hasUnknownAgentActivity(participants: Participant[], activities: Record<string, AgentActivity>) {
   const participantIds = new Set(participants.map(participant => participant.participantId))
   return Object.values(activities).some(activity => !participantIds.has(activity.participantId))
 }
 
+/** 组织会议导航、成员资料和聊天区域，并使当前会议及未读状态与账号和路由保持同步。 */
 export function MeetingWorkspacePage() {
   const { state: identity } = useAuthentication()
   const workspace = useMeetingWorkspace()

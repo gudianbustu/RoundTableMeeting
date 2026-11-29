@@ -20,6 +20,7 @@ function PosterBackdrop() {
   </svg>
 }
 
+/** 在窄屏登录页显示品牌轨道图，在桌面布局中组合海报背景和品牌图形。 */
 export function LoginArtwork({ variant }: { variant: 'mobile' | 'panel' }) {
   if (variant === 'mobile') return <BrandOrbit className="signin-orbits" />
   return <aside className="signin-art" aria-label="围一张桌，一起讨论。邀请人与 Agent 加入同一场会议。">

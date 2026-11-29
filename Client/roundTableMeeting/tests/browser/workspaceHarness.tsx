@@ -60,9 +60,11 @@ export const detailsDto = {
   participants,
 }
 
+/** 从测试参与者构造消息作者，只提取标识、显示名和类别；默认模拟人类成员。 */
 export const authorOf = (participant: Participant, kind: 'human' | 'agent' = 'human'): MessageAuthor =>
   ({ participantId: participant.participantId, displayName: participant.displayName, kind })
 
+/** 根据序号生成具有可重复标识的测试消息，供浏览器场景按顺序定位消息。 */
 export const makeMessage = (sequence: number, author: MessageAuthor, content: string): ChatMessage => ({
   messageId: `00000000-0000-4000-8000-0000000001${String(sequence).padStart(2, '0')}`,
   meetingId: detailsDto.meetingId,
