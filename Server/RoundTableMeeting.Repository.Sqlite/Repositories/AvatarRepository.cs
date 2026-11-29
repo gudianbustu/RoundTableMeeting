@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Database.Configurations;
+using RoundTableMeeting.Repository.Sqlite.Database.Models;
 
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 

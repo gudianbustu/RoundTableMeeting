@@ -1,7 +1,4 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
-
-namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
+namespace RoundTableMeeting.Repository.Sqlite.Database.Models;
 
 /// <summary>头像颜色分配记录。</summary>
 internal sealed class AvatarColorAssignment

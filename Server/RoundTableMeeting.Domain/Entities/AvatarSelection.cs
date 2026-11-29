@@ -1,10 +1,7 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
-
-namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
+namespace RoundTableMeeting.Domain.Entities;
 
 /// <summary>头像选择记录。</summary>
-internal sealed class AvatarSelection
+public sealed class AvatarSelection
 {
     /// <summary>所有者标识。</summary>
     public Guid OwnerId { get; set; }

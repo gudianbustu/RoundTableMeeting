@@ -1,10 +1,7 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
-
-namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
+namespace RoundTableMeeting.Domain.Entities;
 
 /// <summary>头像资源。</summary>
-internal sealed class AvatarAsset
+public sealed class AvatarAsset
 {
     /// <summary>标识。</summary>
     public string Id { get; set; } = "";

@@ -7,6 +7,7 @@
 | [Configuration/](Configuration/) | 数据库连接配置。改连接字符串的校验、数据库文件路径的解析时看这里。 | `SqliteDatabaseOptions` 校验连接字符串，`SqlitePathResolver` 解析数据库目录。 |
 | [Database/](Database/) | 整个数据库共用的基础设施，包括 EF Core 上下文、供迁移工具使用的上下文工厂、连接拦截器、启动初始化和可用性检查。 | `RoundTableMeetingDbContext` 是 EF 访问数据库的入口，`SqliteDatabaseInitializer` 在启动时应用迁移。 |
 | [Database/Configurations/](Database/Configurations/) | 实体与表的映射。指定表名、列、主键、索引和关系时看这里。 | `UserAccountConfiguration` 定义账号实体的映射。 |
+| [Database/Models/](Database/Models/) | SQLite 仓储内部使用的记录类型。 | `AvatarColorAssignment` 保存数据库触发器分配的参会者头像颜色槽位。 |
 | [Migrations/](Migrations/) | 已有数据库升级到新结构的步骤，包括各次 EF Core 迁移、对应的设计器文件和最新模型快照。 | 给账号表增加管理员字段的升级步骤在 `20260911063339_AddUserAccountAdmin.cs`。 |
 | [Repositories/](Repositories/) | 会议、账号、消息等数据的具体读写实现。各仓储通过 EF Core 实现领域仓储接口。 | `MeetingRepository` 按会议码查会议；`MessageVisibilityRepository` 查询某位参会人可见的消息。 |
 | [UnitOfWork/](UnitOfWork/) | 登记实体的新增、修改、删除，并将这些待保存的变更一次提交给 EF Core。 | `UnitOfWorkImpl` 实现项目的工作单元接口，`EfUnitOfWorkCore` 处理实体状态并调用 `SaveChangesAsync`。 |

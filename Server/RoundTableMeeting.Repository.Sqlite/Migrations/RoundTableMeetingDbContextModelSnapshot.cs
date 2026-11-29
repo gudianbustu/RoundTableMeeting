@@ -1309,7 +1309,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("UserAccounts", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarAsset", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarAsset", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("TEXT");
@@ -1332,7 +1332,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("AvatarAssets", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarColorAssignment", b =>
+            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Models.AvatarColorAssignment", b =>
                 {
                     b.Property<Guid>("ParticipantId")
                         .HasColumnType("TEXT");
@@ -1354,7 +1354,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("AvatarColorAssignments", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarInvitation", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarInvitation", b =>
                 {
                     b.Property<string>("Digest")
                         .HasColumnType("TEXT");
@@ -1380,7 +1380,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("AvatarInvitations", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarSelection", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarSelection", b =>
                 {
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("TEXT");
@@ -1748,7 +1748,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarColorAssignment", b =>
+            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Models.AvatarColorAssignment", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
                         .WithMany()
@@ -1757,7 +1757,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Configurations.AvatarInvitation", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarInvitation", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
                         .WithMany()
