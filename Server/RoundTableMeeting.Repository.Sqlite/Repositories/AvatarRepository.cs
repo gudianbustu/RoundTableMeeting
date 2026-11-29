@@ -13,15 +13,11 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
     private static AvatarEntry Entry(string id, string name) => new(id, name, $"/api/avatars/{id}/image", "uploaded");
 
     /// <inheritdoc/>
-    public async Task<AvatarEntry> SaveUploadAsync(string name, byte[] png, Guid ownerId, CancellationToken ct)
+    public AvatarEntry StageUpload(string name, byte[] png, Guid ownerId)
     {
         var id = Guid.NewGuid().ToString("N");
         var entry = Entry(id, name);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.Add(new AvatarAsset { Id = id, Name = name, Png = png, OwnerId = ownerId });
-        await db.SaveChangesAsync(ct);
-        await SetAccountAsync(ownerId, entry.ImageUrl, ct);
-        await transaction.CommitAsync(ct);
         return entry;
     }
 
@@ -60,10 +56,9 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
             .Select(x => new ParticipantAvatar(x.Url, x.Slot)).SingleOrDefaultAsync(ct);
 
     /// <inheritdoc/>
-    public async Task CreateInvitationAsync(Guid meetingId, string normalizedName, string digest, string url, CancellationToken ct)
+    public void StageInvitation(Guid meetingId, string normalizedName, string digest, string url)
     {
         db.Add(new AvatarInvitation { MeetingId = meetingId, NormalizedName = normalizedName, Digest = digest, Url = url });
-        await db.SaveChangesAsync(ct);
     }
 
     /// <inheritdoc/>

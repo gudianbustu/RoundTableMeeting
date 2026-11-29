@@ -3,13 +3,12 @@ namespace RoundTableMeeting.Domain.Repositories;
 /// <summary>管理账号和参会者使用的头像，以及邀请与头像之间的绑定。</summary>
 public interface IAvatarRepository
 {
-    /// <summary>保存上传的头像并更新所属账号的头像选择。</summary>
+    /// <summary>登记上传的头像资源，由调用方的账号事务统一保存。</summary>
     /// <param name="name">目标名称。</param>
     /// <param name="png">PNG 图片字节。</param>
     /// <param name="ownerId">所有者标识。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>头像条目。</returns>
-    Task<AvatarEntry> SaveUploadAsync(string name, byte[] png, Guid ownerId, CancellationToken ct);
+    /// <returns>包含新资源地址的头像条目。</returns>
+    AvatarEntry StageUpload(string name, byte[] png, Guid ownerId);
     /// <summary>读取查看者有权访问的头像图像。</summary>
     /// <param name="id">头像的唯一标识。</param>
     /// <param name="viewer">查看者的用户标识。</param>
@@ -37,13 +36,12 @@ public interface IAvatarRepository
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>参会者头像；没有匹配结果时为 null。</returns>
     Task<ParticipantAvatar?> GetParticipantAsync(Guid meetingId, Guid participantId, CancellationToken ct);
-    /// <summary>为指定会议和参会名称登记头像邀请。</summary>
+    /// <summary>为指定会议和参会名称登记头像邀请，由会议事务统一保存。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="normalizedName">规范化的名称。</param>
     /// <param name="digest">摘要值。</param>
     /// <param name="url">地址。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    Task CreateInvitationAsync(Guid meetingId, string normalizedName, string digest, string url, CancellationToken ct);
+    void StageInvitation(Guid meetingId, string normalizedName, string digest, string url);
     /// <summary>校验头像邀请并与已解析出的参会身份绑定。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="normalizedName">规范化的名称。</param>

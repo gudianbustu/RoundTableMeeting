@@ -49,6 +49,9 @@ try
     builder.AddRoundTableMeetingServices();
     builder.Services.AddSingleton<RoundTableMeeting.Avatars.PublicAvatarLibrary>();
 
+    builder.Services.AddSingleton<RoundTableMeeting.Application.Avatars.IPublicAvatarCatalog>(sp =>
+        sp.GetRequiredService<RoundTableMeeting.Avatars.PublicAvatarLibrary>());
+
     var app = builder.Build();
     // 在接受请求前完成迁移和幂等账号播种
     using (var scope = app.Services.CreateScope())

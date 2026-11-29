@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
+using RoundTableMeeting.Application.Avatars;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Repository.Sqlite.Configuration;
 
@@ -9,7 +10,7 @@ namespace RoundTableMeeting.Avatars;
 
 /// <summary>公开头像头像库。</summary>
 /// <param name="database">SQLite数据库配置项配置。</param>
-public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> database)
+public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> database) : IPublicAvatarCatalog
 {
     private readonly string connection = SqlitePathResolver.NormalizeConnectionString(database.Value.ConnectionString);
     private string Root => Path.Combine(SqlitePathResolver.GetDatabaseDirectory(connection), "Avatars");
@@ -17,7 +18,11 @@ public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> 
     private const string Removed = ".removed-";
     private static readonly EnumerationOptions Enumeration = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
 
-    internal async Task<IDisposable> AcquireAsync(CancellationToken ct)
+    /// <inheritdoc/>
+    string? IPublicAvatarCatalog.FindImageUrl(string id) => Find(id)?.ImageUrl;
+
+    /// <inheritdoc/>
+    public async Task<IDisposable> AcquireAsync(CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         FileStream? handle = null;

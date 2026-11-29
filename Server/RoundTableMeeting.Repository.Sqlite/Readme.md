@@ -17,5 +17,5 @@
 ## 常见任务从哪里看
 
 - **修改账号表结构**：在 `Database/Configurations/` 找账号映射，在 `Migrations/` 找已有数据库如何升级。数据库文件放在哪里则由根目录下的 `Configuration/` 负责。
-- **追一次写入**：先看 `Repositories/` 的具体方法。有些方法登记或查询数据，有些会立即执行 SQL，头像上传还会自行开启并提交事务。沿调用链看到工作单元时，去 `UnitOfWork/` 看待保存的实体何时写入；看到事务执行器时，去 `Transactions/` 看哪些步骤一起提交或回滚。
+- **追一次写入**：先看 `Repositories/` 的具体方法。有些方法登记或查询数据，有些会立即执行 SQL，头像上传由应用服务通过账号事务执行器统一提交。沿调用链看到工作单元时，去 `UnitOfWork/` 看待保存的实体何时写入；看到事务执行器时，去 `Transactions/` 看哪些步骤一起提交或回滚。
 - **查项目依赖或程序集扫描入口**：根目录的 `RoundTableMeeting.Repository.Sqlite.csproj` 声明项目和包依赖，`AssemblyMarker.cs` 用来定位这个程序集。

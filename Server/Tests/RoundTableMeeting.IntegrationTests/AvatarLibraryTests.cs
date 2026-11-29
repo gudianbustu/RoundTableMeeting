@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
+using RoundTableMeeting.Application.Avatars;
+using RoundTableMeeting.Domain.Repositories;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +16,30 @@ namespace RoundTableMeeting.IntegrationTests;
 
 public sealed class AvatarLibraryTests
 {
+    [Fact]
+    public async Task FailedUploadRollsBackAccountSelection()
+    {
+        using var factory = new TestApplicationFactory();
+        var ct = TestContext.Current.CancellationToken;
+        var user = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<RoundTableMeetingDbContext>();
+            await services.GetRequiredService<IAvatarRepository>().SetAccountAsync(user, "/original.png", ct);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER FailAvatarInsert BEFORE INSERT ON AvatarAssets
+                BEGIN SELECT RAISE(ABORT, 'avatar insert failed'); END;
+                """, ct);
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                services.GetRequiredService<AvatarService>().UploadAsync(user, [1], ct));
+        }
+
+        using var verification = factory.Services.CreateScope();
+        var avatars = verification.ServiceProvider.GetRequiredService<IAvatarRepository>();
+        Assert.Equal("/original.png", await avatars.GetAccountAsync(user, ct));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
