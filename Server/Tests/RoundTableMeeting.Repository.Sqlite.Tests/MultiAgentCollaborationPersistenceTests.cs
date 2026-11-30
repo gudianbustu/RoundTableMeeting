@@ -4,7 +4,7 @@ using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Services;
+using RoundTableMeeting.Application.AgentCollaboration;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
 
@@ -117,7 +117,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ParentTaskId = NULL WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ChainId = {reply.ID} WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM AgentReplyTasks WHERE ID = {parent.ID}", cancellationToken: TestContext.Current.CancellationToken));
-        var cleanup = new AgentCollaborationCleanupService(db);
+        var cleanup = new AgentCollaborationCleanupService(new MeetingCleanupRepository(db));
         await Assert.ThrowsAsync<InvalidOperationException>(() => cleanup.DeleteForMeetingAsync(seed.Meeting.ID, Now, TestContext.Current.CancellationToken));
         await using (var active = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken))
         {
