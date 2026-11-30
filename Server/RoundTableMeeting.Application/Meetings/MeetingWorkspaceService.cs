@@ -1,3 +1,4 @@
+using RoundTableMeeting.Application.Avatars;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -26,7 +27,7 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleService lifecycleService,
     IMeetingDiscussionRepository discussion,
     IResolvedMessageAppendCore appendCore,
-    MeetingSiteAddress? site = null, IAvatarRepository? avatars = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
+    IAvatarRepository avatars, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
     /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
@@ -70,6 +71,7 @@ public sealed class MeetingWorkspaceService(
             unitOfWork.RegisterAdd(AgentCollaborationBoundary.Create(meeting.ID));
             if (initiallyFree) unitOfWork.RegisterAdd(MeetingDiscussionChange.Create(meeting.ID, 0, true));
             unitOfWork.RegisterAdd(owner);
+            await AvatarColors.ReserveAsync(avatars, owner, await avatars.GetAccountAsync(userId, token), token);
             unitOfWork.RegisterAdd(newReceipt);
             return (MeetingOperationStatus.Created, meeting);
         }, cancellationToken);
@@ -217,7 +219,9 @@ public sealed class MeetingWorkspaceService(
                 }
                 if (await participants.IsNameTakenAsync(meeting.ID, displayName.ToUpperInvariant(), token))
                     return (MeetingOperationStatus.DisplayNameTaken, (Meeting?)null);
-                unitOfWork.RegisterAdd(MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow()));
+                var member = MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow());
+                unitOfWork.RegisterAdd(member);
+                await AvatarColors.ReserveAsync(avatars, member, await avatars.GetAccountAsync(userId, token), token);
                 return (MeetingOperationStatus.Success, meeting);
             }, cancellationToken);
             if (outcome.Item1 is MeetingOperationStatus.MeetingNotFound or MeetingOperationStatus.DisplayNameTaken)
@@ -321,7 +325,7 @@ public sealed class MeetingWorkspaceService(
     private async Task<MeetingDetailsDto> BuildDetails(Meeting meeting, Guid userId, CancellationToken cancellationToken)
     {
         var all = await participants.ListAsync(meeting.ID, cancellationToken);
-        var photos = avatars is null ? null : await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
+        var photos = await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
         var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, p.ParticipantType == Domain.Enums.ParticipantType.Human ? ParticipantKind.Human : ParticipantKind.Agent, p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var current = all.Single(p => p.UserId == userId);
         var permissions = Permissions(meeting, current);

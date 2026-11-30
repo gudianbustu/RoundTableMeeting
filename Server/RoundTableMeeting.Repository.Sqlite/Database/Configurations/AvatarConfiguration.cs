@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using RoundTableMeeting.Domain.Entities;
-using RoundTableMeeting.Repository.Sqlite.Database.Models;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 

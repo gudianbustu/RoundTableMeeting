@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Database.Models;
 
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
@@ -62,20 +61,32 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
     }
 
     /// <inheritdoc/>
-    public async Task<bool> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct)
+    public async Task<(bool Accepted, string? SelectedUrl)> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct)
     {
         var invite = await db.Set<AvatarInvitation>().AsTracking().SingleOrDefaultAsync(x => x.Digest == digest, ct);
-        if (invite is null) return true;
-        if (invite.MeetingId != meetingId) return false;
-        if (invite.BoundParticipantId.HasValue) return invite.BoundParticipantId == participantId;
+        if (invite is null) return (true, null);
+        if (invite.MeetingId != meetingId) return (false, null);
+        if (invite.BoundParticipantId.HasValue) return (invite.BoundParticipantId == participantId, null);
         if (creating)
         {
-            if (invite.NormalizedName != normalizedName) return false;
+            if (invite.NormalizedName != normalizedName) return (false, null);
             db.Add(new AvatarSelection { OwnerId = participantId, IsAccount = false, Url = invite.Url });
         }
         else if (previousInvitationBinding is null || !await db.Set<AgentConnectionSession>().AnyAsync(
-            c => c.MeetingId == meetingId && c.ParticipantId == participantId && c.McpTransportBinding == previousInvitationBinding, ct)) return false;
+            c => c.MeetingId == meetingId && c.ParticipantId == participantId && c.McpTransportBinding == previousInvitationBinding, ct)) return (false, null);
         invite.BoundParticipantId = participantId;
-        return true;
+        return (true, creating ? invite.Url : null);
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<MeetingParticipant>> ListAccountParticipantsAsync(Guid userId, CancellationToken ct)
+        => await db.MeetingParticipants.AsNoTracking().Where(p => p.UserId == userId).ToListAsync(ct);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<AvatarColorAssignment>> ListColorsAsync(Guid meetingId, string url, CancellationToken ct)
+        => await db.Set<AvatarColorAssignment>().AsNoTracking()
+            .Where(a => a.MeetingId == meetingId && a.Url == url).ToListAsync(ct);
+
+    /// <inheritdoc/>
+    public void StageColor(AvatarColorAssignment assignment) => db.Add(assignment);
 }

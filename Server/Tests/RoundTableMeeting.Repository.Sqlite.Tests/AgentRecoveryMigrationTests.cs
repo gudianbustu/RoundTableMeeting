@@ -30,7 +30,7 @@ public sealed partial class AgentRecoveryMigrationTests
         var triggers = db.Database.SqlQueryRaw<string>("SELECT sql AS Value FROM sqlite_schema WHERE type = 'trigger' ORDER BY name");
         var before = await triggers.ToArrayAsync(ct);
         Assert.NotEmpty(before);
-        await db.Database.MigrateAsync(ct);
+        await db.Database.MigrateAsync("20261129041914_RequireCurrentAgentLeaseMode", ct);
         Assert.Equal(before.Select(sql => sql.ReplaceLineEndings()), (await triggers.ToArrayAsync(ct)).Select(sql => sql.ReplaceLineEndings()));
         var definitions = await db.Database.SqlQueryRaw<string>(
             "SELECT sql AS Value FROM sqlite_schema WHERE type = 'table' AND name IN ('AgentConnectionSessions', 'AgentContextCursors')").ToArrayAsync(ct);
@@ -40,6 +40,40 @@ public sealed partial class AgentRecoveryMigrationTests
             Assert.Contains("DEFAULT 'explicit_ack_v1'", sql);
             Assert.DoesNotContain("legacy_v1", sql);
         });
+    }
+
+    [Fact]
+    public async Task AvatarColorUpgradePreservesSlotsAndDowngradeRestoresTriggers()
+    {
+        using var fixture = new Fixture();
+        await using var db = fixture.Open();
+        var ct = TestContext.Current.CancellationToken;
+        const string previous = "20261129041914_RequireCurrentAgentLeaseMode";
+        await db.Database.MigrateAsync(previous, ct);
+        var triggers = db.Database.SqlQueryRaw<string>(
+            "SELECT sql AS Value FROM sqlite_schema WHERE type = 'trigger' ORDER BY name");
+        var before = await triggers.ToArrayAsync(ct);
+
+        var user = UserAccount.Create("color", "Color");
+        user.InitializePasswordHash("test-hash");
+        var meeting = Meeting.Create("Colors", null, user.ID, Now);
+        var member = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Color", Now);
+        db.AddRange(user, meeting, member);
+        await db.SaveChangesAsync(ct);
+        var avatars = new AvatarRepository(db);
+        await avatars.SetAccountAsync(user.ID, "/first", ct);
+        Assert.Equal(0, Assert.Single(await avatars.ListColorsAsync(meeting.ID, "/first", ct)).Slot);
+
+        await db.Database.MigrateAsync(ct);
+        Assert.Equal(before.Length - 3, (await triggers.ToArrayAsync(ct)).Length);
+        Assert.Equal(member.ID, Assert.Single(await avatars.ListColorsAsync(meeting.ID, "/first", ct)).ParticipantId);
+        await avatars.SetAccountAsync(user.ID, "/second", ct);
+        Assert.Empty(await avatars.ListColorsAsync(meeting.ID, "/second", ct));
+
+        await db.Database.MigrateAsync(previous, ct);
+        Assert.Equal(before.Select(s => s.ReplaceLineEndings()), (await triggers.ToArrayAsync(ct)).Select(s => s.ReplaceLineEndings()));
+        await avatars.SetAccountAsync(user.ID, "/third", ct);
+        Assert.Equal(0, Assert.Single(await avatars.ListColorsAsync(meeting.ID, "/third", ct)).Slot);
     }
 
     [Fact]

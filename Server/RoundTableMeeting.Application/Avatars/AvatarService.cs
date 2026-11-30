@@ -37,8 +37,7 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
     {
         using var lease = await catalog.AcquireAsync(ct);
         var url = catalog.FindImageUrl(avatarId);
-        if (url is not null) await avatars.SetAccountAsync(user, url, ct);
-        return url;
+        return url is null ? null : await accounts.RunAsync(token => SelectForAccountAsync(user, url, token), ct);
     }
 
     /// <summary>在同一账号事务内保存已校验的 PNG 并设为当前头像。</summary>
@@ -50,8 +49,7 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
         => accounts.RunAsync(async token =>
         {
             var entry = avatars.StageUpload("个人头像", png, user);
-            await avatars.SetAccountAsync(user, entry.ImageUrl, token);
-            return entry.ImageUrl;
+            return await SelectForAccountAsync(user, entry.ImageUrl, token);
         }, ct);
 
     /// <summary>在会议读租约内核对签发资格并保存头像邀请摘要。</summary>
@@ -87,5 +85,13 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
             avatars.StageInvitation(meetingId, name.ToUpperInvariant(), digest, url);
             return (AvatarInvitationStatus.Issued, key.ToString("N"));
         }, ct);
+    }
+
+    private async Task<string> SelectForAccountAsync(Guid user, string url, CancellationToken ct)
+    {
+        await avatars.SetAccountAsync(user, url, ct);
+        foreach (var member in await avatars.ListAccountParticipantsAsync(user, ct))
+            await AvatarColors.ReserveAsync(avatars, member, url, ct);
+        return url;
     }
 }

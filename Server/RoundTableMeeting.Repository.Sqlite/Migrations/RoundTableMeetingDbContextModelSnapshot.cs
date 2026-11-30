@@ -1332,7 +1332,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("AvatarAssets", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Models.AvatarColorAssignment", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
                 {
                     b.Property<Guid>("ParticipantId")
                         .HasColumnType("TEXT");
@@ -1748,7 +1748,7 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Repository.Sqlite.Database.Models.AvatarColorAssignment", b =>
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
                         .WithMany()

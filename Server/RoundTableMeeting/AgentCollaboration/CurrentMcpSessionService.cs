@@ -1,3 +1,4 @@
+using RoundTableMeeting.Application.Avatars;
 using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Domain.AgentCollaboration;
@@ -108,8 +109,13 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
             if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow()); unitOfWork.RegisterAdd(p); }
-            if (invitationDigest is not null && !await avatars.BindInvitationAsync(meeting.ID, p.NormalizedDisplayName, invitationDigest, p.ID, joinMode == "create", previousInvitationBinding, token))
-                throw new McpOperationException("invalid_invitation");
+            if (invitationDigest is not null)
+            {
+                var binding = await avatars.BindInvitationAsync(meeting.ID, p.NormalizedDisplayName, invitationDigest, p.ID,
+                    joinMode == "create", previousInvitationBinding, token);
+                if (!binding.Accepted) throw new McpOperationException("invalid_invitation");
+                await AvatarColors.ReserveAsync(avatars, p, binding.SelectedUrl, token);
+            }
             var cursor = await agents.FindCursorAsync(meeting.ID, p.ID, token);
             if (expectedConnection.HasValue)
             {

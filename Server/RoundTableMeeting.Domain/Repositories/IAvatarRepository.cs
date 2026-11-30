@@ -1,3 +1,5 @@
+using RoundTableMeeting.Domain.Entities;
+
 namespace RoundTableMeeting.Domain.Repositories;
 
 /// <summary>管理账号和参会者使用的头像，以及邀请与头像之间的绑定。</summary>
@@ -50,6 +52,23 @@ public interface IAvatarRepository
     /// <param name="creating">是否正在创建新的参会身份。</param>
     /// <param name="previousInvitationBinding">上一次邀请绑定。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>成功建立或确认绑定时为 true。</returns>
-    Task<bool> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct);
+    /// <returns>是否接受绑定，以及本次为新成员选用的头像地址。</returns>
+    Task<(bool Accepted, string? SelectedUrl)> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct);
+
+    /// <summary>读取账号在各会议中的参会身份，包括已经离会的成员。</summary>
+    /// <param name="userId">账号标识。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>受账号头像变更影响的参会者。</returns>
+    Task<IReadOnlyList<MeetingParticipant>> ListAccountParticipantsAsync(Guid userId, CancellationToken ct);
+
+    /// <summary>读取指定会议和头像的历史颜色分配。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="url">头像地址。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>已占用的颜色槽位和参会身份。</returns>
+    Task<IReadOnlyList<AvatarColorAssignment>> ListColorsAsync(Guid meetingId, string url, CancellationToken ct);
+
+    /// <summary>在当前事务中登记领域规则产生的分配。</summary>
+    /// <param name="assignment">新的头像颜色分配。</param>
+    void StageColor(AvatarColorAssignment assignment);
 }
