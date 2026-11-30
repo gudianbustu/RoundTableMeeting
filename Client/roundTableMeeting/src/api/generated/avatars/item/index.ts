@@ -12,7 +12,7 @@ import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type 
 export interface WithGroupItemRequestBuilder extends BaseRequestBuilder<WithGroupItemRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.Avatars.item.item collection
-     * @param file Unique identifier of the item
+     * @param file 文件。
      * @returns {WithFileItemRequestBuilder}
      */
      byFile(file: string) : WithFileItemRequestBuilder;

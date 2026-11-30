@@ -12,7 +12,7 @@ import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMeta
 export interface SubmissionsRequestBuilder extends BaseRequestBuilder<SubmissionsRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.api.meetings.item.submissions.item collection
-     * @param submissionId Unique identifier of the item
+     * @param submissionId 提交标识。
      * @returns {WithSubmissionItemRequestBuilder}
      */
      bySubmissionId(submissionId: Guid) : WithSubmissionItemRequestBuilder;

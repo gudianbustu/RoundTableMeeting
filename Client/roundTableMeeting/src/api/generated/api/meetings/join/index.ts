@@ -17,7 +17,8 @@ export interface JoinRequestBuilder extends BaseRequestBuilder<JoinRequestBuilde
      */
     get preview(): PreviewRequestBuilder;
     /**
-     * @param body The request body
+     * 将参会身份加入会议。
+     * @param body 调用方提交的加入会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingDetailsDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -31,7 +32,8 @@ export interface JoinRequestBuilder extends BaseRequestBuilder<JoinRequestBuilde
      */
      post(body: JoinMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingDetailsDto | undefined>;
     /**
-     * @param body The request body
+     * 将参会身份加入会议。
+     * @param body 调用方提交的加入会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

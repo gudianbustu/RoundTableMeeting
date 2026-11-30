@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface ChangePasswordRequestBuilder extends BaseRequestBuilder<ChangePasswordRequestBuilder> {
     /**
-     * @param body The request body
+     * 更改账号密码。
+     * @param body 调用方提交的变更密码请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -21,7 +22,8 @@ export interface ChangePasswordRequestBuilder extends BaseRequestBuilder<ChangeP
      */
      post(body: ChangePasswordRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
-     * @param body The request body
+     * 更改账号密码。
+     * @param body 调用方提交的变更密码请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

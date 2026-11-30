@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface LoginRequestBuilder extends BaseRequestBuilder<LoginRequestBuilder> {
     /**
-     * @param body The request body
+     * 校验凭据并签发认证 Cookie
+     * @param body 表示登录端点接收的凭据
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<CurrentUserDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -22,7 +23,8 @@ export interface LoginRequestBuilder extends BaseRequestBuilder<LoginRequestBuil
      */
      post(body: LoginRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<CurrentUserDto | undefined>;
     /**
-     * @param body The request body
+     * 校验凭据并签发认证 Cookie
+     * @param body 表示登录端点接收的凭据
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

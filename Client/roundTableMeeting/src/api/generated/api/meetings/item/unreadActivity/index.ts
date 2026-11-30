@@ -11,17 +11,25 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface UnreadActivityRequestBuilder extends BaseRequestBuilder<UnreadActivityRequestBuilder> {
     /**
+     * 未读消息活动状态。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<UnreadActivityDto>}
      */
      get(requestConfiguration?: RequestConfiguration<UnreadActivityRequestBuilderGetQueryParameters> | undefined) : Promise<UnreadActivityDto | undefined>;
     /**
+     * 未读消息活动状态。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<UnreadActivityRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
 }
+/**
+ * 未读消息活动状态。
+ */
 export interface UnreadActivityRequestBuilderGetQueryParameters {
+    /**
+     * 起始序号（不含）。
+     */
     afterSequence?: number;
 }
 /**

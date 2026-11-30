@@ -20,11 +20,12 @@ export interface MeetingsRequestBuilder extends BaseRequestBuilder<MeetingsReque
     get join(): JoinRequestBuilder;
     /**
      * Gets an item from the ApiSdk.api.meetings.item collection
-     * @param meetingId Unique identifier of the item
+     * @param meetingId 会议标识。
      * @returns {WithMeetingItemRequestBuilder}
      */
      byMeetingId(meetingId: Guid) : WithMeetingItemRequestBuilder;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingListItemDto[]>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -33,7 +34,8 @@ export interface MeetingsRequestBuilder extends BaseRequestBuilder<MeetingsReque
      */
      get(requestConfiguration?: RequestConfiguration<MeetingsRequestBuilderGetQueryParameters> | undefined) : Promise<MeetingListItemDto[] | undefined>;
     /**
-     * @param body The request body
+     * 创建记录。
+     * @param body 调用方提交的创建会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<CreateMeetingResultDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -45,18 +47,26 @@ export interface MeetingsRequestBuilder extends BaseRequestBuilder<MeetingsReque
      */
      post(body: CreateMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<CreateMeetingResultDto | undefined>;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<MeetingsRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
     /**
-     * @param body The request body
+     * 创建记录。
+     * @param body 调用方提交的创建会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toPostRequestInformation(body: CreateMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
 }
+/**
+ * 列出可访问的条目。
+ */
 export interface MeetingsRequestBuilderGetQueryParameters {
+    /**
+     * 可见记录。
+     */
     view?: string;
 }
 /**

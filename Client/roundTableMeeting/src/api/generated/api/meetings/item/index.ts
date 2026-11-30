@@ -89,6 +89,7 @@ export interface WithMeetingItemRequestBuilder extends BaseRequestBuilder<WithMe
      */
     get unreadActivity(): UnreadActivityRequestBuilder;
     /**
+     * 获取当前用户可见的会议详情。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingDetailsDto>}
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -98,6 +99,7 @@ export interface WithMeetingItemRequestBuilder extends BaseRequestBuilder<WithMe
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingDetailsDto | undefined>;
     /**
+     * 获取当前用户可见的会议详情。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

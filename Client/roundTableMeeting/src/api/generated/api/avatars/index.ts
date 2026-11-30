@@ -20,27 +20,31 @@ export interface AvatarsRequestBuilder extends BaseRequestBuilder<AvatarsRequest
     get groups(): GroupsRequestBuilder;
     /**
      * Gets an item from the ApiSdk.api.avatars.item collection
-     * @param id Unique identifier of the item
+     * @param id 目标记录的唯一标识。
      * @returns {AvatarsItemRequestBuilder}
      */
      byId(id: string) : AvatarsItemRequestBuilder;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AvatarEntry[]>}
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<AvatarEntry[] | undefined>;
     /**
+     * 添加条目。
      * @param body The request body
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AvatarEntry>}
      */
      post(body: MultipartBody, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<AvatarEntry | undefined>;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
     /**
+     * 添加条目。
      * @param body The request body
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}

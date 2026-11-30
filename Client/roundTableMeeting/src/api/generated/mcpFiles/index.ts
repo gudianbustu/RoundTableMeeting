@@ -9,28 +9,41 @@ import { type BaseRequestBuilder, type Guid, type Parsable, type ParsableFactory
  */
 export interface McpFilesRequestBuilder extends BaseRequestBuilder<McpFilesRequestBuilder> {
     /**
+     * 下载获准访问的附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * 接收并保存会议附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      */
      post(requestConfiguration?: RequestConfiguration<McpFilesRequestBuilderPostQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * 下载获准访问的附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
     /**
+     * 接收并保存会议附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toPostRequestInformation(requestConfiguration?: RequestConfiguration<McpFilesRequestBuilderPostQueryParameters> | undefined) : RequestInformation;
 }
+/**
+ * 接收并保存会议附件。
+ */
 export interface McpFilesRequestBuilderPostQueryParameters {
+    /**
+     * 目标名称。
+     */
     name?: string;
+    /**
+     * 上传请求标识。
+     */
     uploadRequestId?: Guid;
 }
 /**

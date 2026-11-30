@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface ContentRequestBuilder extends BaseRequestBuilder<ContentRequestBuilder> {
     /**
+     * 读取附件内容。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -23,12 +24,19 @@ export interface ContentRequestBuilder extends BaseRequestBuilder<ContentRequest
      */
      get(requestConfiguration?: RequestConfiguration<ContentRequestBuilderGetQueryParameters> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * 读取附件内容。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<ContentRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
 }
+/**
+ * 读取附件内容。
+ */
 export interface ContentRequestBuilderGetQueryParameters {
+    /**
+     * 模式。
+     */
     mode?: string;
 }
 /**

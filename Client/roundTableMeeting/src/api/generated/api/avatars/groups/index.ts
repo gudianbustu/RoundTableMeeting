@@ -11,23 +11,27 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface GroupsRequestBuilder extends BaseRequestBuilder<GroupsRequestBuilder> {
     /**
+     * 读取头像分组及其中的头像。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AvatarGroup[]>}
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<AvatarGroup[] | undefined>;
     /**
-     * @param body The request body
+     * 处理头像库编辑请求。
+     * @param body 头像库编辑操作。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<ArrayBuffer>}
      */
      post(body: LibraryEdit, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<ArrayBuffer | undefined>;
     /**
+     * 读取头像分组及其中的头像。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
     /**
-     * @param body The request body
+     * 处理头像库编辑请求。
+     * @param body 头像库编辑操作。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

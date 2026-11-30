@@ -14,11 +14,12 @@ import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMeta
 export interface AttachmentsRequestBuilder extends BaseRequestBuilder<AttachmentsRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.api.meetings.item.attachments.item collection
-     * @param attachmentId Unique identifier of the item
+     * @param attachmentId 附件标识。
      * @returns {WithAttachmentItemRequestBuilder}
      */
      byAttachmentId(attachmentId: Guid) : WithAttachmentItemRequestBuilder;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AttachmentPageDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -31,6 +32,7 @@ export interface AttachmentsRequestBuilder extends BaseRequestBuilder<Attachment
      */
      get(requestConfiguration?: RequestConfiguration<AttachmentsRequestBuilderGetQueryParameters> | undefined) : Promise<AttachmentPageDto | undefined>;
     /**
+     * 接收并保存会议附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AttachmentDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -43,25 +45,54 @@ export interface AttachmentsRequestBuilder extends BaseRequestBuilder<Attachment
      */
      post(requestConfiguration?: RequestConfiguration<AttachmentsRequestBuilderPostQueryParameters> | undefined) : Promise<AttachmentDto | undefined>;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<AttachmentsRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
     /**
+     * 接收并保存会议附件。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toPostRequestInformation(requestConfiguration?: RequestConfiguration<AttachmentsRequestBuilderPostQueryParameters> | undefined) : RequestInformation;
 }
+/**
+ * 列出可访问的条目。
+ */
 export interface AttachmentsRequestBuilderGetQueryParameters {
+    /**
+     * 起始序号（不含）。
+     */
     afterSequence?: number;
+    /**
+     * 上界序号（不含）。
+     */
     beforeSequence?: number;
+    /**
+     * 最大返回条数。
+     */
     limit?: number;
+    /**
+     * 对端参会者标识。
+     */
     peerParticipantId?: Guid;
+    /**
+     * 范围。
+     */
     scope?: string;
+    /**
+     * 截止序号（含）。
+     */
     throughSequence?: number;
 }
+/**
+ * 接收并保存会议附件。
+ */
 export interface AttachmentsRequestBuilderPostQueryParameters {
+    /**
+     * 上传请求标识。
+     */
     uploadRequestId?: Guid;
 }
 /**

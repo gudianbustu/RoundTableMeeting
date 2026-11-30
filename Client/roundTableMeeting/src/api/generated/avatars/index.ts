@@ -12,7 +12,7 @@ import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type 
 export interface AvatarsRequestBuilder extends BaseRequestBuilder<AvatarsRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.Avatars.item collection
-     * @param group Unique identifier of the item
+     * @param group 目标分组。
      * @returns {WithGroupItemRequestBuilder}
      */
      byGroup(group: string) : WithGroupItemRequestBuilder;

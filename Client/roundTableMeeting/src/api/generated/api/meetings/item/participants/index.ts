@@ -18,7 +18,7 @@ export interface ParticipantsRequestBuilder extends BaseRequestBuilder<Participa
     get me(): MeRequestBuilder;
     /**
      * Gets an item from the ApiSdk.api.meetings.item.participants.item collection
-     * @param participantId Unique identifier of the item
+     * @param participantId 参会者标识。
      * @returns {WithParticipantItemRequestBuilder}
      */
      byParticipantId(participantId: Guid) : WithParticipantItemRequestBuilder;

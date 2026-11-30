@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface InvitationRequestBuilder extends BaseRequestBuilder<InvitationRequestBuilder> {
     /**
+     * 获取加入该会议所需的邀请信息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingInvitationDto>}
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -21,6 +22,7 @@ export interface InvitationRequestBuilder extends BaseRequestBuilder<InvitationR
      */
      post(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingInvitationDto | undefined>;
     /**
+     * 获取加入该会议所需的邀请信息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

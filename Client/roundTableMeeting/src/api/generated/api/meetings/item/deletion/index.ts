@@ -14,12 +14,13 @@ import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMeta
 export interface DeletionRequestBuilder extends BaseRequestBuilder<DeletionRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.api.meetings.item.deletion.item collection
-     * @param operationId Unique identifier of the item
+     * @param operationId 用于识别重复操作的标识。
      * @returns {WithOperationItemRequestBuilder}
      */
      byOperationId(operationId: Guid) : WithOperationItemRequestBuilder;
     /**
-     * @param body The request body
+     * 移除指定记录或资源。
+     * @param body 调用方提交的删除会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingDeletionStatusDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -33,7 +34,8 @@ export interface DeletionRequestBuilder extends BaseRequestBuilder<DeletionReque
      */
      post(body: DeleteMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingDeletionStatusDto | undefined>;
     /**
-     * @param body The request body
+     * 移除指定记录或资源。
+     * @param body 调用方提交的删除会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

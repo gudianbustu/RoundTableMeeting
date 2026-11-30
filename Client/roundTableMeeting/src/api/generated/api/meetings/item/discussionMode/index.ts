@@ -11,12 +11,14 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface DiscussionModeRequestBuilder extends BaseRequestBuilder<DiscussionModeRequestBuilder> {
     /**
-     * @param body The request body
+     * 切换会议的讨论模式。
+     * @param body 调用方提交的设置讨论模式请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      */
      put(body: SetDiscussionModeRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
-     * @param body The request body
+     * 切换会议的讨论模式。
+     * @param body 调用方提交的设置讨论模式请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

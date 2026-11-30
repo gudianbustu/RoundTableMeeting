@@ -11,25 +11,29 @@ import { MultipartBody, serializeMultipartBody, type BaseRequestBuilder, type Pa
  */
 export interface AvatarRequestBuilder extends BaseRequestBuilder<AvatarRequestBuilder> {
     /**
+     * 上传个人头像并设为当前账号头像。
      * @param body The request body
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<SelectedAvatarResult>}
      */
      post(body: MultipartBody, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<SelectedAvatarResult | undefined>;
     /**
-     * @param body The request body
+     * 设置当前使用的头像。
+     * @param body 调用方提交的选择头像请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<SelectedAvatarResult>}
      */
      put(body: SelectAvatarRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<SelectedAvatarResult | undefined>;
     /**
+     * 上传个人头像并设为当前账号头像。
      * @param body The request body
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toPostRequestInformation(body: MultipartBody, requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
     /**
-     * @param body The request body
+     * 设置当前使用的头像。
+     * @param body 调用方提交的选择头像请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
