@@ -326,7 +326,7 @@ public sealed class MeetingWorkspaceService(
     {
         var all = await participants.ListAsync(meeting.ID, cancellationToken);
         var photos = await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
-        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, p.ParticipantType == Domain.Enums.ParticipantType.Human ? ParticipantKind.Human : ParticipantKind.Agent, p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
+        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, ToParticipantKind(p.ParticipantType), p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var current = all.Single(p => p.UserId == userId);
         var permissions = Permissions(meeting, current);
         return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)
@@ -339,6 +339,13 @@ public sealed class MeetingWorkspaceService(
             "deleted" => MeetingOperationStatus.MeetingDeleted,
             _ => MeetingOperationStatus.MeetingNotFound
         };
+    private static ParticipantKind ToParticipantKind(Domain.Enums.ParticipantType type) => type switch
+    {
+        Domain.Enums.ParticipantType.Human => ParticipantKind.Human,
+        Domain.Enums.ParticipantType.Agent => ParticipantKind.Agent,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "未知的参会人类型。")
+    };
+
     private static string MembershipName(MeetingParticipant participant) => participant.MembershipState == Domain.Enums.MeetingMembershipState.Joined ? "joined" : "left";
     private static MeetingPermissionsDto Permissions(Meeting meeting, MeetingParticipant participant)
     {
