@@ -376,24 +376,6 @@ export function createMeetingDeletionStatusDtoFromDiscriminatorValue(parseNode: 
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
- * @returns {MeetingDetailsDto_currentParticipantMember1 | ParticipantDto}
- */
-// @ts-ignore
-export function createMeetingDetailsDto_currentParticipantFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
-    return deserializeIntoMeetingDetailsDto_currentParticipant;
-}
-/**
- * Creates a new instance of the appropriate class based on discriminator value
- * @param parseNode The parse node to use to read the discriminator value and create the object
- * @returns {MeetingDetailsDto_currentParticipantMember1}
- */
-// @ts-ignore
-export function createMeetingDetailsDto_currentParticipantMember1FromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
-    return deserializeIntoMeetingDetailsDto_currentParticipantMember1;
-}
-/**
- * Creates a new instance of the appropriate class based on discriminator value
- * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {MeetingDetailsDto}
  */
 // @ts-ignore
@@ -1093,7 +1075,7 @@ export function deserializeIntoMeetingDeletionStatusDto(meetingDeletionStatusDto
 export function deserializeIntoMeetingDetailsDto(meetingDetailsDto: Partial<MeetingDetailsDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
         "createdAt": n => { meetingDetailsDto.createdAt = n.getDateValue(); },
-        "currentParticipant": n => { meetingDetailsDto.currentParticipant = n.getObjectValue<MeetingDetailsDto_currentParticipantMember1>(createMeetingDetailsDto_currentParticipantMember1FromDiscriminatorValue) ?? n.getObjectValue<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
+        "currentParticipant": n => { meetingDetailsDto.currentParticipant = n.getObjectValue<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
         "description": n => { meetingDetailsDto.description = n.getStringValue(); },
         "freeDiscussion": n => { meetingDetailsDto.freeDiscussion = n.getBooleanValue(); },
         "meetingId": n => { meetingDetailsDto.meetingId = n.getGuidValue(); },
@@ -1101,28 +1083,6 @@ export function deserializeIntoMeetingDetailsDto(meetingDetailsDto: Partial<Meet
         "name": n => { meetingDetailsDto.name = n.getStringValue(); },
         "participants": n => { meetingDetailsDto.participants = n.getCollectionOfObjectValues<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
         "permissions": n => { meetingDetailsDto.permissions = n.getObjectValue<MeetingPermissionsDto>(createMeetingPermissionsDtoFromDiscriminatorValue); },
-    }
-}
-/**
- * The deserialization information for the current model
- * @param MeetingDetailsDto_currentParticipant The instance to deserialize into.
- * @returns {Record<string, (node: ParseNode) => void>}
- */
-// @ts-ignore
-export function deserializeIntoMeetingDetailsDto_currentParticipant(meetingDetailsDto_currentParticipant: Partial<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
-    return {
-        ...deserializeIntoMeetingDetailsDto_currentParticipantMember1(meetingDetailsDto_currentParticipant as MeetingDetailsDto_currentParticipantMember1),
-        ...deserializeIntoParticipantDto(meetingDetailsDto_currentParticipant as ParticipantDto),
-    }
-}
-/**
- * The deserialization information for the current model
- * @param MeetingDetailsDto_currentParticipantMember1 The instance to deserialize into.
- * @returns {Record<string, (node: ParseNode) => void>}
- */
-// @ts-ignore
-export function deserializeIntoMeetingDetailsDto_currentParticipantMember1(meetingDetailsDto_currentParticipantMember1: Partial<MeetingDetailsDto_currentParticipantMember1> | undefined = {}) : Record<string, (node: ParseNode) => void> {
-    return {
     }
 }
 /**
@@ -1681,7 +1641,7 @@ export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
     /**
      * The currentParticipant property
      */
-    currentParticipant?: MeetingDetailsDto_currentParticipantMember1 | ParticipantDto | null;
+    currentParticipant?: ParticipantDto | null;
     /**
      * The description property
      */
@@ -1710,9 +1670,6 @@ export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
      * The permissions property
      */
     permissions?: MeetingPermissionsDto | null;
-}
-export type MeetingDetailsDto_currentParticipant = MeetingDetailsDto_currentParticipantMember1 | ParticipantDto;
-export interface MeetingDetailsDto_currentParticipantMember1 extends AdditionalDataHolder, Parsable {
 }
 export interface MeetingInvitationDto extends AdditionalDataHolder, Parsable {
     /**
@@ -2395,7 +2352,7 @@ export function serializeMeetingDeletionStatusDto(writer: SerializationWriter, m
 export function serializeMeetingDetailsDto(writer: SerializationWriter, meetingDetailsDto: Partial<MeetingDetailsDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!meetingDetailsDto || isSerializingDerivedType) { return; }
     writer.writeDateValue("createdAt", meetingDetailsDto.createdAt);
-    writer.writeObjectValue<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto>("currentParticipant", meetingDetailsDto.currentParticipant, serializeMeetingDetailsDto_currentParticipant);
+    writer.writeObjectValue<ParticipantDto>("currentParticipant", meetingDetailsDto.currentParticipant, serializeParticipantDto);
     writer.writeStringValue("description", meetingDetailsDto.description);
     writer.writeBooleanValue("freeDiscussion", meetingDetailsDto.freeDiscussion);
     writer.writeGuidValue("meetingId", meetingDetailsDto.meetingId);
@@ -2404,28 +2361,6 @@ export function serializeMeetingDetailsDto(writer: SerializationWriter, meetingD
     writer.writeCollectionOfObjectValues<ParticipantDto>("participants", meetingDetailsDto.participants, serializeParticipantDto);
     writer.writeObjectValue<MeetingPermissionsDto>("permissions", meetingDetailsDto.permissions, serializeMeetingPermissionsDto);
     writer.writeAdditionalData(meetingDetailsDto.additionalData);
-}
-/**
- * Serializes information the current object
- * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
- * @param MeetingDetailsDto_currentParticipant The instance to serialize from.
- * @param writer Serialization writer to use to serialize this model
- */
-// @ts-ignore
-export function serializeMeetingDetailsDto_currentParticipant(writer: SerializationWriter, meetingDetailsDto_currentParticipant: Partial<MeetingDetailsDto_currentParticipantMember1 | ParticipantDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
-    serializeMeetingDetailsDto_currentParticipantMember1(writer, meetingDetailsDto_currentParticipant as MeetingDetailsDto_currentParticipantMember1);
-    serializeParticipantDto(writer, meetingDetailsDto_currentParticipant as ParticipantDto);
-}
-/**
- * Serializes information the current object
- * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
- * @param MeetingDetailsDto_currentParticipantMember1 The instance to serialize from.
- * @param writer Serialization writer to use to serialize this model
- */
-// @ts-ignore
-export function serializeMeetingDetailsDto_currentParticipantMember1(writer: SerializationWriter, meetingDetailsDto_currentParticipantMember1: Partial<MeetingDetailsDto_currentParticipantMember1> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
-    if (!meetingDetailsDto_currentParticipantMember1 || isSerializingDerivedType) { return; }
-    writer.writeAdditionalData(meetingDetailsDto_currentParticipantMember1.additionalData);
 }
 /**
  * Serializes information the current object

@@ -23,7 +23,8 @@ function connect() {
   hub.on('meetingActivityChanged', value => listeners.forEach(listener => listener.meetingActivityChanged?.(value)))
   hub.onreconnected(ready)
   hub.onclose(schedule)
-  start()
+  // 等当前订阅周期结束后再协商，让同步撤销的订阅跳过启动。
+  queueMicrotask(start)
   return { listeners, stop() { stopped = true; clearTimeout(retry); void hub.stop().catch(() => {}) } }
 }
 const connections = new Map<string, ReturnType<typeof connect>>()
