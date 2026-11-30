@@ -14,7 +14,7 @@ namespace RoundTableMeeting.Application.AgentCollaboration;
 /// <param name="participants">会议中的参会身份及成员状态仓储。</param>
 /// <param name="agents">Agent协作仓储。</param>
 /// <param name="time">提供当前时间的时钟。</param>
-public sealed class AgentActivityTransactions(IMeetingTransactionRunner transactions, IUnitOfWork unitOfWork,
+public sealed class AgentActivityTransactions(IMeetingTransactionService transactions, IUnitOfWork unitOfWork,
     IMeetingParticipantRepository participants, IAgentCollaborationRepository agents, TimeProvider time)
     : IScopedDependency<AgentActivityTransactions>
 {

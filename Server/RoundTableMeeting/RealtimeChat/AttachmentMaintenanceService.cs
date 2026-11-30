@@ -33,7 +33,7 @@ public sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, IA
         {
             await using var scope = scopes.CreateAsyncScope();
             var repo = scope.ServiceProvider.GetRequiredService<IMeetingAttachmentRepository>();
-            await scope.ServiceProvider.GetRequiredService<IMeetingTransactionRunner>().RunAsync(async token =>
+            await scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>().RunAsync(async token =>
             {
                 var item = await repo.FindAsync(candidate.MeetingId, candidate.ID, token);
                 if (item is null || item.State != "staged" || item.CreatedAtUtc >= cutoff) return false;
@@ -45,7 +45,7 @@ public sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, IA
         {
             await using var scope = scopes.CreateAsyncScope();
             var repo = scope.ServiceProvider.GetRequiredService<IMeetingAttachmentRepository>();
-            await scope.ServiceProvider.GetRequiredService<IMeetingTransactionRunner>().RunAsync(async token =>
+            await scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>().RunAsync(async token =>
             {
                 if (await repo.FindStorageAsync(orphan.MeetingId, orphan.StorageKey, token) is not null) return false;
                 store.Delete(orphan.MeetingId, orphan.StorageKey); return true;

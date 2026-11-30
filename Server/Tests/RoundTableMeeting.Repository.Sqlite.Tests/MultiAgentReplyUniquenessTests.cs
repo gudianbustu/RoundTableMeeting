@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Domain.Exceptions;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
+using RoundTableMeeting.Repository.Sqlite.Repositories;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
@@ -32,7 +32,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
         var unitOfWork = new UnitOfWorkImpl(db);
-        var runner = new MeetingTransactionRunner(db, unitOfWork);
+        var runner = new MeetingTransactionRepository(db, unitOfWork);
         var error = await Assert.ThrowsAsync<AgentCollaborationConflictException>(() => runner.RunAsync(async token =>
         {
             var conflicting = await db.AgentReplyTasks.SingleAsync(task => task.ID == second.ID, token);

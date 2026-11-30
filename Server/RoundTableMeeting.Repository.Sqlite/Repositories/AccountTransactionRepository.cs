@@ -2,16 +2,16 @@ using Materal.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using RoundTableMeeting.Abstraction.Services;
+using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
 using RoundTableMeeting.Repository.Sqlite.Database;
 
-namespace RoundTableMeeting.Repository.Sqlite.Transactions;
+namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <summary>取得 SQLite 写锁后读取账号状态，并统一提交或回滚全部账号写入。</summary>
 /// <inheritdoc/>
-public sealed class AccountTransactionRunner(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork)
-    : IAccountTransactionRunner, IScopedDependency<IAccountTransactionRunner>
+public sealed class AccountTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork)
+    : IAccountTransactionRepository, IScopedDependency<IAccountTransactionRepository>
 {
     private bool running;
 

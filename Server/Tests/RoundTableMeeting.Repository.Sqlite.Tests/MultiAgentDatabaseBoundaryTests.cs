@@ -5,7 +5,7 @@ using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Application.RealtimeChat;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
+using RoundTableMeeting.Application.Meetings;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
@@ -115,7 +115,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         if (deleting) await db.Database.ExecuteSqlRawAsync("UPDATE Meetings SET LifecycleState = 'Deleting'", cancellationToken: TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
         var recovery = new MessageEventRecoveryService(new MessageEventDeliveryRepository(db),
-                    new MeetingTransactionRunner(db, new UnitOfWorkImpl(db)), TimeProvider.System);
+                    new MeetingTransactionService(new MeetingTransactionRepository(db, new UnitOfWorkImpl(db))), TimeProvider.System);
         Assert.Equal(!deleting && suspended, await recovery.ResumeAsync(delivery.ID, TestContext.Current.CancellationToken));
         db.ChangeTracker.Clear();
         var saved = await db.MessageEventDeliveries.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);

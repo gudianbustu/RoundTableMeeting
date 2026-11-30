@@ -16,7 +16,7 @@ namespace RoundTableMeeting.Application.Avatars;
 /// <param name="participants">用于核对签发者的成员身份。</param>
 /// <param name="current">当前请求的认证身份。</param>
 public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalog catalog,
-    IAccountTransactionRunner accounts, IMeetingTransactionRunner transactions, IMeetingRealtimeGate gate,
+    IAccountTransactionService accounts, IMeetingTransactionService transactions, IMeetingRealtimeGate gate,
     IMeetingRepository meetings, IMeetingParticipantRepository participants, ICurrentUserContext current)
     : IScopedDependency<AvatarService>
 {

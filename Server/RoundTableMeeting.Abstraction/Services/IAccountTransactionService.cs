@@ -1,7 +1,7 @@
 namespace RoundTableMeeting.Abstraction.Services;
 
 /// <summary>在同一数据库事务中执行业务回调并提交账号变更。</summary>
-public interface IAccountTransactionRunner
+public interface IAccountTransactionService
 {
     /// <summary>在事务内执行回调并返回其结果。</summary>
     /// <typeparam name="T">操作返回的数据类型。</typeparam>

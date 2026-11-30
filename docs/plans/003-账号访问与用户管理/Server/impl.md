@@ -29,8 +29,8 @@
 | 修改 | RoundTableMeeting.Repository.Sqlite/Repositories/UserAccountRepository.cs | 查询与只更新目标列 |
 | 修改 | RoundTableMeeting.Repository.Sqlite/Database/Configurations/UserAccountConfiguration.cs | IsAdmin 非空默认 false |
 | 新增/修改 | RoundTableMeeting.Repository.Sqlite/Migrations/ | AddUserAccountAdmin 迁移、Designer 和现有 Snapshot |
-| 新增 | RoundTableMeeting.Abstraction/Services/IAccountTransactionRunner.cs | 账号写事务回调契约 |
-| 新增 | RoundTableMeeting.Repository.Sqlite/Transactions/AccountTransactionRunner.cs | 取得写锁、提交与回滚 |
+| 新增 | RoundTableMeeting.Abstraction/Services/IAccountTransactionService.cs | 账号写事务回调契约 |
+| 新增 | RoundTableMeeting.Repository.Sqlite/Repositories/AccountTransactionRepository.cs | 取得写锁、提交与回滚 |
 | 修改 | RoundTableMeeting.Abstraction/Contracts/Authentication/CurrentUserDto.cs | 增加 IsAdmin |
 | 修改 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UserSummaryDto.cs | 增加 IsAdmin |
 | 新增 | RoundTableMeeting.Abstraction/Contracts/UserManagement/UpdateAdminRequest.cs | 必填 nullable bool IsAdmin |
@@ -43,7 +43,7 @@
 | 新增 | RoundTableMeeting.Abstraction/Contracts/AccountSettings/ChangePasswordRequest.cs | 当前密码、新密码 |
 | 新增 | RoundTableMeeting.Abstraction/Contracts/AccountSettings/AccountSettingsResults.cs | Success/Unauthenticated/ValidationFailed |
 | 新增 | RoundTableMeeting.Application/AccountAccess/AccountSettingsService.cs | 本人更新及密码校验 |
-| 修改 | RoundTableMeeting.Abstraction/Services/IAccountSeeder.cs | 增加 initialAdminUsername 参数 |
+| 修改 | RoundTableMeeting.Abstraction/Contracts/Authentication/IAccountSeeder.cs | 增加 initialAdminUsername 参数 |
 | 修改 | RoundTableMeeting.Application/AccountAccess/AccountSeeder.cs | 原子初始化管理员 |
 | 修改 | RoundTableMeeting.Application/AccountAccess/AuthenticationService.cs | DTO 映射 IsAdmin |
 | 修改 | RoundTableMeeting/Authentication/AuthenticationOptions.cs | 可选 InitialAdminUsername |
@@ -284,9 +284,9 @@ ChangePasswordRequest 定义 currentPassword 和 newPassword，两者最长 256�
 
 ## 15. 账号事务与按列更新的实施约束
 
-IAccountTransactionRunner 使用 RunAsync<T>(Func<CancellationToken, Task<T>>, CancellationToken) 形状，位于 Abstraction；AccountTransactionRunner、IUnitOfWork、账号仓储共用同一 Scoped DbContext。
+IAccountTransactionService 使用 RunAsync<T>(Func<CancellationToken, Task<T>>, CancellationToken) 形状，位于 Abstraction。Application 的 AccountTransactionService 将回调交给 AccountTransactionRepository，事务仓储、工作单元和账号仓储共用同一个作用域内的 DbContext。
 
-参考现有 MeetingTransactionRunner 的 BeginTransaction(deferred: false)、UseTransactionAsync 与清理方式实现账号执行器，但不改造会议执行器或引入其会议/Agent 异常转换。回调中只登记新增、执行按列更新和返回结果，不自行 CommitAsync；执行器统一调用工作单元保存，再提交数据库事务。新增账号写入尚未 flush 时，初始化流程必须同时考虑本批新增记录，不能仅靠数据库查询遗漏指定新账号；同一事务内保存后再查询也是允许的实现，不能提前提交数据库事务。
+参考现有 MeetingTransactionRepository 的 BeginTransaction(deferred: false)、UseTransactionAsync 与清理方式实现账号执行器，但不改造会议执行器或引入其会议/Agent 异常转换。回调中只登记新增、执行按列更新和返回结果，不自行 CommitAsync；执行器统一调用工作单元保存，再提交数据库事务。新增账号写入尚未 flush 时，初始化流程必须同时考虑本批新增记录，不能仅靠数据库查询遗漏指定新账号；同一事务内保存后再查询也是允许的实现，不能提前提交数据库事务。
 
 昵称、密码、身份的更新应仅影响目标列，支持直接按列 SQL/EF 更新或明确属性标记，禁止 RegisterEdit 整实体更新。业务拒绝必须发生在写入之前；异常和取消回滚全部操作，finally 解绑事务、清理跟踪并释放资源，不重用失败实体。最后管理员检查在取得写锁后进行，不能依赖进程锁。
 

@@ -10,7 +10,7 @@ namespace RoundTableMeeting.Application.RealtimeChat;
 /// <inheritdoc/>
 public sealed class AttachmentService(ICurrentUserContext currentUser, IMeetingRepository meetings,
     IMeetingParticipantRepository participants, IMeetingAttachmentRepository attachments,
-    IMessageVisibilityRepository visibility, IUnitOfWork unitOfWork, IMeetingTransactionRunner runner,
+    IMessageVisibilityRepository visibility, IUnitOfWork unitOfWork, IMeetingTransactionService runner,
     IMeetingRealtimeGate gate, IMeetingFileTransferGate transfers, IAttachmentStore store,
     IMeetingLifecycleService lifecycle, VisibleMessageMapper mapper, TimeProvider time, MeetingAgentContext? agentContext = null)
     : IAttachmentService, IScopedDependency<IAttachmentService>

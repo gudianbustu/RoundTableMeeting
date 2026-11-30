@@ -17,7 +17,7 @@ namespace RoundTableMeeting.Meetings;
 /// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
 /// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
 public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeetingParticipantRepository members,
-    IMeetingTransactionRunner transactions, IUnitOfWork unitOfWork, IHubContext<MeetingChatHub> hub)
+    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IHubContext<MeetingChatHub> hub)
 {
     /// <summary>修改真人参会者在会议中的显示名。</summary>
     /// <param name="meetingId">会议标识。</param>

@@ -10,7 +10,7 @@ namespace RoundTableMeeting.Application.AccountAccess;
 
 /// <inheritdoc/>
 public sealed class AccountSettingsService(IUserAccountRepository repository, ICurrentUserContext currentUser,
-    IAccountTransactionRunner transactionRunner, IPasswordHasher<UserAccount> passwordHasher,
+    IAccountTransactionService transactionRunner, IPasswordHasher<UserAccount> passwordHasher,
     PasswordVerificationService passwordVerification, IAvatarRepository? avatars = null)
     : IAccountSettingsService, IScopedDependency<IAccountSettingsService>
 {

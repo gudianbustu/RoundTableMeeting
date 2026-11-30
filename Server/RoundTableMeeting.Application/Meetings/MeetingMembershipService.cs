@@ -11,7 +11,7 @@ namespace RoundTableMeeting.Application.Meetings;
 
 /// <inheritdoc/>
 public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
-    IMessageVisibilityRepository visibility, IMeetingLifecycleRepository lifecycle, IMeetingTransactionRunner runner,
+    IMessageVisibilityRepository visibility, IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner,
     IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options)
     : IMeetingMembershipService, IScopedDependency<IMeetingMembershipService>
 {

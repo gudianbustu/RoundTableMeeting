@@ -17,7 +17,7 @@ public sealed class MeetingWorkspaceService(
     IMeetingRepository meetings,
     IMeetingParticipantRepository participants,
     IUnitOfWork unitOfWork,
-    IMeetingTransactionRunner transactionRunner,
+    IMeetingTransactionService transactionRunner,
     IMeetingDeletionSignal deletionSignal,
     IMeetingRealtimeGate realtimeGate,
     RealtimeChatOptions realtimeChatOptions,

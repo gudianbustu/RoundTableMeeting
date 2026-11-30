@@ -1,7 +1,7 @@
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.Application.Tests;
-internal sealed class TestAccountTransactionRunner(IUnitOfWork unitOfWork) : IAccountTransactionRunner
+internal sealed class TestAccountTransactionRunner(IUnitOfWork unitOfWork) : IAccountTransactionService
 {
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
     {

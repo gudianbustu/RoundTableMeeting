@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
@@ -40,7 +39,7 @@ public sealed class AccountTransactionTests : IDisposable
     public async Task ExceptionsAndCancellationRollBackAndRunnerCanBeReused(bool cancel)
     {
         await using var context = Context(); await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var uow = new UnitOfWorkImpl(context); var runner = new AccountTransactionRunner(context, uow);
+        var uow = new UnitOfWorkImpl(context); var runner = new AccountTransactionRepository(context, uow);
         var account = UserAccount.Create("test", "Original"); account.InitializePasswordHash("hash");
         await runner.RunAsync(token => { uow.RegisterAdd(account); return Task.FromResult(true); }, TestContext.Current.CancellationToken);
         var repository = new UserAccountRepository(context);

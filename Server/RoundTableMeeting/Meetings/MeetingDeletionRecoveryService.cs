@@ -68,7 +68,7 @@ public sealed class MeetingDeletionRecoveryService(
             var messages = scope.ServiceProvider.GetRequiredService<IMessageCleanupService>();
             var agents = scope.ServiceProvider.GetRequiredService<IAgentCollaborationCleanupService>();
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-            var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionRunner>();
+            var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>();
             foreach (var resources in scope.ServiceProvider.GetServices<IMeetingDeletionResourceCleanup>())
                 await resources.DeleteForMeetingAsync(meetingId, cancellationToken);
             await runner.RunAsync(async token =>

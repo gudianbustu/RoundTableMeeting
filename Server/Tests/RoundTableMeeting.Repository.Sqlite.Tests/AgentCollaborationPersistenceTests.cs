@@ -9,7 +9,6 @@ using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 using Xunit;
 
@@ -152,7 +151,7 @@ public sealed class AgentCollaborationPersistenceTests
 			Seed seed = await SeedAsync(context, "transaction-check");
 			context.ChangeTracker.Clear();
 			UnitOfWorkImpl unitOfWork = new UnitOfWorkImpl(context);
-			MeetingTransactionRunner runner = new MeetingTransactionRunner(context, unitOfWork);
+			MeetingTransactionRepository runner = new MeetingTransactionRepository(context, unitOfWork);
 			MeetingParticipant agent = MeetingParticipant.CreateAgent(seed.MeetingId, "Check Agent", BaseTime.AddSeconds(1.0));
 			AgentConnectionSession connection = CreateConnectedSession(seed.MeetingId, agent.ID, 12000, "binding-transaction-check", BaseTime.AddSeconds(1.0));
 			context.Entry(connection).Property((AgentConnectionSession item) => item.State).CurrentValue = (AgentConnectionState)999;

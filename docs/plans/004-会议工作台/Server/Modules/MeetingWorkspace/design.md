@@ -20,6 +20,6 @@ IMeetingAccessGuard分别提供历史与写入授权结果，返回服务端设�
 
 ## 4. 事务和错误
 
-使用现有IMeetingTransactionRunner共享Scoped DbContext/连接；事务内重查、登记变更、一次提交，不嵌套，不跨网络调用。唯一冲突回滚并释放作用域后最多一次新作用域重查；正常业务冲突映射稳定结果，原始SQLite错误不出边界。
+使用现有IMeetingTransactionService共享Scoped DbContext/连接；事务内重查、登记变更、一次提交，不嵌套，不跨网络调用。唯一冲突回滚并释放作用域后最多一次新作用域重查；正常业务冲突映射稳定结果，原始SQLite错误不出边界。
 
 任务和测试归[模块实现计划](impl.md)及[主题测试计划](../../../testPlan.md)。本模块不建立业务任务或审计日志；复用现有删除协调及恢复服务并按Server契约扩展，不在008复制清理流程。

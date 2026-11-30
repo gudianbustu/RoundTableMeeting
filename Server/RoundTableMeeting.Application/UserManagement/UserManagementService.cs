@@ -18,7 +18,7 @@ public sealed class UserManagementService(
     IUnitOfWork unitOfWork,
     IPasswordHasher<UserAccount> passwordHasher,
     ICurrentUserContext currentUser,
-    IAccountTransactionRunner transactionRunner)
+    IAccountTransactionService transactionRunner)
     : IUserManagementService, IScopedDependency<IUserManagementService>
 {
     /// <inheritdoc/>

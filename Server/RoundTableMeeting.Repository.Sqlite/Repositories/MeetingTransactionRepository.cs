@@ -5,15 +5,15 @@ using Materal.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using RoundTableMeeting.Abstraction.Services;
+using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.Exceptions;
 using RoundTableMeeting.Domain.UnitOfWork;
 using RoundTableMeeting.Repository.Sqlite.Database;
 
-namespace RoundTableMeeting.Repository.Sqlite.Transactions;
+namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <inheritdoc/>
-public sealed class MeetingTransactionRunner(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork) : IMeetingTransactionRunner, IScopedDependency<IMeetingTransactionRunner>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRunner>
+public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork) : IMeetingTransactionRepository, IScopedDependency<IMeetingTransactionRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRepository>
 {
 	private bool running;
 

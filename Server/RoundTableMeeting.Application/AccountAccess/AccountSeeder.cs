@@ -16,7 +16,7 @@ public sealed class AccountSeeder(
     IUserAccountRepository userAccountRepository,
     IUnitOfWork unitOfWork,
     IPasswordHasher<UserAccount> passwordHasher,
-    IAccountTransactionRunner transactionRunner)
+    IAccountTransactionService transactionRunner)
     : IAccountSeeder, IScopedDependency<IAccountSeeder>
 {
     /// <summary>

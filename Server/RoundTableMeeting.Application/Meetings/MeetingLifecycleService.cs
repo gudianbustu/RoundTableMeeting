@@ -10,7 +10,7 @@ namespace RoundTableMeeting.Application.Meetings;
 
 /// <inheritdoc/>
 public sealed class MeetingLifecycleService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
-    IMeetingLifecycleRepository lifecycle, IMeetingTransactionRunner runner, IUnitOfWork unitOfWork)
+    IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner, IUnitOfWork unitOfWork)
     : IMeetingLifecycleService, IScopedDependency<IMeetingLifecycleService>
 {
     /// <inheritdoc/>
