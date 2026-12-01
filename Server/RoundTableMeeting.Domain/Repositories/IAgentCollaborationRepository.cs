@@ -6,39 +6,21 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Domain.Repositories;
 
+/// <summary>读取指定会议内的 Agent 连接会话和参会者游标。</summary>
 public interface IAgentCollaborationRepository
 {
-    Task<AgentCollaborationBoundary?> FindBoundaryAsync(Guid meetingId, CancellationToken cancellationToken = default);
 
-    Task<AgentReplyTask?> FindTaskByReplyMessageAsync(Guid meetingId, Guid replyMessageId, CancellationToken cancellationToken = default);
-
-    Task<AgentReplyTask?> FindQueueHeadAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<AgentReplyTask>> ListTasksInRangeAsync(Guid meetingId, Guid participantId, long after, long through, CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<AgentReplyTask>> ListReplySourcesAsync(Guid meetingId, IReadOnlyList<Guid> replyMessageIds, CancellationToken cancellationToken = default);
-
-    Task<AgentInitialContextDelivery?> FindInitialContextAsync(Guid meetingId, Guid participantId, Guid connectionSessionId, CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<AgentConnectionSession>> ListConnectedConnectionsAsync(CancellationToken cancellationToken = default);
-
+	/// <summary>按连接标识查找持久化会话。</summary>
+	/// <param name="meetingId">会议标识。</param>
+	/// <param name="connectionSessionId">连接会话标识。</param>
+	/// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+	/// <returns>Agent 在会议中的连接会话；没有匹配结果时为 null。</returns>
 	Task<AgentConnectionSession?> FindConnectionAsync(Guid meetingId, Guid connectionSessionId, CancellationToken cancellationToken = default(CancellationToken));
 
-	Task<AgentConnectionSession?> FindConnectedConnectionAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<bool> DisconnectConnectionAsync(Guid meetingId, Guid participantId, Guid connectionSessionId, string transportBinding, DateTimeOffset disconnectedAtUtc, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<IReadOnlyList<AgentConnectionSession>> ListConnectionsAsync(Guid meetingId, Guid? participantId = null, CancellationToken cancellationToken = default(CancellationToken));
-
+	/// <summary>查询参会者在该会议中的 Agent 游标。</summary>
+	/// <param name="meetingId">会议标识。</param>
+	/// <param name="participantId">参会者标识。</param>
+	/// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+	/// <returns>Agent 在会议中持久化的连接和活动位置；没有匹配结果时为 null。</returns>
 	Task<AgentContextCursor?> FindCursorAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<AgentReplyTask?> FindTaskAsync(Guid meetingId, Guid taskId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<IReadOnlyList<AgentReplyTask>> ListTasksAsync(Guid meetingId, Guid agentParticipantId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<AgentReplyTask?> FindTaskForAgentAsync(Guid meetingId, Guid agentParticipantId, Guid taskId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<AgentTaskDeliveryAttempt?> FindDeliveryAttemptAsync(Guid meetingId, Guid taskId, Guid deliveryAttemptId, CancellationToken cancellationToken = default(CancellationToken));
-
-	Task<IReadOnlyList<AgentTaskDeliveryAttempt>> ListDeliveryAttemptsAsync(Guid meetingId, Guid taskId, CancellationToken cancellationToken = default(CancellationToken));
 }

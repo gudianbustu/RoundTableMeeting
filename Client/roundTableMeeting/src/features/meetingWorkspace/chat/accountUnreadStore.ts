@@ -1,4 +1,3 @@
-import { MessageNotifications } from './messageNotifications'
 
 type Bucket = { count: number; last: number; through: number; read: number }
 type Saved = { participantId: string; through: number; scopes: Record<string, Bucket> }
@@ -19,6 +18,7 @@ async function fetchActivity(meeting: string, after: number | undefined, signal:
   return result
 }
 
+/** 按账号汇总当前会议的未读数，跟踪各会话已读序号并响应其他标签页的变更。 */
 export class AccountUnreadStore {
   readonly meetings = new Map<string, Saved>()
   readonly prefix: string
@@ -92,17 +92,8 @@ export class AccountUnreadStore {
     let state = this.load(id)
     let delta = await fetchActivity(id, state?.through, this.stop.signal)
     if (!state || state.participantId !== delta.participantId) {
-      let storage: Storage | undefined
-      try { storage = localStorage } catch { /* Optional device storage. */ }
-      const old = new MessageNotifications(id, delta.participantId, storage)
-      if (state && old.state.after === undefined) delta = await fetchActivity(id, undefined, this.stop.signal)
-      state = { participantId: delta.participantId, through: old.state.after ?? delta.throughSequence, scopes: {} }
-      const counts = new Map([...old.unreadPrivate].map(([key, seq]) => [key, seq.size]))
-      counts.set('public', old.unreadPublic.size)
-      for (const [key, count] of counts) if (count) state.scopes[key] = {
-        count, last: old.state.pending[key] ?? state.through, through: state.through, read: old.state.cleared[key] ?? 0,
-      }
-      if (old.state.after !== undefined) delta = await fetchActivity(id, old.state.after, this.stop.signal)
+      if (state) delta = await fetchActivity(id, undefined, this.stop.signal)
+      state = { participantId: delta.participantId, through: delta.throughSequence, scopes: {} }
     }
     for (const entry of delta.scopes) {
       const key = scopeKey(entry), bucket = state.scopes[key] ?? empty()

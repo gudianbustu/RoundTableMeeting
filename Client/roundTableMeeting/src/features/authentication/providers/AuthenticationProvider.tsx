@@ -5,7 +5,7 @@ import { getCurrentUser } from '../api/getCurrentUser'
 import { login as loginRequest, register } from '../api/login'
 import { logout as logoutRequest } from '../api/logout'
 import { AuthenticationContext } from '../context/AuthenticationContext'
-import type { AuthenticationState, RefreshCurrentUserResult } from '../types/authentication'
+import type { AuthenticationState, LoginInput, RefreshCurrentUserResult } from '../types/authentication'
 
 /** 管理认证初始化、登录退出操作和取消 */
 export function AuthenticationProvider({ children }: PropsWithChildren) {
@@ -63,28 +63,30 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
       const apiError = error as ApiError
       setState(apiError.status === 401 || apiError.code === 'unauthenticated' ? { status: 'anonymous' } : { status: 'error', error: apiError })
     }
-  }, [])
+  }, [setState])
   const retry = useCallback(async () => {
     const { id, controller } = beginOperation()
     setState({ status: 'checking' })
     await initialization(id, controller.signal)
-  }, [beginOperation, initialization])
+  }, [beginOperation, initialization, setState])
   useEffect(() => {
-    const { id, controller } = beginOperation()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    const id = ++operationId.current
     void initialization(id, controller.signal)
     const unsubscribe = subscribeUnauthorized(() => {
       cancelOperation()
       setState({ status: 'anonymous' })
     })
     return () => { cancelOperation(); unsubscribe() }
-  }, [beginOperation, cancelOperation, initialization])
-  const login = useCallback(async (username: string, password: string, registration = false) => {
+  }, [cancelOperation, initialization, setState])
+  const login = useCallback(async (username: string, password: string, registration = false, options?: Pick<LoginInput, 'remember' | 'encryptedPassword'>) => {
     const { id, controller } = beginOperation()
     setIsLoggingIn(true); setOperationError(undefined)
     try {
       const user = registration
         ? await register({ username, password }, controller.signal)
-        : await loginRequest({ username, password }, controller.signal)
+        : await loginRequest({ username, password, ...options }, controller.signal)
       if (id === operationId.current) setState({ status: 'authenticated', user })
       return user
     } catch (error) {
@@ -96,7 +98,7 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
         setIsLoggingIn(false)
       }
     }
-  }, [beginOperation])
+  }, [beginOperation, setState])
   const logout = useCallback(async () => {
     const { id, controller } = beginOperation()
     setIsLoggingOut(true); setOperationError(undefined)
@@ -112,7 +114,7 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
         setIsLoggingOut(false)
       }
     }
-  }, [beginOperation])
+  }, [beginOperation, setState])
   const refreshCurrentUser = useCallback(async (): Promise<RefreshCurrentUserResult> => {
     if (stateRef.current.status !== 'authenticated' || controllerRef.current && (isLoggingIn || isLoggingOut)) return { status: 'cancelled' }
     refreshControllerRef.current?.abort()

@@ -1,13 +1,10 @@
 using RoundTableMeeting.Abstraction.Services;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Abstraction.Contracts.UserManagement;
 using RoundTableMeeting.Application.UserManagement;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
-using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Repositories;
 
 namespace RoundTableMeeting.Application.Tests;
 
@@ -128,11 +125,11 @@ public sealed class UserManagementServiceTests
         return account;
     }
 
-    private sealed class FakeRepository : SqliteRepository<UserAccount, Guid>, IUserAccountRepository
+    private sealed class FakeRepository : IUserAccountRepository
     {
         public UserAccount Actor { get; } = Account("operator", "Operator");
         private readonly List<UserAccount> accounts;
-        public FakeRepository(params UserAccount[] accounts) : base(CreateContext()) => this.accounts = [.. accounts];
+        public FakeRepository(params UserAccount[] accounts) => this.accounts = [.. accounts];
         public Task<IReadOnlyList<UserAccount>> ListAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UserAccount>>(accounts);
         public Task<UserAccount?> FindByNormalizedUsernameAsync(string normalizedUsername, CancellationToken cancellationToken = default) => Task.FromResult(accounts.SingleOrDefault(account => account.NormalizedUsername == normalizedUsername));
         public Task<UserAccount?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(id == Actor.ID ? Actor : accounts.SingleOrDefault(account => account.ID == id));
@@ -140,7 +137,6 @@ public sealed class UserManagementServiceTests
         public async Task UpdateNicknameAsync(Guid id, string nickname, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ChangeNickname(nickname);
         public async Task UpdatePasswordHashAsync(Guid id, string hash, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ReplacePasswordHash(hash);
         public async Task UpdateAdministratorAsync(Guid id, bool value, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.SetAdministrator(value);
-        private static RoundTableMeetingDbContext CreateContext() => new(new DbContextOptionsBuilder<RoundTableMeetingDbContext>().UseSqlite("Data Source=:memory:").Options);
     }
 
     private sealed class FakeUnitOfWork : IUnitOfWork
@@ -148,9 +144,9 @@ public sealed class UserManagementServiceTests
         public List<UserAccount> Added { get; } = [];
         public int CommitCount { get; private set; }
         public Exception? CommitException { get; init; }
-        public void RegisterAdd(Materal.TTA.Common.IEntity<Guid> entity) => Added.Add((UserAccount)entity);
-        public void RegisterEdit(Materal.TTA.Common.IEntity<Guid> entity) { }
-        public void RegisterDelete(Materal.TTA.Common.IEntity<Guid> entity) { }
+        public void RegisterAdd(BaseEntity entity) => Added.Add((UserAccount)entity);
+        public void RegisterEdit(BaseEntity entity) { }
+        public void RegisterDelete(BaseEntity entity) { }
         public Task<int> CommitAsync(CancellationToken cancellationToken = default) { CommitCount++; return CommitException is null ? Task.FromResult(1) : Task.FromException<int>(CommitException); }
     }
 

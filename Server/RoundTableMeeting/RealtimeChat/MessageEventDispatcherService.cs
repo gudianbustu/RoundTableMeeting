@@ -7,8 +7,14 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>消息事件分发器服务。</summary>
+/// <param name="scopeFactory">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="timeProvider">提供当前时间的时钟。</param>
+/// <param name="options">实时聊天配置项。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class MessageEventDispatcherService(IServiceScopeFactory scopeFactory, TimeProvider timeProvider, RealtimeChatOptions options, ILogger<MessageEventDispatcherService> logger) : BackgroundService
 {
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)

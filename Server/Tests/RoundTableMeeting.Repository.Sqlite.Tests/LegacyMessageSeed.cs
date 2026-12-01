@@ -11,8 +11,11 @@ internal static class LegacyMessageSeed
             VALUES ({message.ID}, {message.MeetingId}, {message.Sequence}, {message.AuthorParticipantId}, {message.AuthorKind.ToString()},
                     {message.AuthorDisplayName}, {message.Content}, {message.ClientSubmissionId}, {message.CreatedAtUtc})
             """);
-    public static IQueryable<MeetingMessage> Query(RoundTableMeetingDbContext db) => db.MeetingMessages.FromSqlRaw("""
-        SELECT m.*, '' AS PayloadFingerprint, 'public' AS Visibility, NULL AS RecipientParticipantId, NULL AS ReplyToMessageId
-        FROM MeetingMessages m
-        """).AsNoTracking();
+
+    public static Task InsertMentionAsync(RoundTableMeetingDbContext db, MessageMention mention)
+        => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO MessageMentions (ID, MeetingId, MessageId, TargetParticipantId, TargetDisplayName, StartOffset, Length)
+            VALUES ({mention.ID}, {mention.MeetingId}, {mention.MessageId}, {mention.TargetParticipantId},
+                    {mention.TargetDisplayName}, {mention.StartOffset}, {mention.Length})
+            """, TestContext.Current.CancellationToken);
 }

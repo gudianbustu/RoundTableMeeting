@@ -8,11 +8,13 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.Application.AccountAccess;
 
+/// <inheritdoc/>
 public sealed class AccountSettingsService(IUserAccountRepository repository, ICurrentUserContext currentUser,
-    IAccountTransactionRunner transactionRunner, IPasswordHasher<UserAccount> passwordHasher,
+    IAccountTransactionService transactionRunner, IPasswordHasher<UserAccount> passwordHasher,
     PasswordVerificationService passwordVerification, IAvatarRepository? avatars = null)
     : IAccountSettingsService, IScopedDependency<IAccountSettingsService>
 {
+    /// <inheritdoc/>
     public Task<AccountSettingsResult> UpdateMyNicknameAsync(UpdateNicknameRequest request, CancellationToken cancellationToken = default)
         => transactionRunner.RunAsync(async token =>
         {
@@ -26,6 +28,7 @@ public sealed class AccountSettingsService(IUserAccountRepository repository, IC
                 { AvatarUrl = avatars is null ? null : await avatars.GetAccountAsync(account.ID, token) });
         }, cancellationToken);
 
+    /// <inheritdoc/>
     public Task<AccountSettingsResult> ChangeMyPasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
         => transactionRunner.RunAsync(async token =>
         {

@@ -14,6 +14,7 @@ const nodes = [
   [271.71, -78.12, 26.55, 91.94, 5],
 ] as const
 
+/** 绘制随主题配色的装饰性轨道图形，用于品牌区域并对辅助技术隐藏。 */
 export function BrandOrbit({ className }: { className: string }) {
   return <svg className={`brand-orbit ${className}`} viewBox="-284 -139 568 278" aria-hidden="true">
     <g fill="none" stroke="var(--rt-accent)" opacity=".52">
@@ -24,7 +25,8 @@ export function BrandOrbit({ className }: { className: string }) {
       <circle r="28" opacity=".65" />
       <circle r="18" strokeWidth="2" />
     </g>
-    <circle r="5.5" fill="var(--rt-accent)" />
+    <circle className="brand-orbit-halo" r="11" fill="var(--rt-accent)" opacity=".16" />
+    <circle className="brand-orbit-core" r="5.5" fill="var(--rt-accent)" />
     {nodes.map(([cosX, cosY, sinX, sinY, radius]) =>
       <circle className="brand-orbit-node" key={cosX} r={radius} style={{
         '--cos-x': `${cosX}px`, '--cos-y': `${cosY}px`,

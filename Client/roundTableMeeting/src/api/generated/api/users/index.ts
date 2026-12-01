@@ -14,11 +14,12 @@ import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMeta
 export interface UsersRequestBuilder extends BaseRequestBuilder<UsersRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.api.users.item collection
-     * @param userId Unique identifier of the item
+     * @param userId 用户标识。
      * @returns {WithUserItemRequestBuilder}
      */
      byUserId(userId: Guid) : WithUserItemRequestBuilder;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<UserSummaryDto[]>}
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -27,7 +28,8 @@ export interface UsersRequestBuilder extends BaseRequestBuilder<UsersRequestBuil
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<UserSummaryDto[] | undefined>;
     /**
-     * @param body The request body
+     * 创建记录。
+     * @param body 创建测试账号的输入。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<UserSummaryDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -40,12 +42,14 @@ export interface UsersRequestBuilder extends BaseRequestBuilder<UsersRequestBuil
      */
      post(body: CreateUserRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<UserSummaryDto | undefined>;
     /**
+     * 列出可访问的条目。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
     /**
-     * @param body The request body
+     * 创建记录。
+     * @param body 创建测试账号的输入。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

@@ -22,6 +22,9 @@ public sealed class SqliteDatabaseOptions
     /// <summary>
     /// 校验 SQLite 数据库连接配置
     /// </summary>
+    /// <param name="connectionString">指定数据库位置和连接选项的 SQLite 连接字符串。</param>
+    /// <param name="error">输出参数，校验失败时包含原因。</param>
+    /// <returns> SQLite 连接字符串能否用于当前数据库配置时为 true。</returns>
     public static bool TryValidate(string? connectionString, out string error)
     {
         error = string.Empty;

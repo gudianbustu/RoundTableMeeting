@@ -63,6 +63,7 @@ function paint(ctx: CanvasRenderingContext2D, { tool, points, unit, label }: Mar
   ctx.restore()
 }
 
+/** 在画布上标注图片，将结果生成为新文件交给 onAdd，供当前消息草稿使用。 */
 export function ImageAnnotationEditor({ url, name, onAdd, onCancel }: {
   url: string; name: string; onAdd: (file: File) => boolean; onCancel: () => void
 }) {

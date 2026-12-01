@@ -1,4 +1,3 @@
-using Materal.TTA.Common;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Exceptions;
 using ProjectUnitOfWork = RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork;
@@ -25,7 +24,7 @@ public sealed class FrameworkContractTests
         Assert.Equal(typeof(void), methods["RegisterEdit"].ReturnType);
         Assert.Equal(typeof(void), methods["RegisterDelete"].ReturnType);
         Assert.Equal(typeof(Task<int>), methods["CommitAsync"].ReturnType);
-        Assert.Equal(typeof(IEntity<Guid>), methods["RegisterAdd"].GetParameters()[0].ParameterType);
+        Assert.Equal(typeof(BaseEntity), methods["RegisterAdd"].GetParameters()[0].ParameterType);
         Assert.Single(typeof(ConcurrencyConflictException).GetConstructors());
     }
 

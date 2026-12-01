@@ -44,18 +44,18 @@ MeetingCode 为随机 Guid 的 D 格式，Trim 后严格解析，仅用于加入
 | POST /api/meetings/{id}/invitation | 无正文 | 会议码与站点级 MCP 邀请；仅已加入人类 |
 | POST /api/meetings/join/preview | meetingCode | 名称背景、默认或既有显示名、参与状态 |
 | POST /api/meetings/join | meetingCode、displayName | 参与身份；left明确恢复joined |
-| POST /api/meetings/{id}/deletion | confirmationName、operationId? | 204清理完成；202表示已封锁且仍清理，返回operationId、status=deleting及状态地址 |
+| POST /api/meetings/{id}/deletion | confirmationName、operationId | 204清理完成；202表示已封锁且仍清理，返回operationId、status=deleting及状态地址 |
 | GET /api/meetings/{id}/deletion/{operationId} | 创建者账号 | 仅返回deleting/deleted、可重试清理错误；不返回已删除内容 |
 | POST /api/meetings/{id}/leave | operationId | 200状态及本人退出上界；重复不移动边界 |
 | POST /api/agent/v1/lifecycle-status | meetingId、lifecycleProof | 经删除状态专用凭据验证后返回active/deleting/deleted；不返回内容或新身份 |
 
-沿用现有 /deletion 和再次输入会议名称的确认方式，提示删除公开消息、私聊及全部附件，所有人不能再查看；不增加确认弹窗或新的确认流程。confirmationName 按 Trim+NFC 后 Ordinal 比较；输入不符400 validation_failed。operationId 可由新版客户端提供，旧客户端缺省时服务端以已有会议删除操作收敛，不能把重复调用当作新删除。此前设计中的 /close 不作为目标接口；若实施时发现已部署兼容端点，必须指向同一删除用例，禁止保留归档语义。
+沿用现有 /deletion 和再次输入会议名称的确认方式，提示删除公开消息、私聊及全部附件，所有人不能再查看；不增加确认弹窗或新的确认流程。confirmationName 按 Trim+NFC 后 Ordinal 比较；输入不符400 validation_failed。客户端必须提供 operationId，重试同一次删除时复用该标识。此前设计中的 /close 不作为目标接口；若实施时发现已部署兼容端点，必须指向同一删除用例，禁止保留归档语义。
 
 非创建者编辑/删除403 meeting_creator_required；创建者leave为409 creator_cannot_leave；revision冲突409 meeting_revision_conflict；left写入409 membership_left。已验证原成员访问正在删除会议返回410 meeting_deleting，确认已删返回410 meeting_deleted；无权请求统一404。普通404、401、网络失败或连接接管不得推断为已删除并清理本地副本。
 
 ## 6. 删除事务、文件清理与恢复
 
-所有消息追加、附件绑定、加入、退出、元数据修改与删除屏障共用 IMeetingTransactionRunner 的单scope短事务（BEGIN IMMEDIATE等价写锁），一次工作单元提交，失败废弃作用域，不嵌套、不持锁等待网络或大文件IO。
+所有消息追加、附件绑定、加入、退出、元数据修改与删除屏障共用 IMeetingTransactionService 的单scope短事务（BEGIN IMMEDIATE等价写锁），一次工作单元提交，失败废弃作用域，不嵌套、不持锁等待网络或大文件IO。
 
 1. 验证创建者和名称；事务内将active改deleting，记录可恢复删除操作、待清理文件集合及仅含会议ID的控制通知。提交前失败则保持原状态；提交后不可回到active。屏障提交即禁止所有内容访问和新业务写入。
 2. 提交后取消本会议订阅、上传与下载租约，向原连接发 meetingDeleting；已发出的网络字节无法收回。005上传在最终登记前复查状态，屏障后产生的临时文件由该上传清理或清理器扫描本会议受管目录收敛。

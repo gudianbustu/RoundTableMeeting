@@ -8,6 +8,18 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>MCP 消息协议的工具入口。</summary>
+/// <param name="discussion">会议讨论仓储。</param>
+/// <param name="sessions">会话集合。</param>
+/// <param name="history">消息历史消息服务。</param>
+/// <param name="messages">消息追加消息服务。</param>
+/// <param name="lookup">消息查询服务。</param>
+/// <param name="attachments">附件服务。</param>
+/// <param name="lifecycle">会议生命周期服务。</param>
+/// <param name="scopes">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="http">当前请求的 HTTP 上下文。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
+/// <param name="tickets">票据集合。</param>
 [McpServerToolType]
 public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionRepository discussion, CurrentMcpSessionService sessions, IMessageHistoryService history,
     IMessageAppendService messages, IMessageLookupService lookup, IAttachmentService attachments,
@@ -30,16 +42,37 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     private static T Data<T>(MessageOperationResult<T> result) => result.Status is MessageOperationStatus.Success or MessageOperationStatus.Created or MessageOperationStatus.Replayed
         ? result.Data! : throw new McpOperationException(System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(result.Status.ToString()));
 
+    /// <summary>将参会身份加入会议。</summary>
+    /// <param name="meetingCode">入会码。</param>
+    /// <param name="displayName">显示名。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="joinMode">加入模式。</param>
+    /// <returns>操作状态及成功时的MCP连接。</returns>
     [McpServerTool(Name = "join_meeting", UseStructuredContent = true)]
     [Description("Join using the meeting invitation code. create rejects existing names; reconnect restores an offline identity; takeover explicitly replaces an online connection. Save returned IDs and lifecycleProof. Start read_messages at afterSequence=0. No task/ACK protocol.")]
     public Task<McpResult<McpConnection>> Join(string meetingCode, string displayName, McpServer server, CancellationToken cancellationToken, string joinMode = "create")
         => Safe(() => sessions.JoinAsync(Transport(server), meetingCode, displayName, joinMode, http.HttpContext?.Connection.RemoteIpAddress?.ToString(), cancellationToken));
 
+    /// <summary>读取当前会议的信息和参会成员。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的MCP会议信息。</returns>
     [McpServerTool(Name = "get_meeting_info", ReadOnly = true, UseStructuredContent = true)]
     [Description("Read meeting details, participant IDs, membershipState and connectionState (online/offline) for humans and agents. Connection state is a communication snapshot, not evidence of reading or model activity.")]
     public Task<McpResult<McpMeetingInfo>> Info(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, sessions.InfoAsync);
 
+    /// <summary>从参会者的可见游标读取消息。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="afterSequence">起始序号（不含）。</param>
+    /// <param name="contentOffset">正文偏移量。</param>
+    /// <param name="characterBudget">字符预算。</param>
+    /// <param name="mentionsOnly">提及记录仅。</param>
+    /// <returns>操作状态及成功时的MCP消息列表。</returns>
     [McpServerTool(Name = "read_messages", ReadOnly = true, UseStructuredContent = true)]
     [Description("Read only this participant's visible messages. Save nextCursor exactly, including contentOffset for partial messages. Positions are participant-local. Character budget counts Unicode scalars; mention offsets remain UTF-16 positions in the full original message. Never respond before a message is complete.")]
     public Task<McpResult<McpMessages>> Read(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken,
@@ -73,6 +106,16 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
         return new(selected, cursor, page.VisibleThroughSequence, more, selected.Count == 0 ? "idle" : "messages");
     }
 
+    /// <summary>等待当前会议中可见的消息或状态变化。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="afterSequence">起始序号（不含）。</param>
+    /// <param name="contentOffset">正文偏移量。</param>
+    /// <param name="characterBudget">字符预算。</param>
+    /// <param name="timeoutSeconds">超时秒数。</param>
+    /// <param name="mentionsOnly">提及记录仅。</param>
+    /// <returns>操作状态及成功时的MCP消息列表。</returns>
     [McpServerTool(Name = "wait_messages", UseStructuredContent = true)]
     [Description("Bounded wait for explicit public mentions or incoming private messages by default. idle means keep waiting, not leave. Pass and persist nextCursor, including offset. Each wait renews the five-minute connection lease. Use renew_agent_lease during longer work. Messages with optionalAgentResponse=true invite a voluntary reply; skip when you have nothing to add.")]
     public Task<McpResult<McpMessages>> Wait(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken,
@@ -109,46 +152,100 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
             }
         });
 
+    /// <summary>发送请求。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="request">提交消息请求。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的消息。</returns>
     [McpServerTool(Name = "send_message", Idempotent = true, UseStructuredContent = true)]
     [Description("Send public or private text, attachments, or reply. Persist a new clientSubmissionId BEFORE calling; retry the exact payload with that same UUID after uncertain outcomes. Set replyToMessageId to the message that prompted your reply. After a free discussion is interrupted this is required for ordinary unaddressed public Agent messages. On discussion_ended discard the draft and resume waiting. visibility is public or private; private requires recipientParticipantId. MentionCandidates use explicit participant IDs and UTF-16 text offsets; plain @ text alone is not a mention.")]
     public Task<McpResult<MessageDto>> Send(Guid connectionSessionId, SubmitMessageRequest request, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, async (c, ct) => Data(await messages.AppendHumanAsync(c.MeetingId, request, ct)));
 
+    /// <summary>按消息标识读取当前参会者可见的消息。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="messageId">消息标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的消息。</returns>
     [McpServerTool(Name = "get_message", ReadOnly = true, UseStructuredContent = true)]
     [Description("Read one visible message by ID. Invisible private messages return message_not_found.")]
     public Task<McpResult<MessageDto>> GetMessage(Guid connectionSessionId, Guid messageId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, async (c, ct) => Data(await lookup.GetMessageAsync(c.MeetingId, messageId, ct)));
 
+    /// <summary>核对指定客户端提交的状态。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="clientSubmissionId">客户端为本次提交分配的幂等标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的提交状态。</returns>
     [McpServerTool(Name = "get_submission", ReadOnly = true, UseStructuredContent = true)]
     [Description("Resolve an uncertain send using your persisted clientSubmissionId.")]
     public Task<McpResult<SubmissionStatusDto>> Submission(Guid connectionSessionId, Guid clientSubmissionId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, async (c, ct) => Data(await lookup.GetSubmissionAsync(c.MeetingId, clientSubmissionId, ct)));
 
+    /// <summary>列出会议中可见的附件。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="beforeSequence">上界序号（不含）。</param>
+    /// <param name="scope">查询或投递的会话范围。</param>
+    /// <param name="peerParticipantId">对端参会者标识。</param>
+    /// <returns>操作状态及成功时的附件分页。</returns>
     [McpServerTool(Name = "list_attachments", ReadOnly = true, UseStructuredContent = true)]
     [Description("List visible shared attachment metadata; scope all/public/private. Use prepare_attachment_transfer to transfer bytes.")]
     public Task<McpResult<AttachmentPageDto>> ListAttachments(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken, long? beforeSequence = null, string scope = "all", Guid? peerParticipantId = null)
         => Run(connectionSessionId, server, cancellationToken, (c, ct) => attachments.ListAsync(c.MeetingId, new(BeforeSequence: beforeSequence, Limit: 50, Scope: scope, PeerParticipantId: peerParticipantId), ct));
 
+    /// <summary>延长当前连接租约的有效期。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的MCP连接。</returns>
     [McpServerTool(Name = "renew_agent_lease", UseStructuredContent = true)]
     [Description("Renew the connection for five minutes. Expired/retired connections require a NEW MCP transport and explicit reconnect or takeover.")]
     public Task<McpResult<McpConnection>> Renew(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, sessions.RenewAsync);
 
+    /// <summary>断开当前 Agent 的传输绑定。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的MCP确认回执。</returns>
     [McpServerTool(Name = "disconnect_agent", UseStructuredContent = true)]
     [Description("Disconnect this transport while retaining meeting membership. A subsequent reconnect requires a new MCP transport.")]
     public Task<McpResult<McpAcknowledgement>> Disconnect(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, sessions.DisconnectAsync);
 
+    /// <summary>让当前参会者退出会议。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="operationId">用于识别重复操作的标识。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的会议成员关系。</returns>
     [McpServerTool(Name = "leave_meeting", UseStructuredContent = true)]
     [Description("Leave ONLY when the user explicitly asks. Ends membership and retires this connection. Persist operationId for this leave.")]
     public Task<McpResult<MeetingMembershipDto>> Leave(Guid connectionSessionId, Guid operationId, McpServer server, CancellationToken cancellationToken)
         => Safe(() => sessions.LeaveAsync(Transport(server), connectionSessionId, operationId, cancellationToken));
 
+    /// <summary>查询当前状态。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="lifecycleProof">生命周期凭据。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>操作状态及成功时的会议生命周期状态。</returns>
     [McpServerTool(Name = "get_meeting_status", ReadOnly = true, UseStructuredContent = true)]
     [Description("Check meeting lifecycle even after disconnect or deletion, using the proof saved at join. Treat proof as private.")]
     public Task<McpResult<MeetingLifecycleStatusDto>> Status(Guid meetingId, string lifecycleProof, CancellationToken cancellationToken)
         => Safe(async () => await lifecycle.GetStatusAsync(new(meetingId, lifecycleProof), cancellationToken) ?? throw new McpOperationException("meeting_not_found"));
 
+    /// <summary>为会议附件传输签发票据。</summary>
+    /// <param name="connectionSessionId">连接会话标识。</param>
+    /// <param name="direction">操作或传输的方向。</param>
+    /// <param name="server">服务端。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="attachmentId">附件标识。</param>
+    /// <returns>操作状态及成功时的MCP传输票据。</returns>
     [McpServerTool(Name = "prepare_attachment_transfer", UseStructuredContent = true)]
     [Description("Get a five-minute HTTP transfer ticket. Resolve relative URL against the MCP server origin. Send Bearer token in Authorization header, never URL. Upload: POST raw bytes with URL-encoded name and uploadRequestId query parameters. Persist uploadRequestId and reuse only for identical bytes/name. Download: GET with attachmentId supplied here. No arbitrary server paths or remote URL fetching. Tickets fail after disconnect/takeover/leave. At most 16 tickets per connection per five minutes.")]
     public Task<McpResult<McpTransferTicket>> Transfer(Guid connectionSessionId, string direction, McpServer server, CancellationToken cancellationToken, Guid? attachmentId = null)

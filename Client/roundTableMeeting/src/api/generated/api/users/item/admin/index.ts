@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface AdminRequestBuilder extends BaseRequestBuilder<AdminRequestBuilder> {
     /**
-     * @param body The request body
+     * 修改账号的管理员权限。
+     * @param body 调用方提交的更新管理员请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<UserSummaryDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -24,7 +25,8 @@ export interface AdminRequestBuilder extends BaseRequestBuilder<AdminRequestBuil
      */
      patch(body: UpdateAdminRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<UserSummaryDto | undefined>;
     /**
-     * @param body The request body
+     * 修改账号的管理员权限。
+     * @param body 调用方提交的更新管理员请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

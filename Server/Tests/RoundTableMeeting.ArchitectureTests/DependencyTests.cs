@@ -1,15 +1,12 @@
 using System.Reflection;
 using Materal.Extensions.DependencyInjection;
-using Materal.TTA.Common;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Abstraction.Persistence;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.UnitOfWork;
-using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using Materal.TTA.SqliteEFRepository;
 using RoundTableMeeting.Authentication;
 using RoundTableMeeting.Controllers;
 using ProjectUnitOfWork = RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork;
@@ -26,6 +23,12 @@ public sealed class DependencyTests
         var application = Load("RoundTableMeeting.Application");
         var repository = Load("RoundTableMeeting.Repository.Sqlite");
         var web = Load("RoundTableMeeting");
+
+        foreach (var assembly in new[] { domain, abstraction, application, repository, web })
+        {
+            Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
+                reference.Name?.StartsWith("Materal.TTA.", StringComparison.Ordinal) == true);
+        }
 
         Assert.DoesNotContain(domain.GetReferencedAssemblies(), reference => reference.Name is "RoundTableMeeting.Application" or "RoundTableMeeting.Repository.Sqlite" or "Microsoft.EntityFrameworkCore" or "Microsoft.Data.Sqlite");
         Assert.DoesNotContain(abstraction.GetReferencedAssemblies(), reference => reference.Name is "RoundTableMeeting.Domain" or "Microsoft.EntityFrameworkCore" or "Microsoft.Data.Sqlite");
@@ -67,8 +70,7 @@ public sealed class DependencyTests
                 Assert.DoesNotContain(constructor.GetParameters(), parameter =>
                     parameter.ParameterType.FullName?.Contains("EntityFrameworkCore", StringComparison.Ordinal) == true
                     || parameter.ParameterType.FullName?.Contains("Repository.Sqlite", StringComparison.Ordinal) == true
-                    || parameter.ParameterType == typeof(DbContext)
-                    || parameter.ParameterType.IsGenericType && parameter.ParameterType.GetGenericTypeDefinition() == typeof(IRepository<,>));
+                    || parameter.ParameterType == typeof(DbContext));
             }
         }
     }
@@ -155,21 +157,9 @@ public sealed class DependencyTests
     }
 
     [Fact]
-    public void SqliteRepositoryBasePreservesMateralGenericContract()
-    {
-        var type = typeof(SqliteRepository<,>);
-        Assert.True(type.IsAbstract);
-        Assert.Equal(2, type.GetGenericArguments().Length);
-        Assert.Equal(typeof(SqliteEFRepositoryImpl<,,>), type.BaseType?.GetGenericTypeDefinition());
-        Assert.DoesNotContain(type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static), method =>
-            method.DeclaringType == type && method.Name is "Add" or "Update" or "Delete" or "Save");
-    }
-
-    [Fact]
     public void UserAccountRepositoryUsesDomainAndExplicitColumnContracts()
     {
-        Assert.True(typeof(IUserAccountRepository).IsAssignableTo(typeof(IRepository<UserAccount, Guid>)));
-        Assert.True(typeof(UserAccountRepository).IsAssignableTo(typeof(SqliteRepository<UserAccount, Guid>)));
+        Assert.True(typeof(UserAccountRepository).IsAssignableTo(typeof(IUserAccountRepository)));
         Assert.Contains(typeof(UserAccountRepository).GetInterfaces(), type => type == typeof(IScopedDependency<IUserAccountRepository>));
         Assert.DoesNotContain(typeof(IUserAccountRepository).GetMethods(), method => method.Name.Contains("Add", StringComparison.Ordinal) || method.Name.Contains("Delete", StringComparison.Ordinal));
     }

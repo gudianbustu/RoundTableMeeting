@@ -1,16 +1,12 @@
 import { Alert, Button, Flex, Upload } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useObjectUrl } from '@/shared/utils/useObjectUrl'
+import { useState, type ReactNode } from 'react'
 
+/** 接收本地头像文件并显示预览，通过 onChange 将选择交给上层表单。 */
 export function AvatarFileField({ file, onChange, disabled, children, previewName }: { file?: File; onChange: (file?: File) => void; disabled: boolean; children?: ReactNode; previewName?: string }) {
   const [error, setError] = useState('')
-  const [preview, setPreview] = useState<string>()
-  useEffect(() => {
-    if (!file) { setPreview(undefined); return }
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+  const preview = useObjectUrl(file)
   return <><Flex gap="middle" align="center" wrap>
     {file && <><span className="rt-avatar-preview"><img className="rt-avatar-image" src={preview} alt="所选图片预览" /></span>
       <span className="rt-avatar-filename">{file.name}</span></>}

@@ -2,6 +2,7 @@ import { Button, Empty, Spin } from 'antd'
 import type { ReactNode } from 'react'
 import type { useAvatarCatalog } from './useAvatarCatalog'
 
+/** 根据头像库的加载、失败或空列表状态提供反馈，有可用头像时显示选择区。 */
 export function AvatarCatalogContent({ catalog, children }: { catalog: ReturnType<typeof useAvatarCatalog>; children: ReactNode }) {
   if (catalog.status === 'loading') return <Spin aria-label="正在加载头像" />
   if (catalog.status === 'error') return <span role="alert">头像库加载失败。<Button type="link" onClick={catalog.reload}>重试</Button></span>

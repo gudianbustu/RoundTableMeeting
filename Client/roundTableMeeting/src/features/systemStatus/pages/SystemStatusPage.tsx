@@ -1,8 +1,7 @@
 import './SystemStatusPage.css'
-import { Alert, Button, Typography } from 'antd'
+import { Alert, Button } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { LoadingState } from '@/shared/components/PageState'
+import { LoadingState } from '@/shared/components/LoadingState'
 import { getSystemStatus } from '../api/getSystemStatus'
 import { DatabaseStatus } from '../components/DatabaseStatus'
 import { ServiceStatus } from '../components/ServiceStatus'
@@ -39,7 +38,6 @@ export function SystemStatusPage() {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    setState('loading')
     void getSystemStatus(controller.signal).then((value) => { if (!controller.signal.aborted) { setStatus(value); setError(undefined); setState('ready') } }).catch((value: unknown) => {
       if (controller.signal.aborted || (value instanceof Error && value.name === 'AbortError')) return
       if (!controller.signal.aborted) { setError(value as ApiError); setState('error') }
@@ -55,7 +53,7 @@ export function SystemStatusPage() {
         <span className="status-problem-icon" aria-hidden="true">!</span>
         <h2>{errorCopy.title}</h2><p>{errorCopy.description}</p>
         {error?.traceId && <p>关联标识：{error.traceId}</p>}
-        <Button type="primary" onClick={load}>重试</Button>
+        <Button type="primary" onClick={() => { setState('loading'); load() }}>重试</Button>
       </div>
     </section>
   }
@@ -75,6 +73,3 @@ export function SystemStatusPage() {
     </div>
   </section>
 }
-
-/** 为未知路由渲染兜底页面 */
-export function NotFoundPage() { return <section className="page-state"><Typography.Title level={2}>页面不存在</Typography.Title><Typography.Text>请返回系统状态页面。</Typography.Text><Link to="/system/status">返回系统状态</Link></section> }

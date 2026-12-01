@@ -10,7 +10,7 @@ import type { ChatAttachment, ChatMessage, ChatScrollPosition } from '../types/r
 import { getMessage } from '../api/messageResources'
 import { OriginalMessageText } from './OriginalMessageText'
 import { ConversationAttachmentViewer } from './ConversationAttachmentViewer'
-import { AttachmentLinks } from './AttachmentControls'
+import { AttachmentLinks } from './AttachmentLinks'
 
 function ReplyQuote({ meetingId, id, loaded, onLocate }: {
   meetingId: string; id: string; loaded?: ChatMessage; onLocate?: (id: string) => Promise<void>
@@ -39,7 +39,7 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000
 
 function isGroupedWithPrevious(previous: ChatMessage | undefined, current: ChatMessage) {
   if (!previous || current.replyToMessageId) return false
-  if ((previous.visibility ?? 'public') !== (current.visibility ?? 'public')) return false
+  if (previous.visibility !== current.visibility) return false
   if (previous.author.kind !== current.author.kind) return false
   const sameAuthor = previous.author.participantId && current.author.participantId
     ? previous.author.participantId === current.author.participantId
@@ -50,6 +50,7 @@ function isGroupedWithPrevious(previous: ChatMessage | undefined, current: ChatM
 }
 
 type Props = { onWidthChange?: (width: number) => void; onLocate?: (id: string) => Promise<void>; pendingMessage?: ReactNode; messages: ChatMessage[]; hasEarlierMessages: boolean; loading: boolean; onLoadEarlier: () => void; newMessageCount: number; onNewMessageClick: () => void; onReply?: (message: ChatMessage) => void; onPrivateChat?: (id: string) => void; onReadInPanel?: (message: ChatMessage) => void; onReadExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void; currentParticipantId?: string; focusMessageId?: string; focusRevision?: number; canReply?: boolean; scrollPosition?: ChatScrollPosition; onScrollPositionChanged?: (position: ChatScrollPosition) => void }
+/** 显示有序消息和待发送记录，协调加载更早消息、定位目标消息及打开附件预览。 */
 export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messages, hasEarlierMessages, loading, onLoadEarlier, newMessageCount, onNewMessageClick, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, currentParticipantId, focusMessageId, focusRevision, canReply = true, scrollPosition, onScrollPositionChanged }: Props) {
   const [previewId, setPreviewId] = useState<string>()
   const originals = useMemo(() => new Map(messages.map(message => [message.messageId, message])), [messages])
@@ -61,7 +62,7 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
   const jumpTarget = useRef<number | undefined>(undefined)
   const jumpDeadline = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(jumpDeadline.current), [])
-  const [atBottom, setAtBottom] = useState(position.current.atBottom)
+  const [atBottom, setAtBottom] = useState(scrollPosition?.atBottom ?? true)
   useEffect(() => {
     if (atBottom && newMessageCount > 0) onNewMessageClick()
   }, [atBottom, newMessageCount, onNewMessageClick])

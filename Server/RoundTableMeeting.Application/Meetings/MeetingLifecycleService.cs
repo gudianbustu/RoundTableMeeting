@@ -8,10 +8,12 @@ using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.Application.Meetings;
 
+/// <inheritdoc/>
 public sealed class MeetingLifecycleService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
-    IMeetingLifecycleRepository lifecycle, IMeetingTransactionRunner runner, IUnitOfWork unitOfWork)
+    IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner, IUnitOfWork unitOfWork)
     : IMeetingLifecycleService, IScopedDependency<IMeetingLifecycleService>
 {
+    /// <inheritdoc/>
     public Task<string?> IssueProofAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default)
         => runner.RunAsync(async token =>
         {
@@ -22,6 +24,7 @@ public sealed class MeetingLifecycleService(IMeetingRepository meetings, IMeetin
             return proof;
         }, cancellationToken);
 
+    /// <inheritdoc/>
     public async Task<string?> GetMemberStateAsync(Guid meetingId, Guid userId, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty) return null;
@@ -32,6 +35,7 @@ public sealed class MeetingLifecycleService(IMeetingRepository meetings, IMeetin
         return deletion?.CreatorUserId == userId ? deletion.Completed ? "deleted" : "deleting" : null;
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingLifecycleStatusDto?> GetStatusAsync(MeetingLifecycleStatusRequest request, CancellationToken cancellationToken = default)
     {
         if (request.MeetingId == Guid.Empty || request.LifecycleProof is not { Length: 64 } proof

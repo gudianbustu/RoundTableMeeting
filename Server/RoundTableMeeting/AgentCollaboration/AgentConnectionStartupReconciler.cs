@@ -5,6 +5,12 @@ using RoundTableMeeting.Application.AgentCollaboration;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <summary>Agent连接启动状态核对服务。</summary>
+/// <param name="scopes">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="options">Agent协作配置项。</param>
+/// <param name="time">提供当前时间的时钟。</param>
+/// <param name="registry">Agent连接登记表。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class AgentConnectionStartupReconciler(
     IServiceScopeFactory scopes,
     AgentCollaborationOptions options,
@@ -12,18 +18,20 @@ public sealed class AgentConnectionStartupReconciler(
     IAgentConnectionRegistry registry,
     ILogger<AgentConnectionStartupReconciler> logger) : BackgroundService
 {
+    /// <inheritdoc/>
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await ReconcileAsync(cancellationToken, currentProtocolOnly: true);
+        await ReconcileAsync(cancellationToken);
         await base.StartAsync(cancellationToken);
     }
 
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.RecoveryScanIntervalSeconds));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try { await ReconcileAsync(stoppingToken, currentProtocolOnly: true); }
+            try { await ReconcileAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception exception)
             {
@@ -32,7 +40,9 @@ public sealed class AgentConnectionStartupReconciler(
         }
     }
 
-    public async Task ReconcileAsync(CancellationToken cancellationToken = default, bool currentProtocolOnly = false)
+    /// <summary>扫描连接并收敛过期或失去传输绑定的状态。</summary>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
         await using var scope = scopes.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IAgentRecoveryRepository>();
@@ -43,17 +53,13 @@ public sealed class AgentConnectionStartupReconciler(
             if (batch.Count == 0) break;
             foreach (var connection in batch)
             {
-                if (currentProtocolOnly)
-                {
-                    if (connection.Transport != RoundTableMeeting.Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport) continue;
-                    if (connection.LeaseExpiresAtUtc > time.GetUtcNow() &&
-                        registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)) continue;
-                }
+                if (connection.Transport != RoundTableMeeting.Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport) continue;
+                if (connection.LeaseExpiresAtUtc > time.GetUtcNow() &&
+                    registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)) continue;
                 await using var itemScope = scopes.CreateAsyncScope();
-                await itemScope.ServiceProvider.GetRequiredService<AgentCollaborationService>().ReconcileConnectionAsync(
+                await itemScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>().ReconcileConnectionAsync(
                     new AgentConnectionRegistration(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)
-                    { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion,
-                        ReliabilityMode = connection.ReliabilityMode }, cancellationToken: cancellationToken);
+                    { ConnectionGeneration = connection.ConnectionGeneration, BindingVersion = connection.BindingVersion }, cancellationToken: cancellationToken);
             }
             afterId = batch[^1].ID;
         }

@@ -11,12 +11,14 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface RemoveRequestBuilder extends BaseRequestBuilder<RemoveRequestBuilder> {
     /**
-     * @param body The request body
+     * 从会议移除指定参会者。
+     * @param body 调用方提交的离开会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      */
      post(body: LeaveMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
-     * @param body The request body
+     * 从会议移除指定参会者。
+     * @param body 调用方提交的离开会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

@@ -11,13 +11,15 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface AgentInvitationsRequestBuilder extends BaseRequestBuilder<AgentInvitationsRequestBuilder> {
     /**
-     * @param body The request body
+     * 创建会议邀请。
+     * @param body 调用方提交的头像邀请请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<AvatarInvitationResult>}
      */
      post(body: AvatarInvitationRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<AvatarInvitationResult | undefined>;
     /**
-     * @param body The request body
+     * 创建会议邀请。
+     * @param body 调用方提交的头像邀请请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

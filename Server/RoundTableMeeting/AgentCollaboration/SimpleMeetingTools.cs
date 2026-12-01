@@ -1,9 +1,7 @@
-using System.ComponentModel;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,16 +10,16 @@ using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Domain.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Configuration;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
 // One stable adapter per invitation identity. HTTP/MCP sessions may be replaced by the host.
+/// <summary>单个房间的 MCP 参会和消息操作。</summary>
 public sealed class SimpleMeetingTools
 {
     private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 128).Select(_ => new SemaphoreSlim(1)).ToArray();
     private readonly IServiceScopeFactory scopes;
-    private readonly string code, name, checkpoint, owner;
+    private readonly string code, name, owner;
     private readonly string memberDirectory, invitationAlias;
     private readonly string? address;
     private readonly long? roomEpoch;
@@ -63,35 +61,18 @@ public sealed class SimpleMeetingTools
         // Renames can join two nickname paths to one checkpoint. Serialize checkpoint resolution per meeting.
         gate = Gates[SHA256.HashData(Encoding.UTF8.GetBytes(code))[0] % Gates.Length];
         var inbox = Path.Combine(databaseDirectory, "mcp-inbox");
-        checkpoint = Path.Combine(inbox, Convert.ToHexString(key) + ".json");
         memberDirectory = Path.Combine(inbox, "members");
         invitationAlias = Path.Combine(memberDirectory, Convert.ToHexString(key) + "." + owner + ".member");
     }
 
+    /// <summary>配置会话使用的 MCP 工具与序列化选项。</summary>
+    /// <param name="http">当前请求的 HTTP 上下文。</param>
+    /// <param name="options">MCP服务端配置项。</param>
+    /// <param name="json">用于序列化工具数据的 JSON 选项。</param>
     public static void Configure(HttpContext http, McpServerOptions options, JsonSerializerOptions json)
     {
-        var headers = http.Request.Headers;
-        var multi = headers["X-RoundTable-Mode"] == "rooms";
-        var legacy = headers.ContainsKey("X-RoundTable-Meeting") || headers.ContainsKey("X-RoundTable-Agent") || headers.ContainsKey("X-RoundTable-Key");
-        if (!multi && !legacy) return;
-        if (multi && legacy) throw new BadHttpRequestException("Use either site or meeting configuration.");
-        var db = http.RequestServices.GetRequiredService<IOptions<SqliteDatabaseOptions>>().Value.ConnectionString;
-        var normalized = SqlitePathResolver.NormalizeConnectionString(db);
-        var directory = SqlitePathResolver.GetDatabaseDirectory(normalized);
-        var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
-        var address = http.Connection.RemoteIpAddress?.ToString();
-        object instance;
-        if (multi)
-        {
-            instance = MultiMeetingTools.ForRequest(http);
-        }
-        else
-        {
-            if (!Guid.TryParse(headers["X-RoundTable-Meeting"], out var code) || !Guid.TryParseExact(headers["X-RoundTable-Key"], "N", out var invitationKey) || invitationKey == Guid.Empty)
-                throw new BadHttpRequestException("Invalid meeting invitation.");
-            var name = MeetingParticipant.NormalizeDisplayName(Uri.UnescapeDataString(headers["X-RoundTable-Agent"].ToString()));
-            instance = new SimpleMeetingTools(scopes, directory, address, code.ToString(), name, invitationKey);
-        }
+        if (http.Request.Headers["X-RoundTable-Mode"] != "rooms") return;
+        var instance = MultiMeetingTools.ForRequest(http);
         options.ToolCollection = new();
         foreach (var method in instance.GetType().GetMethods().Where(m => m.IsDefined(typeof(McpServerToolAttribute))))
             options.ToolCollection.Add(McpServerTool.Create(method, instance, new() { SerializerOptions = json }));
@@ -107,21 +88,20 @@ public sealed class SimpleMeetingTools
         File.Move(temp, path, true);
     }
 
-    private void Save(State state) => WriteAtomically(state.PinnedParticipantId is Guid id ? MemberCheckpoint(id) : checkpoint,
+    private void Save(State state) => WriteAtomically(MemberCheckpoint(state.PinnedParticipantId ?? throw new InvalidOperationException("Missing participant identity.")),
         JsonSerializer.SerializeToUtf8Bytes(state));
 
     private void RememberInvitation(Guid id) => WriteAtomically(invitationAlias, id.ToByteArray());
 
-    private async Task<string> ResolveCheckpoint(IServiceProvider services, CancellationToken ct)
+    private async Task<string?> ResolveCheckpoint(IServiceProvider services, CancellationToken ct)
     {
-        if (!Directory.Exists(memberDirectory)) return checkpoint;
+        if (!Directory.Exists(memberDirectory)) return null;
         if (File.Exists(invitationAlias)) return MemberCheckpoint(new Guid(await File.ReadAllBytesAsync(invitationAlias, ct)));
-        if (File.Exists(checkpoint)) return checkpoint;
         var meeting = await services.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
-        if (meeting is null) return checkpoint;
+        if (meeting is null) return null;
         var participant = await services.GetRequiredService<IMeetingParticipantRepository>()
             .FindByNormalizedNameAsync(meeting.ID, name.ToUpperInvariant(), ct);
-        return participant is not null && File.Exists(MemberCheckpoint(participant.ID)) ? MemberCheckpoint(participant.ID) : checkpoint;
+        return participant is not null && File.Exists(MemberCheckpoint(participant.ID)) ? MemberCheckpoint(participant.ID) : null;
     }
 
     private async Task<T> Locked<T>(Func<State, IServiceProvider, Task<T>> work, CancellationToken ct, bool invited = false)
@@ -208,7 +188,7 @@ public sealed class SimpleMeetingTools
                 .SingleOrDefault(p => p.ID == stableId) ?? throw new McpOperationException("participant_not_found");
             currentName = member.DisplayName;
         }
-        else if (!File.Exists(checkpoint))
+        else
         {
             var meeting = await sp.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
             var participant = meeting is null ? null : await sp.GetRequiredService<IMeetingParticipantRepository>()
@@ -223,6 +203,7 @@ public sealed class SimpleMeetingTools
         if (s.Binding != Guid.Empty) sp.GetRequiredService<IAgentConnectionRegistry>().RemoveRegistrations(Key(s));
         s.Binding = binding;
         s.Connection = joined.ConnectionSessionId;
+        s.PinnedParticipantId = joined.ParticipantId;
         s.RenewAfter = now.AddMinutes(1);
         Save(s);
     }
@@ -232,8 +213,9 @@ public sealed class SimpleMeetingTools
         if (s.Left || s.Leaving.HasValue) throw new McpOperationException("meeting_left");
     }
 
-    [McpServerTool(Name = "attend")]
-    [Description("Join this invitation or resume it. Call once when invited, then call next.")]
+    /// <summary>根据邀请进入会议并绑定房间。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>根据邀请进入会议并绑定房间后返回的文本。</returns>
     public Task<string> Attend(CancellationToken ct) => Locked(async (s, sp) =>
     {
         if (s.Leaving.HasValue) throw new McpOperationException("finish_leave_first");
@@ -242,12 +224,14 @@ public sealed class SimpleMeetingTools
         return "joined";
     }, ct, invited: true);
 
+    /// <summary>投递。</summary>
+    /// <param name="State">状态。</param>
+    /// <param name="Message">消息。</param>
+    /// <param name="FromMeetingCreator">消息是否由会议创建者发出。</param>
+    /// <param name="Room">房间。</param>
+    /// <param name="Error">错误。</param>
+    /// <param name="DiscussionContext">讨论上下文。</param>
     public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Room = null, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null);
-
-    [McpServerTool(Name = "next")]
-    [Description("Wait for a mention, private message, or voluntary discussion turn (message.optionalAgentResponse=true). On idle call next immediately. After message, reply or skip. An interrupted wait is safe to retry.")]
-    public async Task<Delivery> Next(McpServer host, IProgress<ProgressNotificationValue> progress, CancellationToken ct)
-        => await WaitForMessage(() => Poll(ct), host, progress, ct);
 
     internal Task<Delivery> Poll(CancellationToken ct)
         => Locked(async (s, sp) =>
@@ -371,15 +355,6 @@ public sealed class SimpleMeetingTools
         var session = services.GetRequiredService<CurrentMcpSessionService>();
         return await session.ExecuteAsync(Key(state), state.Connection, async (connection, token) =>
         {
-            if (!state.PinnedParticipantId.HasValue)
-            {
-                // Pin the invitation before releasing its original nickname, also across a restart.
-                state.PinnedParticipantId = connection.ParticipantId;
-                Save(state);
-                File.Delete(checkpoint);
-            }
-            // After interruption the unchanged nickname resolves the member checkpoint until this alias is durable.
-            RememberInvitation(connection.ParticipantId);
             var result = await services.GetRequiredService<Meetings.MeetingNicknameService>()
                 .RenameAgentAsync(connection.MeetingId, connection.ParticipantId, displayName, token);
             return result switch
@@ -401,8 +376,11 @@ public sealed class SimpleMeetingTools
             return await session.ExecuteAsync(Key(state), state.Connection, session.InfoAsync, ct);
         }, ct);
 
-    [McpServerTool(Name = "history")]
-    [Description("Read recent messages visible to you only when earlier context is needed. This leaves next and its pending decision untouched. Use nextBeforeSequence for an older page.")]
+    /// <summary>分页读取当前房间的可见消息。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <param name="beforeSequence">上界序号（不含）。</param>
+    /// <param name="limit">最大返回条数。</param>
+    /// <returns>消息分页。</returns>
     public Task<MessagePageDto> History(CancellationToken ct, long? beforeSequence = null, int limit = 5)
         => Locked(async (s, sp) =>
         {
@@ -416,18 +394,33 @@ public sealed class SimpleMeetingTools
             }, ct);
         }, ct);
 
-    [McpServerTool(Name = "reply")]
-    [Description("messageId acknowledges the pending delivery. For a voluntary turn, set replyToMessageId to the specific public contribution you are answering within that topic. Omit it to quote the delivered message. Private replies stay private. Retrying the same decision is safe. On discussion_ended discard the draft and call next.")]
+    /// <summary>回复已投递的消息。</summary>
+    /// <param name="messageId">消息标识。</param>
+    /// <param name="content">消息正文。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <param name="attachmentIds">随消息提交的附件标识列表。</param>
+    /// <param name="replyToMessageId">被回复的消息标识。</param>
+    /// <returns>回复已投递的消息后返回的文本。</returns>
     public Task<string> Reply(Guid messageId, string content, CancellationToken ct, Guid[]? attachmentIds = null, Guid? replyToMessageId = null)
         => Handle(messageId, content, attachmentIds, ct, replyToMessageId);
 
-    [McpServerTool(Name = "send_public_message")]
-    [Description("Post a new public message visible to everyone in this meeting, independently of pending deliveries. Use a fresh clientSubmissionId UUID per message and reuse it with the same payload on retry. Returns the message ID.")]
+    /// <summary>向会议发送公开消息。</summary>
+    /// <param name="clientSubmissionId">客户端为本次提交分配的幂等标识。</param>
+    /// <param name="content">消息正文。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <param name="attachmentIds">随消息提交的附件标识列表。</param>
+    /// <returns>向会议发送公开消息对应的标识。</returns>
     public Task<Guid> SendPublicMessage(Guid clientSubmissionId, string content, CancellationToken ct, Guid[]? attachmentIds = null)
         => SendMessage(clientSubmissionId, content, ct, true, null, null, attachmentIds);
 
-    [McpServerTool(Name = "send_private_message")]
-    [Description("Start a private message to one member of this meeting. Specify exactly one of recipientParticipantId or recipientDisplayName (exact meeting nickname). Save a fresh clientSubmissionId UUID per message and reuse it with the same payload on retry. Returns the message ID. Independent of pending deliveries.")]
+    /// <summary>向指定参会者发送私聊消息。</summary>
+    /// <param name="clientSubmissionId">客户端为本次提交分配的幂等标识。</param>
+    /// <param name="content">消息正文。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <param name="recipientParticipantId">接收者参会者标识。</param>
+    /// <param name="recipientDisplayName">接收者显示名。</param>
+    /// <param name="attachmentIds">随消息提交的附件标识列表。</param>
+    /// <returns>向指定参会者发送私聊消息对应的标识。</returns>
     public Task<Guid> SendPrivateMessage(Guid clientSubmissionId, string content, CancellationToken ct,
         Guid? recipientParticipantId = null, string? recipientDisplayName = null, Guid[]? attachmentIds = null)
         => SendMessage(clientSubmissionId, content, ct, false, recipientParticipantId, recipientDisplayName, attachmentIds);
@@ -469,8 +462,10 @@ public sealed class SimpleMeetingTools
             }, ct);
         }, ct);
 
-    [McpServerTool(Name = "skip")]
-    [Description("Mark the pending message handled without sending a reply.")]
+    /// <summary>跳过当前待处理消息。</summary>
+    /// <param name="messageId">消息标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>跳过当前待处理消息后返回的文本。</returns>
     public Task<string> Skip(Guid messageId, CancellationToken ct) => Handle(messageId, null, null, ct);
 
     private Task<string> Handle(Guid messageId, string? content, Guid[]? attachmentIds, CancellationToken ct, Guid? replyToMessageId = null, Guid? draftId = null) => Locked(async (s, sp) =>
@@ -571,8 +566,10 @@ public sealed class SimpleMeetingTools
         return draftId.HasValue ? publishedId!.Value.ToString() : "handled";
     }, ct);
 
-    [McpServerTool(Name = "attachment_transfer")]
-    [Description("Request an HTTP transfer for one attachment. Download with GET and attachmentId, or upload raw bytes with POST and query name and uploadRequestId. Resolve URL against this server only; send bearerToken in Authorization. Use uploaded attachmentIds with reply.")]
+    /// <summary>为会议附件传输签发票据。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <param name="attachmentId">附件标识。</param>
+    /// <returns>MCP传输票据。</returns>
     public Task<McpTransferTicket> Transfer(CancellationToken ct, Guid? attachmentId = null) => Locked(async (s, sp) =>
     {
         RequireActive(s);
@@ -580,8 +577,9 @@ public sealed class SimpleMeetingTools
         return sp.GetRequiredService<McpTransferTickets>().Issue(Key(s), s.Connection, attachmentId.HasValue ? "GET" : "POST", attachmentId);
     }, ct);
 
-    [McpServerTool(Name = "leave")]
-    [Description("Leave on explicit request from your user or the verified meeting creator. Once left, stop waiting.")]
+    /// <summary>让当前参会者退出会议。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>让当前参会者退出会议后返回的文本。</returns>
     public Task<string> Leave(CancellationToken ct) => Locked(async (s, sp) =>
     {
         if (s.Left) return "left";

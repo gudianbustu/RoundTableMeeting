@@ -18,6 +18,7 @@ function subscribe(onChange: () => void) {
     window.removeEventListener(changed, onChange)
   }
 }
+/** 保存配色和明暗偏好并通知当前页面更新；本地存储不可写时在内存中保留选择。 */
 export function saveAppearance(palette: Palette, mode: ModePreference) {
   const value = palette + ':' + mode
   try {
@@ -34,6 +35,7 @@ function subscribeSystem(onChange: () => void) {
 }
 function systemDark() { return window.matchMedia(systemScheme).matches }
 
+/** 订阅外观偏好，结合系统明暗设置返回实际生效的模式和色板。 */
 export function useAppearance() {
   const [storedPalette, storedMode] = useSyncExternalStore(subscribe, read).split(':')
   const palette: Palette = Object.hasOwn(palettes, storedPalette) ? storedPalette as Palette : 'paper'
@@ -42,6 +44,7 @@ export function useAppearance() {
   const mode: Mode = preference === 'system' ? (prefersDark ? 'dark' : 'light') : preference
   return { palette, preference, mode, colors: colors[palette][mode] }
 }
+/** 将应用色板转换成 Ant Design 主题配置，并按明暗模式选择配色算法。 */
 export function appearanceTheme(c: Colors, mode: Mode): ThemeConfig {
   return {
     algorithm: mode === 'dark' ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,

@@ -3,6 +3,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
+/** 将 PDF 首页渲染为附件卡片缩略图并显示页数，卸载时清理渲染任务和文档资源。 */
 export default function PdfAttachmentThumbnail({ url, name }: { url: string; name: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [pages, setPages] = useState<number>()

@@ -4,10 +4,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace RoundTableMeeting.Repository.Sqlite.Migrations;
 
+/// <summary>迁移数据库以支持多个Agent协作。</summary>
 public partial class AddMultiAgentCollaboration : Migration
 {
     // Audit, table rebuild and migration history must commit together.
+    /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(UpgradeSql);
+    /// <inheritdoc/>
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(DowngradeSql);
 
     private const string UpgradeSql = """

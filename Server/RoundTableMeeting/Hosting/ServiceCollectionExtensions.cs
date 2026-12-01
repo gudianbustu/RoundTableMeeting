@@ -36,27 +36,24 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Hosting;
 
+/// <summary>服务集合扩展方法。</summary>
 public static class ServiceCollectionExtensions
 {
+	/// <summary>注册会议服务、传输协议、持久化和认证依赖。</summary>
+	/// <param name="builder">用于注册和配置服务的构建器。</param>
+	/// <returns>WebApplication用于注册和配置服务的构建器。</returns>
 	public static WebApplicationBuilder AddRoundTableMeetingServices(this WebApplicationBuilder builder)
 	{
 		builder.Services.AddAutoService(typeof(RoundTableMeeting.Application.AssemblyMarker).Assembly, typeof(RoundTableMeeting.Repository.Sqlite.AssemblyMarker).Assembly);
 		builder.Services.AddOptions<AgentCollaborationOptions>().Bind(builder.Configuration.GetSection("AgentCollaboration")).ValidateDataAnnotations()
-			.Validate((AgentCollaborationOptions options) => options.MinimumContextCharacterLimit <= options.DefaultContextCharacterLimit, "Minimum context character limit cannot exceed the default.")
-			.Validate((AgentCollaborationOptions options) => options.DefaultContextCharacterLimit <= options.MaximumContextCharacterLimit, "Default context character limit cannot exceed the maximum.")
 			.ValidateOnStart();
 		builder.Services.AddSingleton((IServiceProvider sp) => sp.GetRequiredService<IOptions<AgentCollaborationOptions>>().Value);
-		builder.Services.AddScoped<AgentCollaborationService>();
-		builder.Services.AddScoped((Func<IServiceProvider, IAgentCollaborationService>)((IServiceProvider sp) => sp.GetRequiredService<AgentCollaborationService>()));
-		builder.Services.AddScoped<AgentContextBuilder>();
 		builder.Services.AddScoped<IResolvedMessageAppendCore, ResolvedMessageAppendCore>();
 		builder.Services.AddSingleton<IAgentJoinRateLimiter, AgentJoinRateLimiter>();
-        builder.Services.AddSingleton<IAgentResumeRateLimiter, AgentResumeRateLimiter>();
 		builder.Services.AddSingleton<IAgentConnectionRegistry, AgentConnectionRegistry>();
 		builder.Services.AddSingleton<IAgentJoinCoordinator, AgentJoinCoordinator>();
 		builder.Services.AddSingleton<IAgentConnectionCompensator, AgentConnectionCompensator>();
 		builder.Services.AddSingleton<IAgentActivityNotifier, AgentActivityNotifier>();
-		builder.Services.AddSingleton<IAgentTaskSignalRegistry, AgentTaskSignalRegistry>();
 		builder.Services.AddScoped<MeetingAgentContext>();
         builder.Services.AddScoped<CurrentMcpSessionService>();
         builder.Services.AddScoped<MeetingNicknameService>();

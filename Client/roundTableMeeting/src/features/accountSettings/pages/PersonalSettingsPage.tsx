@@ -12,6 +12,7 @@ import { updateMyNickname } from '../api/updateMyNickname'
 import { changeMyPassword } from '../api/changeMyPassword'
 import type { ChangeMyPasswordInput, UpdateMyNicknameInput } from '../types/accountSettings'
 
+/** 集中处理本人昵称、头像、密码和显示偏好，资料变更后刷新当前身份。 */
 export function PersonalSettingsPage() {
   const location = useLocation()
   const { state, identityRevision, refreshCurrentUser } = useAuthentication()
@@ -27,12 +28,16 @@ export function PersonalSettingsPage() {
   const passwordController = useRef<AbortController | undefined>(undefined)
   const generation = useRef(0)
   const syncVersion = useRef(0)
-  useEffect(() => {
+  const [formRevision, setFormRevision] = useState(identityRevision)
+  if (formRevision !== identityRevision) {
+    setFormRevision(identityRevision)
     setNicknameBusy(false); setPasswordBusy(false)
+  }
+  useEffect(() => {
+    const version = ++generation.current
     passwordForm.resetFields()
     return () => {
-      generation.current++
-      syncVersion.current++
+      generation.current = version + 1
       nicknameController.current?.abort(); passwordController.current?.abort()
     }
   }, [identityRevision, passwordForm])

@@ -5,6 +5,7 @@ import type { UpdateNicknameInput, UserSummaryViewModel } from '../types/userMan
 
 type Props = { user?: UserSummaryViewModel; loading: boolean; error?: ApiError; onCancel: () => void; onSubmit: (input: UpdateNicknameInput) => Promise<void> }
 
+/** 为选中的用户预填昵称，将修改结果交给上层提交，并在昵称字段上展示校验反馈。 */
 export function EditNicknameForm({ user, loading, error, onCancel, onSubmit }: Props) {
   const [form] = Form.useForm<UpdateNicknameInput>()
   useEffect(() => { if (user) { form.resetFields(); form.setFieldsValue({ nickname: user.nickname }) } }, [user, form])

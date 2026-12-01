@@ -11,9 +11,14 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
-public sealed record TextPartReceipt(Guid DraftId, int Index, int PartCount);
-public sealed record MessageTextPage(string Text, long? NextByteOffset, long TotalBytes);
-
+/// <summary>MCP 长文本分片暂存与读取。</summary>
+/// <param name="files">附件服务。</param>
+/// <param name="store">附件存储。</param>
+/// <param name="repository">会议附件仓储。</param>
+/// <param name="chat">聊天。</param>
+/// <param name="limits">附件配置项配置。</param>
+/// <param name="messages">消息查询服务。</param>
+/// <param name="sent">消息仓储。</param>
 public sealed class McpLongText(IAttachmentService files, IAttachmentStore store, IMeetingAttachmentRepository repository,
     RealtimeChatOptions chat, IOptions<AttachmentOptions> limits, IMessageLookupService messages, IMessageRepository sent)
 {
@@ -23,6 +28,15 @@ public sealed class McpLongText(IAttachmentService files, IAttachmentStore store
     private static Guid Key(Guid id, string role) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"roundtable-text-v1/{id:N}/{role}")).AsSpan(0, 16));
 
+    /// <summary>按分片编号暂存长文本草稿。</summary>
+    /// <param name="connection">连接。</param>
+    /// <param name="draftId">草稿标识。</param>
+    /// <param name="index">索引。</param>
+    /// <param name="partCount">分片数量。</param>
+    /// <param name="totalBytes">完整内容的字节数。</param>
+    /// <param name="content">消息正文。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>文本分片回执。</returns>
     public async Task<TextPartReceipt> Stage(AgentConnectionSession connection, Guid draftId, int index, int partCount,
         long totalBytes, string content, CancellationToken ct)
     {
@@ -46,6 +60,12 @@ public sealed class McpLongText(IAttachmentService files, IAttachmentStore store
         await repository.FindUploadAsync(c.MeetingId, c.ParticipantId, Key(draftId, role), ct)
         ?? throw new McpOperationException("text_draft_incomplete");
 
+    /// <summary>校验草稿分片并准备可提交的消息正文。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <param name="request">提交消息请求。</param>
+    /// <param name="draftId">草稿标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>准备好的待提交内容。</returns>
     public async Task<SubmitMessageRequest> Prepare(AgentConnectionSession c, SubmitMessageRequest request, Guid? draftId, CancellationToken ct)
     {
         if (draftId is not Guid draft)
@@ -108,6 +128,13 @@ public sealed class McpLongText(IAttachmentService files, IAttachmentStore store
         return Utf8.GetString(bytes, 0, consumed);
     }
 
+    /// <summary>按指定字节范围读取消息正文。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <param name="messageId">消息标识。</param>
+    /// <param name="offset">偏移量。</param>
+    /// <param name="limit">最大返回条数。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>消息文本分页。</returns>
     public async Task<MessageTextPage> Read(AgentConnectionSession c, Guid messageId, long offset, int limit, CancellationToken ct)
     {
         if (offset < 0 || limit is < 4 or > 65536) throw new McpOperationException("invalid_text_range");

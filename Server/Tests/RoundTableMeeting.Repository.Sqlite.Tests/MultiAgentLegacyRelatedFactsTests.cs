@@ -16,9 +16,8 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         var peer = MeetingParticipant.CreateAgent(seed.Meeting.ID, "B", Now);
         var mention = MessageMention.Create(seed.Meeting.ID, seed.Message.ID, peer.ID, "B", 3, 2);
         await LegacyMeetingParticipantSeed.InsertAsync(db, peer);
-        db.Add(mention);
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE MeetingMessages SET Content = {"@A @B"} WHERE ID = {seed.Message.ID}", cancellationToken: TestContext.Current.CancellationToken);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         var peerTaskId = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO AgentReplyTasks (ID, MeetingId, AgentParticipantId, TriggerMessageId, TriggerSequence, TriggerMentionId,
@@ -28,7 +27,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
              0, 1, {Guid.NewGuid()}, 'Queued', {Now}, 0, 0, 0)
             """, cancellationToken: TestContext.Current.CancellationToken);
         var connection = AgentConnectionSession.CreateActivating(seed.Meeting.ID, seed.Agent.ID, 12000,
-            "legacy-fixture-binding", 1, "explicit_ack_v1", new string('B', 64), Now);
+            "legacy-fixture-binding", 1, new string('B', 64), Now);
         Assert.True(connection.Activate(1, Now, 120));
         db.Add(connection);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -54,7 +53,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests
         var before = new Dictionary<string, string[]>();
         foreach (var table in tables) before[table] = await SnapshotLegacyTableAsync(db, table);
         db.ChangeTracker.Clear();
-        await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await db.Database.MigrateAsync(Current, cancellationToken: TestContext.Current.CancellationToken);
         foreach (var table in tables) Assert.Equal(before[table], await SnapshotLegacyTableAsync(db, table));
         var tasks = await db.AgentReplyTasks.ToArrayAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(new AgentReportedFailureDecision(2, true, AgentTaskStopReason.AttemptsExhausted, null),

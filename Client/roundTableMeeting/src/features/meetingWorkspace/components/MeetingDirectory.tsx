@@ -10,6 +10,7 @@ type Props = {
   onRejoin: (id: string) => void; onHide: (id: string) => void
   onCreate: () => void; onJoin: () => void; busy: boolean
 }
+/** 展示当前或历史会议，历史项可重新加入或隐藏；仅有历史记录时自动切到历史视图。 */
 export function MeetingDirectory({ active, history, view, onView, onSelect, onRejoin, onHide, onCreate, onJoin, busy }: Props) {
   const onlyHistory = !active.length && history.length > 0
   useEffect(() => {

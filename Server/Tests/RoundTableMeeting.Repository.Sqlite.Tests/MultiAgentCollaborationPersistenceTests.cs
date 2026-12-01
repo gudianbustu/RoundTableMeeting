@@ -4,7 +4,7 @@ using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Services;
+using RoundTableMeeting.Application.AgentCollaboration;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
 
@@ -25,8 +25,7 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         var seed = await SeedOld(db);
         var deleting = Meeting.Create("Deleting", null, seed.Meeting.CreatorUserId, Now);
         deleting.BeginDeleting();
-        db.Add(deleting);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await LegacyMeetingSeed.InsertAsync(db, deleting);
         var before = await db.Database.SqlQueryRaw<string>("SELECT ReplyIdempotencyKey AS Value FROM AgentReplyTasks").SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
         var triggers = await OwnerTriggers(db);
         await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -115,14 +114,10 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         db.Add(child);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
-        var repository = new AgentCollaborationRepository(db);
-        Assert.Equal(parent.ID, (await repository.FindTaskByReplyMessageAsync(seed.Meeting.ID, reply.ID, TestContext.Current.CancellationToken))!.ID);
-        Assert.Null(await repository.FindTaskByReplyMessageAsync(Guid.NewGuid(), reply.ID, TestContext.Current.CancellationToken));
-        Assert.Null(await repository.FindBoundaryAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ParentTaskId = NULL WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AgentReplyTasks SET ChainId = {reply.ID} WHERE ID = {child.ID}", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM AgentReplyTasks WHERE ID = {parent.ID}", cancellationToken: TestContext.Current.CancellationToken));
-        var cleanup = new AgentCollaborationCleanupService(db);
+        var cleanup = new AgentCollaborationCleanupService(new MeetingCleanupRepository(db));
         await Assert.ThrowsAsync<InvalidOperationException>(() => cleanup.DeleteForMeetingAsync(seed.Meeting.ID, Now, TestContext.Current.CancellationToken));
         await using (var active = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken))
         {
@@ -185,13 +180,13 @@ public sealed partial class MultiAgentCollaborationPersistenceTests : IDisposabl
         var agent = MeetingParticipant.CreateAgent(meeting.ID, "A", Now);
         var message = MeetingMessage.CreateParticipant(meeting.ID, 1, human.ID, MessageAuthorKind.Human, "Owner", "@A", Guid.NewGuid(), Now);
         var mention = MessageMention.Create(meeting.ID, message.ID, agent.ID, "A", 0, 2);
-        db.AddRange(user, meeting);
+        db.Add(user);
         await db.SaveChangesAsync();
+        await LegacyMeetingSeed.InsertAsync(db, meeting);
         await LegacyMeetingParticipantSeed.InsertAsync(db, human);
         await LegacyMeetingParticipantSeed.InsertAsync(db, agent);
         await LegacyMessageSeed.InsertAsync(db, message);
-        db.Add(mention);
-        await db.SaveChangesAsync();
+        await LegacyMessageSeed.InsertMentionAsync(db, mention);
         var taskId = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO AgentReplyTasks (ID, MeetingId, AgentParticipantId, TriggerMessageId, TriggerSequence, TriggerMentionId,

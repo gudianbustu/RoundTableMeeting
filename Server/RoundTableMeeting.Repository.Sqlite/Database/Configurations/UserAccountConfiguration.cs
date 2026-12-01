@@ -12,6 +12,7 @@ public sealed class UserAccountConfiguration : IEntityTypeConfiguration<UserAcco
     /// <summary>
     /// 配置实体表、字段约束和唯一索引
     /// </summary>
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<UserAccount> builder)
     {
         builder.ToTable("UserAccounts");

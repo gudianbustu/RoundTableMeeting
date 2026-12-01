@@ -14,11 +14,12 @@ import { type BaseRequestBuilder, type Guid, type KeysToExcludeForNavigationMeta
 export interface MessagesRequestBuilder extends BaseRequestBuilder<MessagesRequestBuilder> {
     /**
      * Gets an item from the ApiSdk.api.meetings.item.messages.item collection
-     * @param messageId Unique identifier of the item
+     * @param messageId 消息标识。
      * @returns {WithMessageItemRequestBuilder}
      */
      byMessageId(messageId: Guid) : WithMessageItemRequestBuilder;
     /**
+     * 读取当前参会者可见的一条消息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MessagePageDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -29,7 +30,8 @@ export interface MessagesRequestBuilder extends BaseRequestBuilder<MessagesReque
      */
      get(requestConfiguration?: RequestConfiguration<MessagesRequestBuilderGetQueryParameters> | undefined) : Promise<MessagePageDto | undefined>;
     /**
-     * @param body The request body
+     * 接收当前用户的消息提交并返回写入结果。
+     * @param body 调用方提交的提交消息请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<SubmitMessageResultDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -43,23 +45,46 @@ export interface MessagesRequestBuilder extends BaseRequestBuilder<MessagesReque
      */
      post(body: SubmitMessageRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<SubmitMessageResultDto | undefined>;
     /**
+     * 读取当前参会者可见的一条消息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toGetRequestInformation(requestConfiguration?: RequestConfiguration<MessagesRequestBuilderGetQueryParameters> | undefined) : RequestInformation;
     /**
-     * @param body The request body
+     * 接收当前用户的消息提交并返回写入结果。
+     * @param body 调用方提交的提交消息请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */
      toPostRequestInformation(body: SubmitMessageRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : RequestInformation;
 }
+/**
+ * 读取当前参会者可见的一条消息。
+ */
 export interface MessagesRequestBuilderGetQueryParameters {
+    /**
+     * 起始序号（不含）。
+     */
     afterSequence?: number;
+    /**
+     * 上界序号（不含）。
+     */
     beforeSequence?: number;
+    /**
+     * 最大返回条数。
+     */
     limit?: number;
+    /**
+     * 对端参会者标识。
+     */
     peerParticipantId?: Guid;
+    /**
+     * 范围。
+     */
     scope?: string;
+    /**
+     * 截止序号（含）。
+     */
     throughSequence?: number;
 }
 /**

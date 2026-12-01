@@ -9,6 +9,7 @@ const toUser = (value: Partial<UserSummaryDto>): UserSummaryViewModel => {
   return { userId: value.userId, username: value.username, nickname: value.nickname, isAdmin: value.isAdmin }
 }
 
+/** 以登录名和昵称创建用户，返回服务端确认的用户摘要供管理列表更新。 */
 export async function createUser(input: CreateUserInput, signal?: AbortSignal): Promise<UserSummaryViewModel> {
   try {
     const body: CreateUserRequest = { username: input.username, nickname: input.nickname }

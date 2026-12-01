@@ -61,7 +61,7 @@ public sealed class FederatedMeetingTests
         }, anonymous), cancellationToken: TestContext.Current.CancellationToken);
         var local = await direct.CallToolAsync("attend", new Dictionary<string, object?>
         {
-            ["meetingCode"] = args["meetingCode"], ["displayName"] = "本地样本", ["invitationKey"] = Guid.NewGuid()
+            ["siteUrl"] = site, ["meetingCode"] = args["meetingCode"], ["displayName"] = "本地样本", ["invitationKey"] = Guid.NewGuid()
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(local.IsError == true);
         Assert.Equal(guide, JsonDocument.Parse(Assert.Single(local.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("guide").GetString());
@@ -98,7 +98,7 @@ public sealed class FederatedMeetingTests
         var localData = await localCreate.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var localJoin = await resumed.CallToolAsync("attend", new Dictionary<string, object?>
         {
-            ["meetingCode"] = localData.GetProperty("invitation").GetProperty("meetingCode").GetString(),
+            ["siteUrl"] = localHuman.BaseAddress!.AbsoluteUri, ["meetingCode"] = localData.GetProperty("invitation").GetProperty("meetingCode").GetString(),
             ["displayName"] = "Local agent", ["invitationKey"] = Guid.NewGuid().ToString()
         }, cancellationToken: TestContext.Current.CancellationToken);
         var localRoom = JsonDocument.Parse(Assert.Single(localJoin.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room").GetString();

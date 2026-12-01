@@ -37,6 +37,14 @@ test('SSE matches concurrent request IDs and returns before stream closes', asyn
   assert.deepEqual(result, [{ delay: 30 }, { delay: 1 }]);
 });
 
+test('rejects unversioned or text-only tool responses', async () => {
+  const transport = new Transport('http://localhost/mcp');
+  transport.request = async () => ({ structuredContent: { succeeded: true, data: {} } });
+  await assert.rejects(transport.call('get_meeting_info', {}), /unsupported_message_protocol/);
+  transport.request = async () => ({ content: [{ type: 'text', text: '{"succeeded":true}' }] });
+  await assert.rejects(transport.call('get_meeting_info', {}), /tool_failed/);
+});
+
 test('stalled SSE body observes request timeout', async t => {
   const server = createServer((request, response) => { response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': wait\n\n'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -77,19 +85,19 @@ test('lost send response resolves by saved UUID without a second send', async t 
     sends++; serverMessage = { messageId: 'accepted', content: args.request.content };
     throw new Error('lost_response');
   };
-  await assert.rejects(client.send({ content: 'only once' }), /lost_response/);
+  await assert.rejects(client.send({ visibility: 'public', content: 'only once' }), /lost_response/);
   client.state = JSON.parse(await fs.readFile(client.file, 'utf8'));
   const id = Object.keys(client.state.outbox)[0];
   assert.equal((await client.retry(id)).messageId, 'accepted');
   assert.equal(sends, 1);
-  await assert.rejects(client.send({ clientSubmissionId: id, content: 'different' }), /submission_payload_changed/);
+  await assert.rejects(client.send({ visibility: 'public', clientSubmissionId: id, content: 'different' }), /submission_payload_changed/);
 });
 
 test('failed local persistence prevents any send', async t => {
   const client = await fixture(t); let calls = 0;
   client.save = async () => { throw new Error('disk_full'); };
   client.tool = async () => { calls++; };
-  await assert.rejects(client.send({ content: 'never sent', clientSubmissionId: 'fixed' }), /disk_full/);
+  await assert.rejects(client.send({ visibility: 'public', content: 'never sent', clientSubmissionId: 'fixed' }), /disk_full/);
   await assert.rejects(client.retry('fixed'), /disk_full/);
   assert.equal(calls, 0);
 });
@@ -98,7 +106,7 @@ test('caller mutation cannot change a queued or persisted submission', async t =
   const client = await fixture(t); let release;
   const hold = client.exclusive(() => new Promise(resolve => { release = resolve; }));
   await new Promise(resolve => setImmediate(resolve));
-  const request = { content: '@x', mentionCandidates: [{ participantId: 'peer', startOffset: 0, length: 2 }] };
+  const request = { visibility: 'public', content: '@x', mentionCandidates: [{ participantId: 'peer', startOffset: 0, length: 2 }] };
   client.tool = async (name, args) => {
     if (name === 'get_submission') { request.mentionCandidates[0].length = 100; return { message: null }; }
     const persisted = JSON.parse(await fs.readFile(client.file, 'utf8'));
@@ -242,7 +250,7 @@ test('expired listener reconnects on a new transport using the saved cursor', as
     const rpc = JSON.parse(init.body);
     if (rpc.method === 'notifications/initialized') return new Response(null, { status: 202 });
     let result;
-    if (rpc.method === 'initialize') result = { protocolVersion: '2024-11-05' };
+    if (rpc.method === 'initialize') result = { protocolVersion: '2025-06-18' };
     else if (rpc.method === 'tools/list') {
       result = { tools: ['join_meeting', 'wait_messages', 'read_messages', 'get_submission', 'send_message', 'renew_agent_lease'].map(name => ({ name })) };
     } else {
@@ -259,7 +267,7 @@ test('expired listener reconnects on a new transport using the saved cursor', as
         data = { items: [{ message: { messageId: 'next', content: '问' }, complete: true, totalContentCharacters: 1, contentOffset: 0 }],
           nextCursor: { afterSequence: 43, contentOffset: 0 } };
       }
-      result = { structuredContent: { succeeded: true, data } };
+      result = { structuredContent: { succeeded: true, protocolVersion: 'participant-sequence-v2', data } };
     }
     return Response.json({ id: rpc.id, result }, { headers: { 'mcp-session-id': 'new-transport' } });
   };
@@ -362,7 +370,7 @@ test('separate CLI invocations share one listener and redeliver the pending mess
     const rpc = JSON.parse(body);
     if (rpc.method === 'notifications/initialized') { res.writeHead(202).end(); return; }
     let result;
-    if (rpc.method === 'initialize') result = { protocolVersion: '2024-11-05' };
+    if (rpc.method === 'initialize') result = { protocolVersion: '2025-06-18' };
     else if (rpc.method === 'tools/list') result = { tools: names.map(name => ({ name })) };
     else {
       const { name, arguments: args } = rpc.params;
@@ -377,7 +385,7 @@ test('separate CLI invocations share one listener and redeliver the pending mess
       if (name === 'send_message') { sends++; data = { messageId: 'answer', createdAt: time }; }
       if (name === 'disconnect_agent') disconnected = true;
       if (name === 'leave_meeting') { leaves++; data = { membershipState: 'left' }; }
-      result = { structuredContent: { succeeded: true, data } };
+      result = { structuredContent: { succeeded: true, protocolVersion: 'participant-sequence-v2', data } };
     }
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: rpc.id, result }));

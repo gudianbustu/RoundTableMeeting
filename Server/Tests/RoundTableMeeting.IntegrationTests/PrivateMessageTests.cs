@@ -32,7 +32,7 @@ public sealed class PrivateMessageTests
         var peer = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var third = await Body(await Post(c, "/api/meetings/join", new { meetingCode = code, displayName = "Charlie" }), HttpStatusCode.OK);
         var url = $"/api/meetings/{id}/messages";
-        await Body(await Post(a, url, new { clientSubmissionId = Guid.NewGuid(), content = "public" }), HttpStatusCode.Created);
+        await Body(await Post(a, url, new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "public" }), HttpStatusCode.Created);
         var submission = Guid.NewGuid();
         var body = new { clientSubmissionId = submission, content = "  e\u0301 😀 @Charlie  ", visibility = "private", recipientParticipantId = peer };
         var sent = await Body(await Post(a, url, body), HttpStatusCode.Created);
@@ -47,7 +47,7 @@ public sealed class PrivateMessageTests
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"{url}/{messageId}", TestContext.Current.CancellationToken)).StatusCode);
         var replay = await Body(await Post(a, url, body), HttpStatusCode.OK);
         Assert.Equal(messageId, replay.GetProperty("message").GetProperty("messageId").GetGuid());
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(a, url, new { clientSubmissionId = submission, content = body.content })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(a, url, new { visibility = "public", clientSubmissionId = submission, content = body.content })).StatusCode);
         var hidden = await c.GetFromJsonAsync<JsonElement>(url, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(hidden.GetProperty("items").EnumerateArray());
         Assert.Equal(1, hidden.GetProperty("visibleThroughSequence").GetInt64());
@@ -78,10 +78,10 @@ public sealed class PrivateMessageTests
         var peer = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var url = $"/api/meetings/{id}/messages";
         var content = "  " + string.Concat(Enumerable.Repeat("e\u0301😀", 30000)) + "  ";
-        var sent = await Body(await Post(a, url, new { clientSubmissionId = Guid.NewGuid(), content }), HttpStatusCode.Created);
+        var sent = await Body(await Post(a, url, new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content }), HttpStatusCode.Created);
         Assert.Equal(content, sent.GetProperty("message").GetProperty("content").GetString());
         await Body(await Post(a, url, new { clientSubmissionId = Guid.NewGuid(), content = "private gap", visibility = "private", recipientParticipantId = peer }), HttpStatusCode.Created);
-        await Body(await Post(a, url, new { clientSubmissionId = Guid.NewGuid(), content = "public last" }), HttpStatusCode.Created);
+        await Body(await Post(a, url, new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "public last" }), HttpStatusCode.Created);
         var page = await a.GetFromJsonAsync<JsonElement>(url + "?scope=public&afterSequence=0&limit=1", cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(page.GetProperty("hasMoreAfter").GetBoolean());
         Assert.Equal(content, page.GetProperty("items")[0].GetProperty("content").GetString());
@@ -91,11 +91,11 @@ public sealed class PrivateMessageTests
         var privatePage = await a.GetFromJsonAsync<JsonElement>(url + $"?scope=private&peerParticipantId={peer}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(privatePage.GetProperty("items").EnumerateArray());
         await Body(await Post(b, $"/api/meetings/{id}/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.OK);
-        await Body(await Post(a, url, new { clientSubmissionId = Guid.NewGuid(), content = "after exit" }), HttpStatusCode.Created);
+        await Body(await Post(a, url, new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "after exit" }), HttpStatusCode.Created);
         var history = await b.GetFromJsonAsync<JsonElement>(url, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(3, history.GetProperty("items").GetArrayLength());
         Assert.Equal(3, history.GetProperty("visibleThroughSequence").GetInt64());
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(b, url, new { clientSubmissionId = Guid.NewGuid(), content = "cannot send" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(b, url, new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "cannot send" })).StatusCode);
     }
     [Fact]
     public async Task CurrentProtocolStopsTaskDispatchAndPreservesHistoricalPendingDelivery()
@@ -103,7 +103,7 @@ public sealed class PrivateMessageTests
         using var factory = new TestApplicationFactory(); using var a = Client(factory); await Login(a, "alice");
         var created = await Body(await Post(a, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Protocol cutover" }), HttpStatusCode.Created);
         var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        await Body(await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "@Alice first" }), HttpStatusCode.Created);
+        await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alice first" }), HttpStatusCode.Created);
         Guid historicalId;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -113,7 +113,7 @@ public sealed class PrivateMessageTests
             var old = MessageEventDelivery.Create(evt.ID, "agent-mention-task-v1", DateTimeOffset.UtcNow.AddDays(-1));
             historicalId = old.ID; db.Add(old); await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await Body(await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "@Alice second" }), HttpStatusCode.Created);
+        await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alice second" }), HttpStatusCode.Created);
         var completed = false;
         for (var i = 0; i < 100; i++)
         {

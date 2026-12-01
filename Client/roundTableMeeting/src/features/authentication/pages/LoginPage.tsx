@@ -1,7 +1,8 @@
 import { LoginArtwork } from '../components/LoginArtwork'
 import './LoginPage.css'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { LoadingState, ErrorState } from '@/shared/components/PageState'
+import { LoadingState } from '@/shared/components/LoadingState'
+import { ErrorState } from '@/shared/components/ErrorState'
 import { LoginForm } from '../components/LoginForm'
 import { useAuthentication } from '../hooks/useAuthentication'
 import type { LoginInput } from '../types/authentication'
@@ -23,7 +24,11 @@ export function LoginPage({ registration = false }: { registration?: boolean }) 
   if (state.status === 'checking') return <LoadingState />
   if (state.status === 'authenticated') return <Navigate to={getReturnTo((location.state as { returnTo?: unknown } | null)?.returnTo, registration)} replace />
   if (state.status === 'error') return <ErrorState title="服务暂时不可访问" description="请检查服务端是否已启动，然后重试。" traceId={state.error.traceId} onRetry={() => void retry()} />
-  const submit = async (values: LoginInput) => { if (registration) await login(values.username, values.password, true); else await login(values.username, values.password) }
+  const submit = async (values: LoginInput) => {
+    if (registration) await login(values.username, values.password, true)
+    else if (values.remember) await login(values.username, values.password, false, { remember: true, encryptedPassword: values.encryptedPassword })
+    else await login(values.username, values.password)
+  }
   return <main className="signin-layout">
     <LoginArtwork variant="mobile" />
     <section className="signin-entry">

@@ -9,6 +9,7 @@ namespace RoundTableMeeting.Controllers;
 /// <summary>
 /// 提供系统运行状态查询端点
 /// </summary>
+/// <param name="systemStatusService">系统状态服务。</param>
 [ApiController]
 [Route("api/system")]
 public sealed class SystemController(ISystemStatusService systemStatusService) : ControllerBase
@@ -16,6 +17,8 @@ public sealed class SystemController(ISystemStatusService systemStatusService) :
     /// <summary>
     /// 返回服务、数据库和环境状态
     /// </summary>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含系统状态的 HTTP 响应。</returns>
     [AllowAnonymous]
     [HttpGet("status")]
     [Produces("application/json")]

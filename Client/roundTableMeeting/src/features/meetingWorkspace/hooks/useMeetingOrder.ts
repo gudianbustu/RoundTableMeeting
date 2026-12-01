@@ -12,6 +12,7 @@ function subscribe(listener: () => void) {
   }
 }
 
+/** 按账号读取并保存会议目录的拖动顺序，使同一用户再次打开目录时沿用之前的排列。 */
 export function useMeetingOrder(meetings: MeetingListItem[], owner?: string) {
   const key = 'roundtable.meetingOrder.' + owner
   const stored = useSyncExternalStore(subscribe, () => {

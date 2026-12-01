@@ -101,6 +101,7 @@ function createPreRenderer(diagrams: boolean): Components['pre'] {
 
 const highlightOptions = { detect: false, ignoreMissing: true, plainText: ['mermaid', 'mmd'] }
 
+/** 渲染聊天正文及其中的提及，启用图表模式时识别并展示 Mermaid 内容。 */
 export const MessageBody = memo(function MessageBody({ content, mentions, diagrams = false }: { content: string; mentions: MessageMention[]; diagrams?: boolean }) {
   if (diagrams && diagramHeader.test(content.trimStart()))
     return <div className="message-body"><ChatDiagram key={content} source={content.trim()} /></div>

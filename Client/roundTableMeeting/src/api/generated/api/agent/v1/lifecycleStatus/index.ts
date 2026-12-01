@@ -11,14 +11,16 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface LifecycleStatusRequestBuilder extends BaseRequestBuilder<LifecycleStatusRequestBuilder> {
     /**
-     * @param body The request body
+     * 使用请求凭据查询会议生命周期状态。
+     * @param body 调用方提交的会议生命周期状态请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingLifecycleStatusDto>}
      * @throws {ApiProblemDetails} error when the service returns a 404 status code
      */
      post(body: MeetingLifecycleStatusRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingLifecycleStatusDto | undefined>;
     /**
-     * @param body The request body
+     * 使用请求凭据查询会议生命周期状态。
+     * @param body 调用方提交的会议生命周期状态请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

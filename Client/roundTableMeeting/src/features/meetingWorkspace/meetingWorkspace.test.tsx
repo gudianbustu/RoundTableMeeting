@@ -1,3 +1,5 @@
+import { JsonParseNode } from '@microsoft/kiota-serialization-json'
+import { createMeetingDetailsDtoFromDiscriminatorValue, type MeetingDetailsDto } from '@/api/generated/models'
 import * as avatarApi from '@/features/avatars/avatarApi'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -14,12 +16,23 @@ import { hasUnknownAgentActivity, hasUnknownOnlineParticipant } from './pages/Me
 afterEach(cleanup)
 
 describe('meeting workspace contracts', () => {
+  it('decodes the current participant from meeting details returned over HTTP', () => {
+    const participant = { participantId: '22222222-2222-2222-2222-222222222222', displayName: 'Alice' }
+    const node = new JsonParseNode({
+      meetingId: '11111111-1111-1111-1111-111111111111',
+      name: 'Review',
+      currentParticipant: participant,
+      participants: [participant],
+    })
+    const details = node.getObjectValue<MeetingDetailsDto>(createMeetingDetailsDtoFromDiscriminatorValue)
+    expect(mapMeetingDetails(details!).currentParticipant).toMatchObject(participant)
+  })
+
   it('maps the generated string participant enum and full participant list', () => {
     const result = mapMeetingDetails({
       meetingId: '11111111-1111-1111-1111-111111111111',
       name: 'Review',
-      canDelete: false,
-      canManageInvitation: false,
+      permissions: { canDelete: false, canInvite: false },
       participants: [{ participantId: '22222222-2222-2222-2222-222222222222', displayName: 'Assistant', type: 'agent', isCreator: false, isCurrentUser: false }],
     })
     expect(result.participants).toHaveLength(1)
@@ -71,7 +84,7 @@ describe('meeting workspace contracts', () => {
     expect(screen.queryByText(/join_meeting/)).not.toBeInTheDocument()
     await actor.type(screen.getByLabelText('Agent 显示名称'), '助手一号')
     await actor.click(await screen.findByRole('radio', { name: '狐狸' }))
-    await actor.click(screen.getByRole('button', { name: '生成邀请' }))
+    await actor.click(screen.getByRole('button', { name: '生成并复制提示词' }))
     expect(bind).toHaveBeenCalledWith('m', '助手一号', 'fox')
     expect(await screen.findByText(/X-RoundTable-Mode/)).toHaveTextContent('助手一号')
     expect(screen.getByRole('button', { name: '复制 MCP 接入提示词' })).toBeEnabled()
@@ -98,13 +111,13 @@ describe('meeting workspace contracts', () => {
   it('detects Agent activity that arrives before participant details', () => {
     const participants = [{ participantId: '11111111-1111-1111-1111-111111111111', displayName: 'Alice', type: 'human' as const, isCreator: true, isCurrentUser: true }]
     expect(hasUnknownAgentActivity(participants, {
-      '22222222-2222-4222-8222-222222222222': { meetingId: '33333333-3333-4333-8333-333333333333', participantId: '22222222-2222-4222-8222-222222222222', state: 'waiting', changedAt: new Date() },
+      '22222222-2222-4222-8222-222222222222': { meetingId: '33333333-3333-4333-8333-333333333333', participantId: '22222222-2222-4222-8222-222222222222', state: 'waiting', revision: 1, changedAt: new Date() },
     })).toBe(true)
   })
 
   it('does not let retired Agent activity override current presence', () => {
     const participant = { participantId: '22222222-2222-4222-8222-222222222222', displayName: 'Assistant', type: 'agent' as const, isCreator: false, isCurrentUser: false }
-    render(<ConfigProvider><ParticipantList participants={[participant]} presence={{ [participant.participantId]: 'offline' }} agentActivities={{ [participant.participantId]: { meetingId: '11111111-1111-4111-8111-111111111111', participantId: participant.participantId, state: 'waiting', changedAt: new Date() } }} /></ConfigProvider>)
+    render(<ConfigProvider><ParticipantList participants={[participant]} presence={{ [participant.participantId]: 'offline' }} agentActivities={{ [participant.participantId]: { meetingId: '11111111-1111-4111-8111-111111111111', participantId: participant.participantId, state: 'waiting', revision: 1, changedAt: new Date() } }} /></ConfigProvider>)
     expect(screen.getByText('在线 · 0')).toBeInTheDocument()
     expect(screen.queryByText('等待中')).not.toBeInTheDocument()
     expect(screen.getByText('离线 · 1')).toBeInTheDocument()

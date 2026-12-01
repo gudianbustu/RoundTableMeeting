@@ -2,20 +2,27 @@ using System;
 
 namespace RoundTableMeeting.Domain.Entities;
 
+/// <summary>Agent 在会议中持久化的连接和活动位置。</summary>
 public sealed partial class AgentContextCursor : BaseEntity
 {
 	private const long MaximumSequence = 9007199254740991L;
 
+	/// <summary>会议标识。</summary>
 	public Guid MeetingId { get; private set; }
 
+	/// <summary>参会者标识。</summary>
 	public Guid ParticipantId { get; private set; }
 
+	/// <summary>已投递截止序号（含）。</summary>
 	public long DeliveredThroughSequence { get; private set; }
 
+	/// <summary>已分配到的最后消息序号。</summary>
 	public long AllocatedThroughSequence { get; private set; }
 
+	/// <summary>最后更新时间（UTC）。</summary>
 	public DateTimeOffset UpdatedAtUtc { get; private set; }
 
+	/// <summary>初始化Agent 在会议中持久化的连接和活动位置。</summary>
 	public AgentContextCursor()
 	{
 	}
@@ -40,11 +47,21 @@ public sealed partial class AgentContextCursor : BaseEntity
 		UpdatedAtUtc = updatedAtUtc;
 	}
 
+	/// <summary>创建记录。</summary>
+	/// <param name="meetingId">会议标识。</param>
+	/// <param name="participantId">参会者标识。</param>
+	/// <param name="allocatedThroughSequence">已分配到的最后消息序号。</param>
+	/// <param name="updatedAtUtc">最后更新时间（UTC）。</param>
+	/// <returns>Agent 在会议中持久化的连接和活动位置。</returns>
 	public static AgentContextCursor Create(Guid meetingId, Guid participantId, long allocatedThroughSequence, DateTimeOffset updatedAtUtc)
 	{
 		return new AgentContextCursor(meetingId, participantId, allocatedThroughSequence, updatedAtUtc);
 	}
 
+	/// <summary>推进已分配的消息序号上界。</summary>
+	/// <param name="sequence">序号。</param>
+	/// <param name="updatedAtUtc">最后更新时间（UTC）。</param>
+	/// <returns>成功完成推进已分配的消息序号上界时为 true。</returns>
 	public bool AdvanceAllocatedThrough(long sequence, DateTimeOffset updatedAtUtc)
 	{
 		EnsureSequence(sequence, "sequence");
@@ -62,6 +79,10 @@ public sealed partial class AgentContextCursor : BaseEntity
 		return true;
 	}
 
+	/// <summary>推进已投递的消息序号上界。</summary>
+	/// <param name="sequence">序号。</param>
+	/// <param name="updatedAtUtc">最后更新时间（UTC）。</param>
+	/// <returns>成功完成推进已投递的消息序号上界时为 true。</returns>
 	public bool AdvanceDeliveredThrough(long sequence, DateTimeOffset updatedAtUtc)
 	{
 		EnsureSequence(sequence, "sequence");

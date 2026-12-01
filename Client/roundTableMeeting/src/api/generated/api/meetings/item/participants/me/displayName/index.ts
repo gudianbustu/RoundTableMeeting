@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface DisplayNameRequestBuilder extends BaseRequestBuilder<DisplayNameRequestBuilder> {
     /**
-     * @param body The request body
+     * 修改显示名称。
+     * @param body 调用方提交的重命名会议中的参会身份及成员状态请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
      * @throws {ApiProblemDetails} error when the service returns a 404 status code
@@ -19,7 +20,8 @@ export interface DisplayNameRequestBuilder extends BaseRequestBuilder<DisplayNam
      */
      put(body: RenameMeetingParticipantRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
-     * @param body The request body
+     * 修改显示名称。
+     * @param body 调用方提交的重命名会议中的参会身份及成员状态请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

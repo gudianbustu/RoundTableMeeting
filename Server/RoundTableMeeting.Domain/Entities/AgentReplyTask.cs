@@ -3,52 +3,75 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Domain.Entities;
 
+/// <summary>Agent回复任务。</summary>
 public sealed partial class AgentReplyTask : BaseEntity
 {
 	private const long MaximumSequence = 9007199254740991L;
 
+	/// <summary>会议标识。</summary>
 	public Guid MeetingId { get; private set; }
 
+	/// <summary>Agent 的参会者标识。</summary>
 	public Guid AgentParticipantId { get; private set; }
 
+	/// <summary>触发消息标识。</summary>
 	public Guid TriggerMessageId { get; private set; }
 
+	/// <summary>协作链标识。</summary>
 	public Guid ChainId { get; private set; }
 
+	/// <summary>上级任务标识。</summary>
 	public Guid? ParentTaskId { get; private set; }
 
+	/// <summary>触发序号。</summary>
 	public long TriggerSequence { get; private set; }
 
+	/// <summary>触发提及标识。</summary>
 	public Guid TriggerMentionId { get; private set; }
 
+	/// <summary>来源发送者类别。</summary>
 	public MessageAuthorKind SourceAuthorKind { get; private set; }
 
+	/// <summary>来源参会者标识。</summary>
 	public Guid? SourceParticipantId { get; private set; }
 
+	/// <summary>候选范围的起始序号（不含）。</summary>
 	public long CandidateFromSequenceExclusive { get; private set; }
 
+	/// <summary>候选范围的截止序号（含）。</summary>
 	public long CandidateToSequenceInclusive { get; private set; }
 
+	/// <summary>状态。</summary>
 	public AgentReplyTaskState State { get; private set; }
 
+	/// <summary>回复幂等键。</summary>
 	public Guid ReplyIdempotencyKey { get; private set; }
 
+	/// <summary>回复消息标识。</summary>
 	public Guid? ReplyMessageId { get; private set; }
 
+	/// <summary>失败代码。</summary>
 	public string? FailureCode { get; private set; }
 
+	/// <summary>创建时间（UTC）。</summary>
 	public DateTimeOffset CreatedAtUtc { get; private set; }
 
+	/// <summary>投递时间（UTC）。</summary>
 	public DateTimeOffset? DeliveredAtUtc { get; private set; }
 
+	/// <summary>开始处理的时间（UTC）。</summary>
 	public DateTimeOffset? ProcessingAtUtc { get; private set; }
 
+	/// <summary>回复时间（UTC）。</summary>
 	public DateTimeOffset? RepliedAtUtc { get; private set; }
 
+	/// <summary>失败时间（UTC）。</summary>
 	public DateTimeOffset? FailedAtUtc { get; private set; }
 
+	/// <summary>操作取消的时间（UTC）。</summary>
 	public DateTimeOffset? CancelledAtUtc { get; private set; }
 
+	/// <summary>初始化Agent回复任务。</summary>
 	public AgentReplyTask()
 	{
 	}
@@ -104,6 +127,19 @@ public sealed partial class AgentReplyTask : BaseEntity
 		CreatedAtUtc = createdAtUtc;
 	}
 
+	/// <summary>创建记录。</summary>
+	/// <param name="taskId">任务标识。</param>
+	/// <param name="meetingId">会议标识。</param>
+	/// <param name="agentParticipantId">Agent 的参会者标识。</param>
+	/// <param name="triggerMessageId">触发消息标识。</param>
+	/// <param name="triggerSequence">触发序号。</param>
+	/// <param name="triggerMentionId">触发提及标识。</param>
+	/// <param name="sourceAuthorKind">来源发送者类别。</param>
+	/// <param name="sourceParticipantId">来源参会者标识。</param>
+	/// <param name="candidateFromSequenceExclusive">候选范围的起始序号（不含）。</param>
+	/// <param name="replyIdempotencyKey">回复幂等键。</param>
+	/// <param name="createdAtUtc">创建时间（UTC）。</param>
+	/// <returns>Agent回复任务。</returns>
 	public static AgentReplyTask Create(Guid taskId, Guid meetingId, Guid agentParticipantId, Guid triggerMessageId, long triggerSequence, Guid triggerMentionId, MessageAuthorKind sourceAuthorKind, Guid? sourceParticipantId, long candidateFromSequenceExclusive, Guid replyIdempotencyKey, DateTimeOffset createdAtUtc)
 	{
 		if (!Enum.IsDefined(sourceAuthorKind)) throw new ArgumentOutOfRangeException(nameof(sourceAuthorKind));
@@ -112,6 +148,8 @@ public sealed partial class AgentReplyTask : BaseEntity
 		return new AgentReplyTask(taskId, meetingId, agentParticipantId, triggerMessageId, triggerSequence, triggerMentionId, sourceAuthorKind, sourceParticipantId, candidateFromSequenceExclusive, replyIdempotencyKey, createdAtUtc);
 	}
 
+	/// <summary>将任务标记为已投递。</summary>
+	/// <param name="deliveredAtUtc">投递时间（UTC）。</param>
 	public void MarkDelivered(DateTimeOffset deliveredAtUtc)
 	{
 		EnsureState(AgentReplyTaskState.Queued);
@@ -120,6 +158,8 @@ public sealed partial class AgentReplyTask : BaseEntity
 		DeliveredAtUtc = deliveredAtUtc;
 	}
 
+	/// <summary>将任务转入处理中状态。</summary>
+	/// <param name="processingAtUtc">开始处理的时间（UTC）。</param>
 	public void MarkProcessing(DateTimeOffset processingAtUtc)
 	{
 		EnsureState(AgentReplyTaskState.Delivered);
@@ -132,6 +172,9 @@ public sealed partial class AgentReplyTask : BaseEntity
 		ProcessingAtUtc = processingAtUtc;
 	}
 
+	/// <summary>保存回复消息标识并将任务标记为已回复。</summary>
+	/// <param name="replyMessageId">回复消息标识。</param>
+	/// <param name="repliedAtUtc">回复时间（UTC）。</param>
 	public void MarkReplied(Guid replyMessageId, DateTimeOffset repliedAtUtc)
 	{
 		if (replyMessageId == Guid.Empty)
@@ -149,6 +192,9 @@ public sealed partial class AgentReplyTask : BaseEntity
 		RepliedAtUtc = repliedAtUtc;
 	}
 
+	/// <summary>记录任务失败的时间和原因。</summary>
+	/// <param name="failureCode">失败代码。</param>
+	/// <param name="failedAtUtc">失败时间（UTC）。</param>
 	public void MarkFailed(string failureCode, DateTimeOffset failedAtUtc)
 	{
 		if (string.IsNullOrWhiteSpace(failureCode) || failureCode.Trim().Length > 128)
@@ -166,6 +212,9 @@ public sealed partial class AgentReplyTask : BaseEntity
 		FailedAtUtc = failedAtUtc;
 	}
 
+	/// <summary>取消当前操作。</summary>
+	/// <param name="cancelledAtUtc">操作取消的时间（UTC）。</param>
+	/// <returns>成功完成取消当前操作时为 true。</returns>
 	public bool Cancel(DateTimeOffset cancelledAtUtc)
 	{
 		AgentReplyTaskState state = State;

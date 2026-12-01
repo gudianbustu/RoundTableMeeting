@@ -4,15 +4,6 @@ using RoundTableMeeting.Domain.Entities;
 namespace RoundTableMeeting.Application.AccountAccess;
 
 /// <summary>
-/// 表示密码哈希校验结果
-/// </summary>
-public enum AccountPasswordVerificationResult
-{
-    Invalid,
-    Success
-}
-
-/// <summary>
 /// 校验账号密码，并为未知账号保持一致的执行路径
 /// </summary>
 public sealed class PasswordVerificationService
@@ -29,6 +20,7 @@ public sealed class PasswordVerificationService
     /// <summary>
     /// 初始化密码校验器并准备伪哈希
     /// </summary>
+    /// <param name="passwordHasher">用于计算和验证密码哈希的服务用户账号。</param>
     public PasswordVerificationService(IPasswordHasher<UserAccount> passwordHasher)
     {
         this.passwordHasher = passwordHasher;
@@ -39,6 +31,9 @@ public sealed class PasswordVerificationService
     /// <summary>
     /// 校验密码，账号不存在时使用伪哈希
     /// </summary>
+    /// <param name="account">账号。</param>
+    /// <param name="password">密码。</param>
+    /// <returns>账号密码Verification结果。</returns>
     public AccountPasswordVerificationResult Verify(UserAccount? account, string password)
     {
         if (account is null)

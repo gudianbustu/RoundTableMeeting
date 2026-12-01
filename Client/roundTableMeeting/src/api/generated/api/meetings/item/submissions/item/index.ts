@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface WithSubmissionItemRequestBuilder extends BaseRequestBuilder<WithSubmissionItemRequestBuilder> {
     /**
+     * 查询客户端提交标识对应的消息提交状态。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<SubmissionStatusDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -23,6 +24,7 @@ export interface WithSubmissionItemRequestBuilder extends BaseRequestBuilder<Wit
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<SubmissionStatusDto | undefined>;
     /**
+     * 查询客户端提交标识对应的消息提交状态。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

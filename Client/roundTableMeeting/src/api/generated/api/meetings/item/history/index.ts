@@ -9,10 +9,12 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface HistoryRequestBuilder extends BaseRequestBuilder<HistoryRequestBuilder> {
     /**
+     * 从用户的历史会议列表中隐藏会议。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      */
      delete(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
+     * 从用户的历史会议列表中隐藏会议。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

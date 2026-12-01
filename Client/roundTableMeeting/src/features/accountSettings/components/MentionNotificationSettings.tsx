@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAuthentication } from '@/features/authentication'
 import { mentionPermission, requestMentionPermission, setMentionPreference, useMentionPermission, useMentionPreference } from '@/features/meetingWorkspace/chat/mentionPermission'
 
+/** 显示浏览器通知权限与当前账号的提醒偏好，并处理用户主动授权或开关提醒的操作。 */
 export function MentionNotificationSettings() {
   const { state } = useAuthentication()
   const account = state.status === 'authenticated' ? state.user.userId : undefined

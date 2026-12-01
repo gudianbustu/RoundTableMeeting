@@ -3,10 +3,12 @@ using RoundTableMeeting.Abstraction.Services;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <inheritdoc/>
 public sealed class MeetingRealtimeGate : IMeetingRealtimeGate, IMeetingFileTransferGate
 {
     private readonly ConcurrentDictionary<Guid, Entry> entries = new();
 
+    /// <inheritdoc/>
     public async ValueTask<IMeetingRealtimeSharedLease?> AcquireSharedAsync(Guid meetingId, CancellationToken cancellationToken = default)
     {
         while (true)
@@ -29,9 +31,11 @@ public sealed class MeetingRealtimeGate : IMeetingRealtimeGate, IMeetingFileTran
         }
     }
 
+    /// <inheritdoc/>
     public ValueTask<IMeetingRealtimeExclusiveLease?> AcquireExclusiveCloseAsync(Guid meetingId, TimeSpan timeout, CancellationToken cancellationToken = default)
         => AcquireExclusiveAsync(meetingId, timeout, true, cancellationToken);
 
+    /// <inheritdoc/>
     public ValueTask<IMeetingRealtimeExclusiveLease?> AcquireExclusiveMutationAsync(Guid meetingId, TimeSpan timeout, CancellationToken cancellationToken = default)
         => AcquireExclusiveAsync(meetingId, timeout, false, cancellationToken);
 
@@ -75,6 +79,7 @@ public sealed class MeetingRealtimeGate : IMeetingRealtimeGate, IMeetingFileTran
         }
     }
 
+    /// <inheritdoc/>
     public IMeetingFileTransferLease? Acquire(Guid meetingId)
     {
         while (true)
@@ -90,6 +95,7 @@ public sealed class MeetingRealtimeGate : IMeetingRealtimeGate, IMeetingFileTran
             }
         }
     }
+    /// <inheritdoc/>
     public async Task CancelAndDrainAsync(Guid meetingId, CancellationToken ct = default)
     {
         var entry = entries.GetOrAdd(meetingId, static _ => new Entry());
@@ -104,6 +110,7 @@ public sealed class MeetingRealtimeGate : IMeetingRealtimeGate, IMeetingFileTran
         }
     }
 
+    /// <inheritdoc/>
     public void Forget(Guid meetingId) => entries.TryRemove(meetingId, out _);
 
     private static void Signal(Entry entry)

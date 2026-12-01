@@ -4,8 +4,10 @@ using RoundTableMeeting.Domain.Entities;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 识别重复创建会议请求的回执 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MeetingCreationReceiptConfiguration : IEntityTypeConfiguration<MeetingCreationReceipt>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<MeetingCreationReceipt> builder)
     {
         builder.ToTable("MeetingCreationReceipts", table => table.HasCheckConstraint("CK_MeetingCreationReceipts_StateMeeting", "(State = 'Active' AND MeetingId IS NOT NULL) OR (State = 'Deleted' AND MeetingId IS NULL)"));

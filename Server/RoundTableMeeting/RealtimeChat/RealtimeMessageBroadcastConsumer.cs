@@ -6,6 +6,16 @@ using RoundTableMeeting.Application.RealtimeChat;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>实时消息广播消费者。</summary>
+/// <param name="messages">消息仓储。</param>
+/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="notificationHub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="realtimeGate">会议实时并发访问控制。</param>
+/// <param name="meetings">会议仓储。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
+/// <param name="presence">在线状态。</param>
+/// <param name="visibility">消息可见范围仓储。</param>
+/// <param name="mapper">映射器。</param>
 public sealed class RealtimeMessageBroadcastConsumer(
     IMessageRepository messages,
     IHubContext<MeetingChatHub> hub,
@@ -15,6 +25,7 @@ public sealed class RealtimeMessageBroadcastConsumer(
     IMeetingParticipantRepository participants,
     MeetingPresenceRegistry presence, IMessageVisibilityRepository visibility, VisibleMessageMapper mapper) : IMessageEventConsumer
 {
+    /// <inheritdoc/>
     public async Task ConsumeAsync(MessageAppendedEnvelope envelope, CancellationToken cancellationToken = default)
     {
         using var sharedLease = await realtimeGate.AcquireSharedAsync(envelope.MeetingId, cancellationToken);

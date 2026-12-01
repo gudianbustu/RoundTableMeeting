@@ -23,10 +23,12 @@ function connect() {
   hub.on('meetingActivityChanged', value => listeners.forEach(listener => listener.meetingActivityChanged?.(value)))
   hub.onreconnected(ready)
   hub.onclose(schedule)
-  start()
+  // 等当前订阅周期结束后再协商，让同步撤销的订阅跳过启动。
+  queueMicrotask(start)
   return { listeners, stop() { stopped = true; clearTimeout(retry); void hub.stop().catch(() => {}) } }
 }
 const connections = new Map<string, ReturnType<typeof connect>>()
+/** 为同一账号的多个监听者复用实时连接；调用返回的清理函数移除监听，最后一个监听者退出时断开连接。 */
 export function subscribeAccountActivity(account: string, listener: Listener) {
   const connection = connections.get(account) ?? connect()
   connections.set(account, connection)

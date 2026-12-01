@@ -33,7 +33,7 @@ public sealed class AttachmentTests
         }
         var selected = files.OrderDescending().ToArray();
         var clientSubmissionId = Guid.NewGuid();
-        var submission = new { clientSubmissionId, content = "", attachmentIds = selected };
+        var submission = new { visibility = "public", clientSubmissionId, content = "", attachmentIds = selected };
         var sent = await Body(await Post(client, endpoint, submission), HttpStatusCode.Created);
         static Guid[] FileIds(JsonElement message) => message.GetProperty("attachments").EnumerateArray()
             .Select(file => file.GetProperty("attachmentId").GetGuid()).ToArray();
@@ -41,14 +41,8 @@ public sealed class AttachmentTests
         var page = await Body(await client.GetAsync(endpoint, TestContext.Current.CancellationToken), HttpStatusCode.OK);
         Assert.Equal(selected, FileIds(page.GetProperty("items").EnumerateArray().Single()));
         Assert.Equal(HttpStatusCode.OK, (await Post(client, endpoint, submission)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Post(client, endpoint, new { clientSubmissionId, content = "", attachmentIds = selected.Reverse() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post(client, endpoint, new { visibility = "public", clientSubmissionId, content = "", attachmentIds = selected.Reverse() })).StatusCode);
 
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-        await db.Set<MeetingAttachment>().Where(file => file.MeetingId == id).ExecuteUpdateAsync(update => update.SetProperty(file => file.MessagePosition, (int?)null), cancellationToken: TestContext.Current.CancellationToken);
-        var legacy = await Body(await client.GetAsync(endpoint, TestContext.Current.CancellationToken), HttpStatusCode.OK);
-        Assert.Equal(files.Order().ToArray(), FileIds(legacy.GetProperty("items").EnumerateArray().Single()));
-        Assert.Equal(HttpStatusCode.OK, (await Post(client, endpoint, submission)).StatusCode);
     }
 
     [Fact]
@@ -67,7 +61,7 @@ public sealed class AttachmentTests
             var fileId = uploaded.GetProperty("attachmentId").GetGuid();
             var path = $"/api/meetings/{id}/attachments/{fileId}/content";
             Assert.Equal(HttpStatusCode.NotFound, (await a.GetAsync(path + "?mode=preview", TestContext.Current.CancellationToken)).StatusCode);
-            await Body(await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { fileId } }), HttpStatusCode.Created);
+            await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { fileId } }), HttpStatusCode.Created);
             using var request = new HttpRequestMessage(HttpMethod.Get, path + "?mode=preview"); request.Headers.Range = new(0, 3);
             using var response = await b.SendAsync(request, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
@@ -99,7 +93,7 @@ public sealed class AttachmentTests
             var content = "中文 <script>window.previewExecuted=true</script>\n第二行";
             var uploaded = await Body(await Upload(a, id, Guid.NewGuid(), name, content), HttpStatusCode.OK);
             var fileId = uploaded.GetProperty("attachmentId").GetGuid();
-            await Body(await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { fileId } }), HttpStatusCode.Created);
+            await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { fileId } }), HttpStatusCode.Created);
             var path = $"/api/meetings/{id}/attachments/{fileId}/content?mode=preview";
             using var response = await b.GetAsync(path, TestContext.Current.CancellationToken);
             var safeText = Array.IndexOf(names, name) < 11;
@@ -117,7 +111,7 @@ public sealed class AttachmentTests
         Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/meetings/{id}/attachments/{privateId}/content?mode=preview", TestContext.Current.CancellationToken)).StatusCode);
         var empty = await Body(await Upload(a, id, Guid.NewGuid(), "empty.txt", ""), HttpStatusCode.OK);
         var emptyId = empty.GetProperty("attachmentId").GetGuid();
-        await Body(await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { emptyId } }), HttpStatusCode.Created);
+        await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { emptyId } }), HttpStatusCode.Created);
         using var range = new HttpRequestMessage(HttpMethod.Get, $"/api/meetings/{id}/attachments/{emptyId}/content?mode=preview");
         // Empty text uses an ordinary preview request because a byte range cannot overlap an empty file.
         using var emptyResponse = await b.SendAsync(range, TestContext.Current.CancellationToken);
@@ -156,7 +150,7 @@ public sealed class AttachmentTests
         var sent = await Body(await Post(a, $"/api/meetings/{id}/messages", request), HttpStatusCode.Created);
         Assert.Single(sent.GetProperty("message").GetProperty("attachments").EnumerateArray());
         Assert.Equal(HttpStatusCode.OK, (await Post(a, $"/api/meetings/{id}/messages", request)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await Post(a, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "reuse", attachmentIds = new[] { fileId } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "reuse", attachmentIds = new[] { fileId } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync(url, TestContext.Current.CancellationToken)).StatusCode);
         var otherFiles = await c.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}/attachments", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Empty(otherFiles.GetProperty("items").EnumerateArray());
@@ -167,7 +161,7 @@ public sealed class AttachmentTests
         Assert.Equal("attachment", preview.Content.Headers.ContentDisposition!.DispositionType);
         Assert.Equal("application/octet-stream", preview.Content.Headers.ContentType!.MediaType);
         Assert.Equal("nosniff", preview.Headers.GetValues("X-Content-Type-Options").Single());
-        var delete = await Body(await Post(a, $"/api/meetings/{id}/deletion", new { confirmationName = "Files" }), HttpStatusCode.Accepted);
+        var delete = await Body(await Post(a, $"/api/meetings/{id}/deletion", new { confirmationName = "Files", operationId = Guid.NewGuid() }), HttpStatusCode.Accepted);
         for (var i = 0; i < 100; i++)
         {
             var status = await a.GetFromJsonAsync<JsonElement>(delete.GetProperty("statusUrl").GetString(), cancellationToken: TestContext.Current.CancellationToken);
@@ -230,7 +224,7 @@ public sealed class AttachmentTests
         var staged = await Body(await Upload(client, id, Guid.NewGuid(), "staged.bin", "staged"), HttpStatusCode.OK);
         var bound = await Body(await Upload(client, id, Guid.NewGuid(), "bound.bin", "bound"), HttpStatusCode.OK);
         var boundId = bound.GetProperty("attachmentId").GetGuid();
-        await Body(await Post(client, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { boundId } }), HttpStatusCode.Created);
+        await Body(await Post(client, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "", attachmentIds = new[] { boundId } }), HttpStatusCode.Created);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();

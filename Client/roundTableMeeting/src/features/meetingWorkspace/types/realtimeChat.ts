@@ -17,7 +17,7 @@ export type FailedSubmission = MessageTarget & { localAttachments?: ChatAttachme
 export type PresenceSnapshot = { onlineParticipantIds: string[]; highWatermarkSequence: number }
 export type AgentActivity = {
   meetingId: string; participantId: string; state: AgentActivityState; activeTaskId?: string; failureCode?: string; changedAt: Date
-  revision?: number; reason?: string; retryExhausted?: boolean; nextRetryAt?: Date; connectionDisposition?: string
+  revision: number; reason?: string; retryExhausted?: boolean; nextRetryAt?: Date; connectionDisposition?: string
 }
 
 export type ChatScrollPosition = { atBottom: boolean; messageId?: string; offset?: number }

@@ -9,6 +9,7 @@ function avatarError(cause: unknown) {
   return new Error([error.message, ...Object.values(error.fieldErrors ?? {}).flat(), error.code].filter(Boolean).join(' '))
 }
 
+/** 获取可选头像并转换为选择器所需的数据，目录响应格式异常时抛错。 */
 export async function listAvatars(signal?: AbortSignal): Promise<AvatarChoice[]> {
   const items = await getApiClient().api.avatars.get(signal ? { options: [new AbortRequestOption(signal)] } : undefined)
     .catch(cause => { throw avatarError(cause) })
@@ -31,11 +32,15 @@ async function upload(path: string, file: File, name?: string, group?: string) {
   return response.json()
 }
 
+/** 将图片以指定名称上传到公共头像库的目标分组。 */
 export const uploadPublicAvatar = (name: string, file: File, group: string) => upload('/api/avatars', file, name, group)
+/** 将本地图片提交到当前账号的头像接口，作为个人头像使用。 */
 export const uploadPersonalAvatar = (file: File) => upload('/api/account/avatar', file)
+/** 将当前账号的头像切换为头像库中指定 ID 对应的图片。 */
 export const selectPersonalAvatar = (avatarId: string) => getApiClient().api.account.avatar.put({ avatarId })
   .catch(cause => { throw avatarError(cause) })
 
+/** 为指定会议登记 Agent 的显示名和头像，返回生成邀请指令所需的邀请密钥。 */
 export async function bindAgentAvatar(meetingId: string, displayName: string, avatarId: string) {
   const result = await getApiClient().api.meetings.byMeetingId(meetingId as never).agentInvitations.post({ displayName, avatarId })
     .catch(cause => { throw avatarError(cause) })

@@ -7,9 +7,10 @@ using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
 namespace RoundTableMeeting.Application.RealtimeChat;
 
+/// <inheritdoc/>
 public sealed class AttachmentService(ICurrentUserContext currentUser, IMeetingRepository meetings,
     IMeetingParticipantRepository participants, IMeetingAttachmentRepository attachments,
-    IMessageVisibilityRepository visibility, IUnitOfWork unitOfWork, IMeetingTransactionRunner runner,
+    IMessageVisibilityRepository visibility, IUnitOfWork unitOfWork, IMeetingTransactionService runner,
     IMeetingRealtimeGate gate, IMeetingFileTransferGate transfers, IAttachmentStore store,
     IMeetingLifecycleService lifecycle, VisibleMessageMapper mapper, TimeProvider time, MeetingAgentContext? agentContext = null)
     : IAttachmentService, IScopedDependency<IAttachmentService>
@@ -26,6 +27,7 @@ public sealed class AttachmentService(ICurrentUserContext currentUser, IMeetingR
         if (writing && participant.MembershipState == MeetingMembershipState.Left) throw new AttachmentOperationException("membership_left", 409);
         return participant;
     }
+    /// <inheritdoc/>
     public async Task<AttachmentDto> UploadAsync(Guid meetingId, Guid uploadRequestId, string name, Stream content, CancellationToken ct = default)
     {
         if (uploadRequestId == Guid.Empty || string.IsNullOrWhiteSpace(name) || name.Length > 512 || name.Any(char.IsControl))
@@ -82,6 +84,7 @@ public sealed class AttachmentService(ICurrentUserContext currentUser, IMeetingR
             }
         }
     }
+    /// <inheritdoc/>
     public async Task<AttachmentPageDto> ListAsync(Guid meetingId, MessagePageRequest request, CancellationToken ct = default)
     {
         using var lease = await (agentContext?.AcquireSharedAsync(gate, meetingId, ct) ?? gate.AcquireSharedAsync(meetingId, ct));
@@ -104,6 +107,7 @@ public sealed class AttachmentService(ICurrentUserContext currentUser, IMeetingR
         }
         return new(result, rows.Count > limit ? chosen[0].Sequence : null);
     }
+    /// <inheritdoc/>
     public async Task<AttachmentDownload> OpenAsync(Guid meetingId, Guid attachmentId, CancellationToken ct = default)
     {
         using var lease = await (agentContext?.AcquireSharedAsync(gate, meetingId, ct) ?? gate.AcquireSharedAsync(meetingId, ct));

@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface WithOperationItemRequestBuilder extends BaseRequestBuilder<WithOperationItemRequestBuilder> {
     /**
+     * 查询指定删除操作的处理进度。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingDeletionStatusDto>}
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -18,6 +19,7 @@ export interface WithOperationItemRequestBuilder extends BaseRequestBuilder<With
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingDeletionStatusDto | undefined>;
     /**
+     * 查询指定删除操作的处理进度。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

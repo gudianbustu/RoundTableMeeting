@@ -4,6 +4,16 @@ namespace RoundTableMeeting.Domain.Entities;
 
 public sealed partial class AgentReplyTask
 {
+    /// <summary>根据父任务及消息提及生成后续协作任务。</summary>
+    /// <param name="taskId">任务标识。</param>
+    /// <param name="agentParticipantId">Agent 的参会者标识。</param>
+    /// <param name="trigger">触发。</param>
+    /// <param name="mention">提及。</param>
+    /// <param name="parent">上级。</param>
+    /// <param name="candidateFromSequenceExclusive">候选范围的起始序号（不含）。</param>
+    /// <param name="replyIdempotencyKey">回复幂等键。</param>
+    /// <param name="createdAtUtc">创建时间（UTC）。</param>
+    /// <returns>Agent回复任务。</returns>
     public static AgentReplyTask CreateDerived(
         Guid taskId, Guid agentParticipantId, MeetingMessage trigger, MessageMention mention,
         AgentReplyTask parent, long candidateFromSequenceExclusive, Guid replyIdempotencyKey,

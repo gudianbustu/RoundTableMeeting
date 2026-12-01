@@ -7,4 +7,16 @@
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'RoundTableMeeting.Analyzers'">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- RTM0002 checks both missing documentation and its Chinese content. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="IsTestProject" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'RoundTableMeeting.Analyzers'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)RoundTableMeeting.Analyzers/RoundTableMeeting.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

@@ -11,6 +11,7 @@ public sealed class RequestLogPropertyEnricher : ILogEventEnricher
     /// <summary>
     /// 补充统一的结构化日志字段
     /// </summary>
+    /// <inheritdoc/>
     public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
     {
         if (logEvent.Properties.TryGetValue("StatusCode", out var statusCode))

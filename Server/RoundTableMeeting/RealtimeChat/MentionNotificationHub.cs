@@ -4,9 +4,12 @@ using RoundTableMeeting.Authentication;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>提及通知实时通信中心。</summary>
+/// <param name="presence">在线状态。</param>
 [Authorize]
 public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
 {
+    /// <inheritdoc/>
     public override async Task OnConnectedAsync()
     {
         if (!Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
@@ -19,6 +22,7 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
         await base.OnConnectedAsync();
     }
 
+    /// <inheritdoc/>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         if (Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
@@ -26,6 +30,7 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
         await base.OnDisconnectedAsync(exception);
     }
 
+    /// <summary>订阅会议活动通知。</summary>
     public Task SubscribeMeetingActivity()
     {
         if (!Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
@@ -36,5 +41,3 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
     internal static string ActivityGroup(Guid userId) => $"meeting-activity:{userId:N}";
     internal static string AccountGroup(Guid userId) => $"human-mentions:{userId:N}";
 }
-
-public sealed record HumanMentionNotification(Guid MeetingId, Guid MessageId);

@@ -37,6 +37,16 @@ try {
   const normalizeSchema = (schema) => {
     if (!schema || typeof schema !== 'object') return
     if (!('type' in schema) && schema.format === 'int64') schema.type = 'integer'
+    // Kiota 会把仅接受 null 的分支生成为能匹配任意对象的模型。
+    if (schema.oneOf?.length === 2) {
+      const nullBranch = schema.oneOf.find(item => item.nullable && item.enum?.length === 1 && item.enum[0] === null)
+      const model = schema.oneOf.find(item => typeof item.$ref === 'string')
+      if (nullBranch && model) {
+        delete schema.oneOf
+        schema.allOf = [model]
+        schema.nullable = true
+      }
+    }
     for (const value of Object.values(schema)) {
       if (Array.isArray(value)) value.forEach(normalizeSchema)
       else normalizeSchema(value)

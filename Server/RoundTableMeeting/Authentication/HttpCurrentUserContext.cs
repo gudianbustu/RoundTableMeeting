@@ -6,6 +6,7 @@ namespace RoundTableMeeting.Authentication;
 /// <summary>
 /// 从 HTTP 上下文读取当前认证用户
 /// </summary>
+/// <param name="accessor">当前 HTTP 请求上下文访问器。</param>
 public sealed class HttpCurrentUserContext(IHttpContextAccessor accessor) : ICurrentUserContext
 {
     /// <summary>

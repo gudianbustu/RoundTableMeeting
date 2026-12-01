@@ -7,9 +7,20 @@ using RoundTableMeeting.Authentication;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>会议聊天实时通信中心。</summary>
+/// <param name="subscriptions">会议聊天订阅服务。</param>
+/// <param name="presence">在线状态。</param>
+/// <param name="realtimeGate">会议实时并发访问控制。</param>
+/// <param name="timeProvider">提供当前时间的时钟。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
+/// <param name="mcp">用于处理当前 MCP 连接的会话服务。</param>
+/// <param name="accounts">账号集合。</param>
 [Authorize]
 public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null) : Hub
 {
+    /// <summary>订阅会议实时事件并取得当前快照。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <returns>会议聊天订阅。</returns>
     public async Task<MeetingChatSubscriptionDto> SubscribeMeeting(Guid meetingId)
     {
         try
@@ -47,6 +58,7 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         }
     }
 
+    /// <summary>移除当前连接的会议订阅。</summary>
     public async Task UnsubscribeMeeting()
     {
         var current = presence.Get(Context.ConnectionId);
@@ -55,6 +67,7 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         presence.UnregisterImmediately(Context.ConnectionId);
     }
 
+    /// <inheritdoc/>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var current = presence.Get(Context.ConnectionId);
@@ -65,5 +78,8 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         await base.OnDisconnectedAsync(exception);
     }
 
+    /// <summary>取得会议对应的实时通信分组。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <returns>取得会议对应的实时通信分组后返回的文本。</returns>
     public static string Group(Guid meetingId) => "meeting:" + meetingId.ToString("N");
 }

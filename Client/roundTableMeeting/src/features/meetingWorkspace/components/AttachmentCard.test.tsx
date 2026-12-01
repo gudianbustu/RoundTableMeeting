@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AttachmentCard from './AttachmentCard'
-import { AttachmentLinks } from './AttachmentControls'
+import { AttachmentLinks } from './AttachmentLinks'
 
 let intersect: IntersectionObserverCallback
 const disconnect = vi.fn()

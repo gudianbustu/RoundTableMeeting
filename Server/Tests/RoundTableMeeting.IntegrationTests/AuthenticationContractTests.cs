@@ -29,6 +29,32 @@ public sealed class AuthenticationContractTests
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
     }
 
+    [Fact]
+    public async Task RememberedLoginRequiresMatchingDeviceAccountAndCurrentPassword()
+    {
+        using var factory = new TestApplicationFactory();
+        using var browser = factory.CreateClient();
+        using var otherBrowser = factory.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+        browser.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        otherBrowser.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        var credentials = new { username = "alice", password = "test-password-alice" };
+        var issued = await browser.PostAsJsonAsync("/api/auth/remember", credentials, ct);
+        issued.EnsureSuccessStatusCode();
+        var encrypted = (await issued.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("encryptedPassword").GetString();
+        var saved = new { credentials.username, encryptedPassword = encrypted };
+
+        (await browser.PostAsync("/api/auth/logout", null, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/auth/me", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherBrowser.PostAsJsonAsync("/api/auth/remembered", saved, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsJsonAsync("/api/auth/remembered", new { username = "bob", encryptedPassword = encrypted }, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsJsonAsync("/api/auth/remembered", new { credentials.username, encryptedPassword = "broken" }, ct)).StatusCode);
+        (await browser.PostAsJsonAsync("/api/auth/remembered", saved, ct)).EnsureSuccessStatusCode();
+        (await browser.GetAsync("/api/auth/me", ct)).EnsureSuccessStatusCode();
+        (await browser.PostAsJsonAsync("/api/account/change-password", new { currentPassword = credentials.password, newPassword = "replacement-test-password" }, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsJsonAsync("/api/auth/remembered", saved, ct)).StatusCode);
+    }
+
     [Theory]
     [InlineData("http://localhost:5173/path")]
     [InlineData("http://localhost:5173/?query=value")]

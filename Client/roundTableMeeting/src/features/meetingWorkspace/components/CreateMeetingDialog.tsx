@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { createUuid } from '@/shared/utils/createUuid'
 import type { CreateMeetingInput } from '../types/meetingWorkspace'
 
+/** 收集会议资料并为一次创建操作保留请求标识，提交时一并交给上层处理。 */
 export function CreateMeetingDialog({ open, loading, onCancel, onSubmit }: { open: boolean; loading?: boolean; onCancel: () => void; onSubmit: (value: CreateMeetingInput) => void }) {
   const [form] = Form.useForm<Omit<CreateMeetingInput, 'creationRequestId'>>()
   const requestId = useRef<string | undefined>(undefined)

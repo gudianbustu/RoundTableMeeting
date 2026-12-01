@@ -7,6 +7,12 @@ using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>真人账号在线状态。</summary>
+/// <param name="scopes">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="options">实时聊天配置项。</param>
+/// <param name="clock">时钟。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class HumanAccountPresence(IServiceScopeFactory scopes, IHubContext<MeetingChatHub> hub,
     RealtimeChatOptions options, TimeProvider clock, ILogger<HumanAccountPresence> logger)
 {
@@ -19,8 +25,14 @@ public sealed class HumanAccountPresence(IServiceScopeFactory scopes, IHubContex
     private readonly ConcurrentDictionary<Guid, Session> accounts = new();
     private readonly SemaphoreSlim transitions = new(1);
 
+    /// <summary>判断用户是否存在在线连接。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>用户存在在线连接时为 true。</returns>
     public bool IsOnline(Guid? userId) => userId.HasValue && accounts.ContainsKey(userId.Value);
 
+    /// <summary>登记真人账号的在线连接并更新在线状态。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="connectionId">连接标识。</param>
     public async Task ConnectAsync(Guid userId, string connectionId)
     {
         await transitions.WaitAsync();
@@ -36,6 +48,9 @@ public sealed class HumanAccountPresence(IServiceScopeFactory scopes, IHubContex
         finally { transitions.Release(); }
     }
 
+    /// <summary>断开当前 Agent 的传输绑定。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="connectionId">连接标识。</param>
     public async Task DisconnectAsync(Guid userId, string connectionId)
     {
         await transitions.WaitAsync();
@@ -81,6 +96,10 @@ public sealed class HumanAccountPresence(IServiceScopeFactory scopes, IHubContex
         }
     }
 
+    /// <summary>读取当前在线的参会者。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="token">用于取消本次操作的令牌。</param>
+    /// <returns>标识数组。</returns>
     public async Task<Guid[]> OnlineParticipantsAsync(Guid meetingId, CancellationToken token)
     {
         using var scope = scopes.CreateScope();

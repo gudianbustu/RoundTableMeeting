@@ -29,6 +29,7 @@ public sealed class UserAccount : BaseEntity
     public bool IsAdmin { get; private set; }
 
     /// <summary>设置管理员身份，最后管理员约束由应用事务校验。</summary>
+    /// <param name="isAdmin">是否授予管理员权限。</param>
     public void SetAdministrator(bool isAdmin) => IsAdmin = isAdmin;
 
     /// <summary>账号密码哈希。</summary>
@@ -54,6 +55,9 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 校验输入并创建用户账号
     /// </summary>
+    /// <param name="username">用户名。</param>
+    /// <param name="nickname">昵称。</param>
+    /// <returns>用户账号。</returns>
     public static UserAccount Create(string username, string nickname)
     {
         var displayName = NormalizeDisplayUsername(username);
@@ -73,6 +77,7 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 初始化账号密码哈希并防止重复设置
     /// </summary>
+    /// <param name="passwordHash">密码哈希。</param>
     public void InitializePasswordHash(string passwordHash)
     {
         if (!string.IsNullOrEmpty(PasswordHash))
@@ -91,6 +96,7 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 修改账号昵称。
     /// </summary>
+    /// <param name="nickname">昵称。</param>
     public void ChangeNickname(string nickname)
     {
         Nickname = NormalizeNickname(nickname);
@@ -99,6 +105,7 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 替换已有账号的密码哈希。
     /// </summary>
+    /// <param name="passwordHash">密码哈希。</param>
     public void ReplacePasswordHash(string passwordHash)
     {
         if (string.IsNullOrWhiteSpace(passwordHash) || passwordHash.Length > 512)
@@ -112,6 +119,8 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 清理并校验用于显示的用户名
     /// </summary>
+    /// <param name="value">需要规范化的Display用户名。</param>
+    /// <returns>规范化后的Display用户名。</returns>
     public static string NormalizeDisplayUsername(string value)
     {
         if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Username is required.", nameof(value));
@@ -123,6 +132,8 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 将用户名转换为大小写不敏感的唯一比较形式
     /// </summary>
+    /// <param name="value">需要规范化的用户名。</param>
+    /// <returns>规范化后的用户名。</returns>
     public static string NormalizeUsername(string value)
     {
         var display = NormalizeDisplayUsername(value);
@@ -134,6 +145,8 @@ public sealed class UserAccount : BaseEntity
     /// <summary>
     /// 清理并校验用户昵称
     /// </summary>
+    /// <param name="value">需要规范化的昵称。</param>
+    /// <returns>规范化后的昵称。</returns>
     public static string NormalizeNickname(string value)
     {
         if (value is null) throw new ArgumentNullException(nameof(value));

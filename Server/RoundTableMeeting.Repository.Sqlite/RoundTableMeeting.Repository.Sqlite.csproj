@@ -12,8 +12,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Materal.TTA.EFRepository" />
-    <PackageReference Include="Materal.TTA.SqliteEFRepository" />
     <PackageReference Include="Materal.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

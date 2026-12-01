@@ -4,11 +4,14 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace RoundTableMeeting.Repository.Sqlite.Migrations;
 
+/// <summary>迁移数据库以支持Agent恢复状态。</summary>
 public partial class AddAgentRecoveryState : Migration
 {
     // Keep rebuilds, validation, copied data and migration history in the same EF transaction.
     // SQLite's generated rebuild script otherwise commits before replacing referenced tables.
+    /// <inheritdoc/>
     protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(UpgradeSql);
+    /// <inheritdoc/>
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(DowngradeSql);
 
     private const string UpgradeSql = """

@@ -11,12 +11,14 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface InformationRequestBuilder extends BaseRequestBuilder<InformationRequestBuilder> {
     /**
-     * @param body The request body
+     * 更新会议名称和说明。
+     * @param body 调用方提交的更新会议信息请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      */
      put(body: UpdateMeetingInformationRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
-     * @param body The request body
+     * 更新会议名称和说明。
+     * @param body 调用方提交的更新会议信息请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

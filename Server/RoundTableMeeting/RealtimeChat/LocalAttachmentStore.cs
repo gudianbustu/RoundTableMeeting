@@ -5,11 +5,15 @@ using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Application.RealtimeChat;
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>基于本地文件系统的会议附件存储。</summary>
 public sealed class LocalAttachmentStore : IAttachmentStore
 {
     private readonly string root;
     private readonly long maximum;
     private readonly ConcurrentDictionary<string, byte> active = new();
+    /// <summary>初始化基于本地文件系统的会议附件存储。</summary>
+    /// <param name="options">附件配置项配置。</param>
+    /// <param name="environment">Web宿主运行环境。</param>
     public LocalAttachmentStore(IOptions<AttachmentOptions> options, IWebHostEnvironment environment)
     {
         maximum = options.Value.MaxFileBytes;
@@ -28,6 +32,7 @@ public sealed class LocalAttachmentStore : IAttachmentStore
         if (key.Length != 32 || !Guid.TryParseExact(key, "N", out _)) throw new ArgumentException("Invalid storage key.");
         return Path.Combine(DirectoryFor(meetingId), key);
     }
+    /// <inheritdoc/>
     public async Task<StagedAttachmentFile> WriteAsync(Guid meetingId, Stream source, CancellationToken ct)
     {
         var key = Guid.NewGuid().ToString("N"); var destination = PathFor(meetingId, key); var temporary = destination + ".upload";
@@ -65,14 +70,18 @@ public sealed class LocalAttachmentStore : IAttachmentStore
         if (data.StartsWith("%PDF-"u8)) return "application/pdf";
         return "application/octet-stream";
     }
+    /// <inheritdoc/>
     public Stream Open(Guid meetingId, string key) => new FileStream(PathFor(meetingId, key), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+    /// <inheritdoc/>
     public void Delete(Guid meetingId, string key) => File.Delete(PathFor(meetingId, key));
+    /// <inheritdoc/>
     public Task DeleteMeetingAsync(Guid meetingId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested(); var directory = DirectoryFor(meetingId);
         if (Directory.Exists(directory)) Directory.Delete(directory, true);
         return Task.CompletedTask;
     }
+    /// <inheritdoc/>
     public IReadOnlyList<OrphanAttachmentFile> ListOldFiles(DateTimeOffset before)
     {
         var result = new List<OrphanAttachmentFile>();

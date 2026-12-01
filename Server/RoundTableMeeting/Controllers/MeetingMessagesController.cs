@@ -8,12 +8,20 @@ using RoundTableMeeting.RealtimeChat;
 
 namespace RoundTableMeeting.Controllers;
 
+/// <summary>提供会议消息列表相关的 HTTP 接口。</summary>
+/// <param name="history">消息历史消息服务。</param>
+/// <param name="append">消息追加消息服务。</param>
 [ApiController]
 [Authorize]
 [Route("api/meetings/{meetingId:guid}/messages")]
 [NoStoreResponse]
 public sealed class MeetingMessagesController(IMessageHistoryService history, IMessageAppendService append) : ControllerBase
 {
+    /// <summary>未读消息活动状态。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="afterSequence">起始序号（不含）。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含未读消息活动状态结果的 HTTP 响应。</returns>
     [HttpGet("~/api/meetings/{meetingId:guid}/unread-activity")]
     [ProducesResponseType(typeof(UnreadActivityDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UnreadActivity(Guid meetingId, [FromQuery] long? afterSequence, CancellationToken ct)
@@ -28,6 +36,11 @@ public sealed class MeetingMessagesController(IMessageHistoryService history, IM
         };
     }
 
+    /// <summary>读取当前参会者可见的一条消息。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="request">消息分页请求。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含读取当前参会者可见的一条消息结果的 HTTP 响应。</returns>
     [HttpGet]
     [ProducesResponseType(typeof(MessagePageDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -49,6 +62,11 @@ public sealed class MeetingMessagesController(IMessageHistoryService history, IM
         };
     }
 
+    /// <summary>接收当前用户的消息提交并返回写入结果。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="request">提交消息请求。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>包含接收当前用户的消息提交并返回写入结果结果的 HTTP 响应。</returns>
     [HttpPost]
     [RequireBrowserOrigin(true)]
     [ServiceFilter(typeof(MessageSendRateLimitFilter))]

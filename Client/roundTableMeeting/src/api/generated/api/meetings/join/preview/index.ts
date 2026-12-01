@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface PreviewRequestBuilder extends BaseRequestBuilder<PreviewRequestBuilder> {
     /**
-     * @param body The request body
+     * 预览本次加入会议的结果。
+     * @param body 调用方提交的预览加入请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<JoinPreviewDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -24,7 +25,8 @@ export interface PreviewRequestBuilder extends BaseRequestBuilder<PreviewRequest
      */
      post(body: PreviewJoinRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<JoinPreviewDto | undefined>;
     /**
-     * @param body The request body
+     * 预览本次加入会议的结果。
+     * @param body 调用方提交的预览加入请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

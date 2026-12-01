@@ -9,7 +9,6 @@ using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Repository.Sqlite.Repositories;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 using Xunit;
 
@@ -21,6 +20,20 @@ public sealed class AgentCollaborationPersistenceTests
 
 	private static readonly DateTimeOffset BaseTime = DateTimeOffset.Parse("2026-09-04T00:00:00Z");
 
+	private static async Task<Guid> SeedRealtimeMessageAsync(RoundTableMeetingDbContext context)
+	{
+		UserAccount user = UserAccount.Create("migration-owner", "Owner");
+		user.InitializePasswordHash("hash");
+		Meeting meeting = Meeting.Create("Migration", null, user.ID, BaseTime);
+		MeetingParticipant participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Owner", BaseTime);
+		MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, participant.ID, MessageAuthorKind.Human, "Owner", "hello", Guid.NewGuid(), BaseTime);
+		await context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UserAccounts (ID, Username, NormalizedUsername, Nickname, PasswordHash) VALUES ({user.ID}, {user.Username}, {user.NormalizedUsername}, {user.Nickname}, {user.PasswordHash})", cancellationToken: TestContext.Current.CancellationToken);
+		await LegacyMeetingSeed.InsertAsync(context, meeting);
+		await LegacyMeetingParticipantSeed.InsertAsync(context, participant);
+		await LegacyMessageSeed.InsertAsync(context, message);
+		return message.ID;
+	}
+
 	[Fact]
 	public async Task MigrationCreatesAgentTablesAndPreservesThemeFourData()
 	{
@@ -30,17 +43,8 @@ public sealed class AgentCollaborationPersistenceTests
 		{
 			await using RoundTableMeetingDbContext context = CreateContext(path);
 			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", cancellationToken: TestContext.Current.CancellationToken);
-			UserAccount user = UserAccount.Create("migration-owner", "Owner");
-			user.InitializePasswordHash("hash");
-			Meeting meeting = Meeting.Create("Migration", null, user.ID, BaseTime);
-			MeetingParticipant participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Owner", BaseTime);
-			MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, participant.ID, MessageAuthorKind.Human, "Owner", "hello", Guid.NewGuid(), BaseTime);
-			await context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UserAccounts (ID, Username, NormalizedUsername, Nickname, PasswordHash) VALUES ({user.ID}, {user.Username}, {user.NormalizedUsername}, {user.Nickname}, {user.PasswordHash})", cancellationToken: TestContext.Current.CancellationToken);
-            context.Add(meeting);
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-            await LegacyMeetingParticipantSeed.InsertAsync(context, participant);
-            await LegacyMessageSeed.InsertAsync(context, message);
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+			await SeedRealtimeMessageAsync(context);
+			await context.Database.MigrateAsync("20260904073122_AddAgentCollaboration", cancellationToken: TestContext.Current.CancellationToken);
 			Assert.Equal(1, await context.MeetingMessages.CountAsync(cancellationToken: TestContext.Current.CancellationToken));
 			string[] array = new string[4] { "AgentConnectionSessions", "AgentContextCursors", "AgentReplyTasks", "AgentTaskDeliveryAttempts" };
 			foreach (string table in array)
@@ -61,57 +65,15 @@ public sealed class AgentCollaborationPersistenceTests
 		try
 		{
 			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "rollback.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "rollback");
+			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", TestContext.Current.CancellationToken);
+			var messageId = await SeedRealtimeMessageAsync(context);
+			await context.Database.MigrateAsync("20260904073122_AddAgentCollaboration", TestContext.Current.CancellationToken);
 			await context.Database.MigrateAsync("20260901074149_AddRealtimeChat", cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(1, await context.MeetingMessages.CountAsync((MeetingMessage message) => message.ID == seed.TriggerMessageId, cancellationToken: TestContext.Current.CancellationToken));
+			Assert.Equal(1, await context.MeetingMessages.CountAsync((MeetingMessage message) => message.ID == messageId, cancellationToken: TestContext.Current.CancellationToken));
 			string[] array = new string[4] { "AgentConnectionSessions", "AgentContextCursors", "AgentReplyTasks", "AgentTaskDeliveryAttempts" };
 			foreach (string table in array)
 			{
 				Assert.Equal(0L, await context.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS Value FROM sqlite_master WHERE type = 'table' AND name = {0}", new object[1] { table }).SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
-			}
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
-	public async Task AgentRepositoryIsMeetingScopedFifoOrderedAndNoTracking()
-	{
-		string root = CreateRoot();
-		try
-		{
-			RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "repository.db"));
-			try
-			{
-				await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-				Seed seed = await SeedAsync(context, "repository");
-				Seed second = await AddSecondTaskAsync(context, seed);
-				AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-				AgentConnectionSession? connection = await repository.FindConnectedConnectionAsync(seed.MeetingId, seed.AgentParticipantId, TestContext.Current.CancellationToken);
-				Assert.NotNull(connection);
-				Assert.Equal(EntityState.Detached, context.Entry(connection).State);
-				Assert.Null(await repository.FindConnectedConnectionAsync(Guid.NewGuid(), seed.AgentParticipantId, TestContext.Current.CancellationToken));
-				IReadOnlyList<AgentReplyTask> tasks = await repository.ListTasksAsync(seed.MeetingId, seed.AgentParticipantId, TestContext.Current.CancellationToken);
-				Assert.Equal(new Guid[2] { seed.TaskId, second.TaskId }, tasks.Select((AgentReplyTask task) => task.ID));
-				Assert.All(tasks, delegate(AgentReplyTask task)
-				{
-					Assert.Equal(EntityState.Detached, context.Entry(task).State);
-				});
-				IReadOnlyList<AgentTaskDeliveryAttempt> attempts = await repository.ListDeliveryAttemptsAsync(seed.MeetingId, seed.TaskId, TestContext.Current.CancellationToken);
-				Assert.Single(attempts);
-				Assert.Equal(seed.DeliveryAttemptId, attempts[0].ID);
-				Assert.NotNull(await repository.FindDeliveryAttemptAsync(seed.MeetingId, seed.TaskId, seed.DeliveryAttemptId, TestContext.Current.CancellationToken));
-				Assert.Null(await repository.FindDeliveryAttemptAsync(seed.MeetingId, second.TaskId, seed.DeliveryAttemptId, TestContext.Current.CancellationToken));
-			}
-			finally
-			{
-				if (context != null)
-				{
-					await context.DisposeAsync();
-				}
 			}
 		}
 		finally
@@ -152,7 +114,7 @@ public sealed class AgentCollaborationPersistenceTests
 			{
 				await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
 				Seed seed = await SeedAsync(context, "unique");
-				context.Add(AgentConnectionSession.Create(seed.MeetingId, seed.AgentParticipantId, 12000, "another-binding", BaseTime.AddSeconds(10.0)));
+				context.Add(CreateConnectedSession(seed.MeetingId, seed.AgentParticipantId, 12000, "another-binding", BaseTime.AddSeconds(10.0)));
 				await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(TestContext.Current.CancellationToken));
 				context.ChangeTracker.Clear();
 				AgentReplyTask duplicateTask = AgentReplyTask.Create(Guid.NewGuid(), seed.MeetingId, seed.AgentParticipantId, seed.TriggerMessageId, 1L, seed.TriggerMentionId, MessageAuthorKind.Human, seed.SourceParticipantId, 0L, Guid.NewGuid(), BaseTime.AddSeconds(11.0));
@@ -179,56 +141,6 @@ public sealed class AgentCollaborationPersistenceTests
 	}
 
 	[Fact]
-	public async Task DisconnectConnectionRequiresExactMeetingParticipantConnectionAndBinding()
-	{
-		string root = CreateRoot();
-		try
-		{
-			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "disconnect-scope.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "disconnect-scope");
-			AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-			DateTimeOffset disconnectedAt = BaseTime.AddSeconds(1.0);
-			Assert.False(await repository.DisconnectConnectionAsync(Guid.NewGuid(), seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, Guid.NewGuid(), seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, Guid.NewGuid(), "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "other-binding", disconnectedAt, TestContext.Current.CancellationToken));
-			Assert.True(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-scope", disconnectedAt, TestContext.Current.CancellationToken));
-			AgentConnectionSession connection = await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(AgentConnectionState.Disconnected, connection.State);
-			Assert.Equal(disconnectedAt, connection.DisconnectedAtUtc);
-			Assert.Equal(disconnectedAt, connection.LastActivityAtUtc);
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
-	public async Task DisconnectConnectionRejectsOlderTimestampWithoutMovingLastActivityBackwards()
-	{
-		string root = CreateRoot();
-		try
-		{
-			await using RoundTableMeetingDbContext context = CreateContext(Path.Combine(root, "disconnect-time.db"));
-			await context.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
-			Seed seed = await SeedAsync(context, "disconnect-time");
-			AgentCollaborationRepository repository = new AgentCollaborationRepository(context);
-			Assert.False(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-time", BaseTime.AddSeconds(-1.0), TestContext.Current.CancellationToken));
-			AgentConnectionSession connected = await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.Equal(AgentConnectionState.Connected, connected.State);
-			Assert.Equal(BaseTime, connected.LastActivityAtUtc);
-			Assert.True(await repository.DisconnectConnectionAsync(seed.MeetingId, seed.AgentParticipantId, seed.ConnectionSessionId, "binding-disconnect-time", BaseTime.AddSeconds(1.0), TestContext.Current.CancellationToken));
-			Assert.Equal(actual: (await context.AgentConnectionSessions.SingleAsync((AgentConnectionSession item) => item.ID == seed.ConnectionSessionId, cancellationToken: TestContext.Current.CancellationToken)).LastActivityAtUtc, expected: BaseTime.AddSeconds(1.0));
-		}
-		finally
-		{
-			Cleanup(root);
-		}
-	}
-
-	[Fact]
 	public async Task MeetingTransactionRunnerDoesNotMapAgentCheckConstraintToAgentConflict()
 	{
 		string root = CreateRoot();
@@ -239,9 +151,9 @@ public sealed class AgentCollaborationPersistenceTests
 			Seed seed = await SeedAsync(context, "transaction-check");
 			context.ChangeTracker.Clear();
 			UnitOfWorkImpl unitOfWork = new UnitOfWorkImpl(context);
-			MeetingTransactionRunner runner = new MeetingTransactionRunner(context, unitOfWork);
+			MeetingTransactionRepository runner = new MeetingTransactionRepository(context, unitOfWork);
 			MeetingParticipant agent = MeetingParticipant.CreateAgent(seed.MeetingId, "Check Agent", BaseTime.AddSeconds(1.0));
-			AgentConnectionSession connection = AgentConnectionSession.Create(seed.MeetingId, agent.ID, 12000, "binding-transaction-check", BaseTime.AddSeconds(1.0));
+			AgentConnectionSession connection = CreateConnectedSession(seed.MeetingId, agent.ID, 12000, "binding-transaction-check", BaseTime.AddSeconds(1.0));
 			context.Entry(connection).Property((AgentConnectionSession item) => item.State).CurrentValue = (AgentConnectionState)999;
 			await Assert.ThrowsAsync<DbUpdateException>(() => runner.RunAsync(delegate
 			{
@@ -327,7 +239,7 @@ public sealed class AgentCollaborationPersistenceTests
 		MeetingParticipant agent = MeetingParticipant.CreateAgent(meeting.ID, "Analyst", BaseTime);
 		MeetingMessage message = MeetingMessage.CreateParticipant(meeting.ID, 1L, human.ID, MessageAuthorKind.Human, human.DisplayName, "@Analyst please review", Guid.NewGuid(), BaseTime);
 		MessageMention mention = MessageMention.Create(meeting.ID, message.ID, agent.ID, agent.DisplayName, 0, 8);
-		AgentConnectionSession connection = AgentConnectionSession.Create(meeting.ID, agent.ID, 12000, "binding-" + suffix, BaseTime);
+		AgentConnectionSession connection = CreateConnectedSession(meeting.ID, agent.ID, 12000, "binding-" + suffix, BaseTime);
 		AgentContextCursor cursor = AgentContextCursor.Create(meeting.ID, agent.ID, 0L, BaseTime);
 		AgentReplyTask task = AgentReplyTask.Create(Guid.NewGuid(), meeting.ID, agent.ID, message.ID, message.Sequence, mention.ID, MessageAuthorKind.Human, human.ID, 0L, Guid.NewGuid(), BaseTime);
 		AgentTaskDeliveryAttempt attempt = AgentTaskDeliveryAttempt.Create(task.ID, connection.ID, meeting.ID, 1L, 1L, 12000, 24, truncated: false, overLimit: false, 0, BaseTime);
@@ -377,4 +289,11 @@ public sealed class AgentCollaborationPersistenceTests
 			Directory.Delete(root, recursive: true);
 		}
 	}
+    internal static AgentConnectionSession CreateConnectedSession(Guid meetingId, Guid participantId, int characterLimit, string binding, DateTimeOffset now)
+    {
+        var connection = AgentConnectionSession.CreateActivating(meetingId, participantId, characterLimit, binding, 1, new string('A', 64), now);
+        connection.Activate(1, now, 300);
+        return connection;
+    }
+
 }

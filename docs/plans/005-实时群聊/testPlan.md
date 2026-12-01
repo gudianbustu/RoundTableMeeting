@@ -53,7 +53,7 @@
 | 停用旧任务驱动 | CurrentProtocolStopsTaskDispatchAndPreservesHistoricalPendingDelivery；运行目录仅实时消费者，历史待处理任务不被领取，旧/mcp返回426 |
 | 回归与构建 | 当前协议范围集成161/161通过；前端178/178通过；领域61/61、应用68/68、架构17/17、仓储173/173；Node24类型检查与生产构建通过 |
 
-集成汇总采用 `FullyQualifiedName!~McpAgentContractTests&FullyQualifiedName!~AgentMentionTaskConsumerTests`，只排除已停用公开MCP/任务分配链路的两组旧协议契约；没有排除当前消息、附件或生命周期用例。TRX已逐组核对：私聊3、附件7、生命周期4、实时契约7、历史兼容5均包含于161项结果中。
+消息、附件和生命周期集成测试随 Server 的默认测试入口执行。协议切换测试保留对历史待处理投递的断言。
 
 ### 附件预览专项结果
 
@@ -69,7 +69,7 @@
 | 窄窗口 | 实际501px视口下，宽图、WebP、JPEG、文本和PDF均保持在弹窗与视口内；不据此宣称物理手机验收 |
 | 后端回归 | 文本类型与安全响应头、未绑定不可读、空文本专项集成测试通过；已有消息权限回归证据继续有效 |
 
-未宣称完成：原生 MCP 及人类/Agent 组合见 006、008；完整滚动/图片尺寸变化、窄屏体验依赖第4批；物理磁盘满、强制进程崩溃及跨平台文件系统组合依赖第5批。旧McpAgentContractTests与AgentMentionTaskConsumerTests描述已停用的MCP/任务分配链路，不作为当前Web协议通过证据。MultiAgentAllocationScaleTests与MultiAgentMigratedEventConsumerTests使用测试专用消费者注册及旧模式种子，5项已通过；生产注册未恢复。新增切换测试确认仅实时消费者运行、历史任务待处理项不被领取且/mcp返回426。未修改共享运行库或进行部署验收。
+未宣称完成：原生 MCP 及人类/Agent 组合见 006、008；完整滚动/图片尺寸变化、窄屏体验依赖第4批；物理磁盘满、强制进程崩溃及跨平台文件系统组合依赖第5批。协议切换测试确认仅实时消费者运行，历史任务待处理项不被领取。未修改共享运行库或进行部署验收。
 
 ## 5. 图片消息与附件卡片验收
 

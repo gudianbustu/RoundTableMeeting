@@ -4,9 +4,12 @@
 // @ts-ignore
 import { createUntypedNodeFromDiscriminatorValue, type AdditionalDataHolder, type ApiError, type Guid, type Parsable, type ParseNode, type SerializationWriter, type UntypedNode } from '@microsoft/kiota-abstractions';
 
+/**
+ * 扩展 RFC 7807 问题详情响应
+ */
 export interface ApiProblemDetails extends AdditionalDataHolder, ApiError, Parsable {
     /**
-     * The code property
+     * 机器可读的 API 错误码
      */
     code?: string | null;
     /**
@@ -14,7 +17,7 @@ export interface ApiProblemDetails extends AdditionalDataHolder, ApiError, Parsa
      */
     detail?: string | null;
     /**
-     * The errors property
+     * 按请求字段索引的校验错误
      */
     errors?: ApiProblemDetails_errors | null;
     /**
@@ -30,7 +33,7 @@ export interface ApiProblemDetails extends AdditionalDataHolder, ApiError, Parsa
      */
     title?: string | null;
     /**
-     * The traceId property
+     * 客户端报告问题时使用的追踪标识
      */
     traceId?: string | null;
     /**
@@ -38,131 +41,161 @@ export interface ApiProblemDetails extends AdditionalDataHolder, ApiError, Parsa
      */
     type?: string | null;
 }
+/**
+ * 按请求字段索引的校验错误
+ */
 export interface ApiProblemDetails_errors extends AdditionalDataHolder, Parsable {
 }
+/**
+ * 描述附件的数据。
+ */
 export interface AttachmentDto extends AdditionalDataHolder, Parsable {
     /**
-     * The attachmentId property
+     * 附件标识。
      */
     attachmentId?: Guid | null;
     /**
-     * The mediaType property
+     * 媒体类型。
      */
     mediaType?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
     /**
-     * The sizeBytes property
+     * 大小字节数。
      */
     sizeBytes?: number | null;
     /**
-     * The state property
+     * 状态。
      */
     state?: string | null;
 }
+/**
+ * 描述附件列表条目的数据。
+ */
 export interface AttachmentListItemDto extends AdditionalDataHolder, Parsable {
     /**
-     * The attachment property
+     * 描述附件的数据。
      */
     attachment?: AttachmentDto | null;
     /**
-     * The author property
+     * 描述消息发送者的数据。
      */
     author?: MessageAuthorDto | null;
     /**
-     * The createdAt property
+     * 记录已创建时间。
      */
     createdAt?: Date | null;
     /**
-     * The messageId property
+     * 消息标识。
      */
     messageId?: Guid | null;
     /**
-     * The sequence property
+     * 序号。
      */
     sequence?: number | null;
 }
+/**
+ * 描述附件分页的数据。
+ */
 export interface AttachmentPageDto extends AdditionalDataHolder, Parsable {
     /**
-     * The items property
+     * 条目列表。
      */
     items?: AttachmentListItemDto[] | null;
     /**
-     * The nextBeforeSequence property
+     * 向更早消息翻页使用的上界序号。
      */
     nextBeforeSequence?: number | null;
 }
+/**
+ * 头像条目。
+ */
 export interface AvatarEntry extends AdditionalDataHolder, Parsable {
     /**
-     * The category property
+     * 分类。
      */
     category?: string | null;
     /**
-     * The id property
+     * 标识。
      */
     id?: string | null;
     /**
-     * The imageUrl property
+     * 图片地址。
      */
     imageUrl?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
 }
+/**
+ * 头像分组。
+ */
 export interface AvatarGroup extends AdditionalDataHolder, Parsable {
     /**
-     * The items property
+     * 条目列表。
      */
     items?: AvatarEntry[] | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
 }
+/**
+ * 调用方提交的头像邀请请求参数。
+ */
 export interface AvatarInvitationRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarId property
+     * 头像标识。
      */
     avatarId?: string | null;
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
 }
+/**
+ * 头像邀请结果。
+ */
 export interface AvatarInvitationResult extends AdditionalDataHolder, Parsable {
     /**
-     * The invitationKey property
+     * 邀请密钥。
      */
     invitationKey?: string | null;
 }
+/**
+ * 调用方提交的变更密码请求参数。
+ */
 export interface ChangePasswordRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The currentPassword property
+     * 当前密码。
      */
     currentPassword?: string | null;
     /**
-     * The newPassword property
+     * 新密码。
      */
     newPassword?: string | null;
 }
+/**
+ * 描述通信支持的通信能力的数据。
+ */
 export interface CommunicationCapabilitiesDto extends AdditionalDataHolder, Parsable {
     /**
-     * The maxFileBytes property
+     * 单个文件允许的最大字节数。
      */
     maxFileBytes?: number | null;
     /**
-     * The privateMessages property
+     * 私聊消息。
      */
     privateMessages?: boolean | null;
     /**
-     * The protocolVersion property
+     * 协议版本。
      */
     protocolVersion?: string | null;
     /**
-     * The sizeUnit property
+     * 大小采用的计量单位。
      */
     sizeUnit?: string | null;
 }
@@ -436,31 +469,37 @@ export function createMeetingMembershipDtoFromDiscriminatorValue(parseNode: Pars
 export function createMeetingPermissionsDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoMeetingPermissionsDto;
 }
+/**
+ * 调用方提交的创建会议请求参数。
+ */
 export interface CreateMeetingRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The creationRequestId property
+     * 发起创建操作时使用的幂等请求标识。
      */
     creationRequestId?: Guid | null;
     /**
-     * The description property
+     * 说明。
      */
     description?: string | null;
     /**
-     * The initialDiscussionMode property
+     * 初始讨论模式。
      */
     initialDiscussionMode?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
 }
+/**
+ * 描述创建会议结果的数据。
+ */
 export interface CreateMeetingResultDto extends AdditionalDataHolder, Parsable {
     /**
-     * The invitation property
+     * 描述会议邀请的数据。
      */
     invitation?: MeetingInvitationDto | null;
     /**
-     * The meeting property
+     * 描述会议详情的数据。
      */
     meeting?: MeetingDetailsDto | null;
 }
@@ -535,6 +574,24 @@ export function createParticipantDtoFromDiscriminatorValue(parseNode: ParseNode 
 // @ts-ignore
 export function createPreviewJoinRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoPreviewJoinRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {RememberedLoginRequest}
+ */
+// @ts-ignore
+export function createRememberedLoginRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoRememberedLoginRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {RememberLoginResult}
+ */
+// @ts-ignore
+export function createRememberLoginResultFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoRememberLoginResult;
 }
 /**
  * Creates a new instance of the appropriate class based on discriminator value
@@ -653,13 +710,16 @@ export function createUpdateMeetingInformationRequestFromDiscriminatorValue(pars
 export function createUpdateNicknameRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoUpdateNicknameRequest;
 }
+/**
+ * 创建测试账号的输入。
+ */
 export interface CreateUserRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The nickname property
+     * 昵称。
      */
     nickname?: string | null;
     /**
-     * The username property
+     * 用户名。
      */
     username?: string | null;
 }
@@ -672,41 +732,50 @@ export interface CreateUserRequest extends AdditionalDataHolder, Parsable {
 export function createUserSummaryDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoUserSummaryDto;
 }
+/**
+ * 表示提供给客户端的当前用户信息
+ */
 export interface CurrentUserDto extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarUrl property
+     * 头像地址。
      */
     avatarUrl?: string | null;
     /**
-     * The isAdmin property
+     * 是否为管理员。
      */
     isAdmin?: boolean | null;
     /**
-     * The nickname property
+     * 昵称。
      */
     nickname?: string | null;
     /**
-     * The userId property
+     * 用户标识。
      */
     userId?: Guid | null;
     /**
-     * The username property
+     * 用户名。
      */
     username?: string | null;
 }
+/**
+ * 表示数据库可用性状态
+ */
 export interface DatabaseStatusDto extends AdditionalDataHolder, Parsable {
     /**
-     * The status property
+     * 状态。
      */
     status?: string | null;
 }
+/**
+ * 调用方提交的删除会议请求参数。
+ */
 export interface DeleteMeetingRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The confirmationName property
+     * 用于确认删除的会议名称。
      */
     confirmationName?: string | null;
     /**
-     * The operationId property
+     * 用于识别重复操作的标识。
      */
     operationId?: Guid | null;
 }
@@ -1020,8 +1089,6 @@ export function deserializeIntoMeetingDeletionStatusDto(meetingDeletionStatusDto
 // @ts-ignore
 export function deserializeIntoMeetingDetailsDto(meetingDetailsDto: Partial<MeetingDetailsDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
-        "canDelete": n => { meetingDetailsDto.canDelete = n.getBooleanValue(); },
-        "canManageInvitation": n => { meetingDetailsDto.canManageInvitation = n.getBooleanValue(); },
         "createdAt": n => { meetingDetailsDto.createdAt = n.getDateValue(); },
         "currentParticipant": n => { meetingDetailsDto.currentParticipant = n.getObjectValue<ParticipantDto>(createParticipantDtoFromDiscriminatorValue); },
         "description": n => { meetingDetailsDto.description = n.getStringValue(); },
@@ -1248,6 +1315,30 @@ export function deserializeIntoPreviewJoinRequest(previewJoinRequest: Partial<Pr
 }
 /**
  * The deserialization information for the current model
+ * @param RememberedLoginRequest The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoRememberedLoginRequest(rememberedLoginRequest: Partial<RememberedLoginRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "encryptedPassword": n => { rememberedLoginRequest.encryptedPassword = n.getStringValue(); },
+        "username": n => { rememberedLoginRequest.username = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param RememberLoginResult The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoRememberLoginResult(rememberLoginResult: Partial<RememberLoginResult> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "encryptedPassword": n => { rememberLoginResult.encryptedPassword = n.getStringValue(); },
+        "user": n => { rememberLoginResult.user = n.getObjectValue<CurrentUserDto>(createCurrentUserDtoFromDiscriminatorValue); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param RenameMeetingParticipantRequest The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -1419,113 +1510,126 @@ export function deserializeIntoUserSummaryDto(userSummaryDto: Partial<UserSummar
         "username": n => { userSummaryDto.username = n.getStringValue(); },
     }
 }
+/**
+ * 调用方提交的加入会议请求参数。
+ */
 export interface JoinMeetingRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
     /**
-     * The meetingCode property
+     * 入会码。
      */
     meetingCode?: string | null;
 }
+/**
+ * 描述加入预览的数据。
+ */
 export interface JoinPreviewDto extends AdditionalDataHolder, Parsable {
     /**
-     * The alreadyJoined property
+     * 是否已经加入会议。
      */
     alreadyJoined?: boolean | null;
     /**
-     * The defaultDisplayName property
+     * 默认显示名。
      */
     defaultDisplayName?: string | null;
     /**
-     * The description property
+     * 说明。
      */
     description?: string | null;
     /**
-     * The existingDisplayName property
+     * 已存在的显示名。
      */
     existingDisplayName?: string | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The meetingName property
+     * 会议名称。
      */
     meetingName?: string | null;
 }
+/**
+ * 调用方提交的离开会议请求参数。
+ */
 export interface LeaveMeetingRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The operationId property
+     * 用于识别重复操作的标识。
      */
     operationId?: Guid | null;
 }
+/**
+ * 头像库编辑操作。
+ */
 export interface LibraryEdit extends AdditionalDataHolder, Parsable {
     /**
-     * The action property
+     * 要执行的操作。
      */
     action?: string | null;
     /**
-     * The after property
+     * 查询的下界。
      */
     after?: boolean | null;
     /**
-     * The direction property
+     * 方向。
      */
     direction?: number | null;
     /**
-     * The group property
+     * 分组。
      */
     group?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
     /**
-     * The target property
+     * 目标。
      */
     target?: string | null;
 }
+/**
+ * 表示登录端点接收的凭据
+ */
 export interface LoginRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The password property
+     * 获取仅用于本次认证的密码明文
      */
     password?: string | null;
     /**
-     * The username property
+     * 获取登录用户名
      */
     username?: string | null;
 }
+/**
+ * 描述会议删除状态的数据。
+ */
 export interface MeetingDeletionStatusDto extends AdditionalDataHolder, Parsable {
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The operationId property
+     * 用于识别重复操作的标识。
      */
     operationId?: Guid | null;
     /**
-     * The status property
+     * 状态。
      */
     status?: string | null;
     /**
-     * The statusUrl property
+     * 状态地址。
      */
     statusUrl?: string | null;
 }
+/**
+ * 描述会议详情的数据。
+ */
 export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
     /**
-     * The canDelete property
-     */
-    canDelete?: boolean | null;
-    /**
-     * The canManageInvitation property
-     */
-    canManageInvitation?: boolean | null;
-    /**
-     * The createdAt property
+     * 记录已创建时间。
      */
     createdAt?: Date | null;
     /**
@@ -1533,91 +1637,103 @@ export interface MeetingDetailsDto extends AdditionalDataHolder, Parsable {
      */
     currentParticipant?: ParticipantDto | null;
     /**
-     * The description property
+     * 说明。
      */
     description?: string | null;
     /**
-     * The freeDiscussion property
+     * 是否启用自由讨论。
      */
     freeDiscussion?: boolean | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The membershipState property
+     * 成员关系状态。
      */
     membershipState?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
     /**
-     * The participants property
+     * 参会者列表。
      */
     participants?: ParticipantDto[] | null;
     /**
-     * The permissions property
+     * 描述会议权限的数据。
      */
     permissions?: MeetingPermissionsDto | null;
 }
+/**
+ * 描述会议邀请的数据。
+ */
 export interface MeetingInvitationDto extends AdditionalDataHolder, Parsable {
     /**
-     * The meetingCode property
+     * 入会码。
      */
     meetingCode?: string | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The publicSiteUrl property
+     * 公开站点地址。
      */
     publicSiteUrl?: string | null;
 }
+/**
+ * 描述会议生命周期状态的数据。
+ */
 export interface MeetingLifecycleStatusDto extends AdditionalDataHolder, Parsable {
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The status property
+     * 状态。
      */
     status?: string | null;
 }
+/**
+ * 调用方提交的会议生命周期状态请求参数。
+ */
 export interface MeetingLifecycleStatusRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The lifecycleProof property
+     * 生命周期凭据。
      */
     lifecycleProof?: string | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
 }
+/**
+ * 描述会议列表条目的数据。
+ */
 export interface MeetingListItemDto extends AdditionalDataHolder, Parsable {
     /**
-     * The isCreator property
+     * 是否为创建者。
      */
     isCreator?: boolean | null;
     /**
-     * The joinedAt property
+     * 已加入会议时间。
      */
     joinedAt?: Date | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The membershipState property
+     * 成员关系状态。
      */
     membershipState?: string | null;
     /**
-     * The myDisplayName property
+     * 当前用户的显示名。
      */
     myDisplayName?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
     /**
@@ -1625,138 +1741,153 @@ export interface MeetingListItemDto extends AdditionalDataHolder, Parsable {
      */
     permissions?: MeetingPermissionsDto | null;
 }
+/**
+ * 描述会议成员关系的数据。
+ */
 export interface MeetingMembershipDto extends AdditionalDataHolder, Parsable {
     /**
-     * The membershipRevision property
+     * 成员关系修订号。
      */
     membershipRevision?: number | null;
     /**
-     * The membershipState property
+     * 成员关系状态。
      */
     membershipState?: string | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
     /**
-     * The visibleThroughSequence property
+     * 成员可见的最后序号。
      */
     visibleThroughSequence?: number | null;
 }
+/**
+ * 描述会议权限的数据。
+ */
 export interface MeetingPermissionsDto extends AdditionalDataHolder, Parsable {
     /**
-     * The canDelete property
+     * 当前用户能否删除会议。
      */
     canDelete?: boolean | null;
     /**
-     * The canEdit property
+     * 当前用户能否修改会议信息。
      */
     canEdit?: boolean | null;
     /**
-     * The canInvite property
+     * 当前用户能否发出邀请。
      */
     canInvite?: boolean | null;
     /**
-     * The canLeave property
+     * 当前身份能否离会。
      */
     canLeave?: boolean | null;
     /**
-     * The canReadHistory property
+     * 当前参会者能否查阅历史消息。
      */
     canReadHistory?: boolean | null;
     /**
-     * The canSend property
+     * 当前参会者能否发送消息。
      */
     canSend?: boolean | null;
     /**
-     * The canSubscribe property
+     * 当前连接能否订阅会议事件。
      */
     canSubscribe?: boolean | null;
     /**
-     * The membershipRevision property
+     * 成员关系修订号。
      */
     membershipRevision?: number | null;
     /**
-     * The visibleThroughSequence property
+     * 成员可见的最后序号。
      */
     visibleThroughSequence?: number | null;
 }
+/**
+ * 描述提及候选的数据。
+ */
 export interface MentionCandidateDto extends AdditionalDataHolder, Parsable {
     /**
-     * The length property
+     * 长度。
      */
     length?: number | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
     /**
-     * The startOffset property
+     * 起始偏移量。
      */
     startOffset?: number | null;
 }
+/**
+ * 描述消息发送者的数据。
+ */
 export interface MessageAuthorDto extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarColorSlot property
+     * 头像颜色槽位。
      */
     avatarColorSlot?: UntypedNode | null;
     /**
-     * The avatarUrl property
+     * 头像地址。
      */
     avatarUrl?: string | null;
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
     /**
-     * The kind property
+     * 消息发送者类别的取值。
      */
     kind?: MessageAuthorKind | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
 }
 export type MessageAuthorKind = (typeof MessageAuthorKindObject)[keyof typeof MessageAuthorKindObject];
+/**
+ * 描述消息的数据。
+ */
 export interface MessageDto extends AdditionalDataHolder, Parsable {
     /**
-     * The attachments property
+     * 附件列表。
      */
     attachments?: AttachmentDto[] | null;
     /**
-     * The author property
+     * 描述消息发送者的数据。
      */
     author?: MessageAuthorDto | null;
     /**
-     * The content property
+     * 正文。
      */
     content?: string | null;
     /**
-     * The createdAt property
+     * 记录已创建时间。
      */
     createdAt?: Date | null;
     /**
-     * The meetingId property
+     * 会议标识。
      */
     meetingId?: Guid | null;
     /**
-     * The mentions property
+     * 提及记录。
      */
     mentions?: MessageMentionDto[] | null;
     /**
-     * The messageId property
+     * 消息标识。
      */
     messageId?: Guid | null;
     /**
-     * The offsetUnit property
+     * 正文偏移量采用的计量单位。
      */
     offsetUnit?: string | null;
     /**
-     * The optionalAgentResponse property
+     * 是否允许 Agent 自行决定是否回复。
      */
     optionalAgentResponse?: boolean | null;
     /**
-     * The originalTextAttachmentId property
+     * 保存完整正文的附件标识。
      */
     originalTextAttachmentId?: Guid | null;
     /**
@@ -1764,140 +1895,190 @@ export interface MessageDto extends AdditionalDataHolder, Parsable {
      */
     recipient?: MessageRecipientDto | null;
     /**
-     * The replyToMessageId property
+     * 被回复的消息标识。
      */
     replyToMessageId?: Guid | null;
     /**
-     * The sequence property
+     * 序号。
      */
     sequence?: number | null;
     /**
-     * The visibility property
+     * 可见范围。
      */
     visibility?: string | null;
 }
+/**
+ * 描述消息正文中的参会者提及的数据。
+ */
 export interface MessageMentionDto extends AdditionalDataHolder, Parsable {
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
     /**
-     * The length property
+     * 长度。
      */
     length?: number | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
     /**
-     * The startOffset property
+     * 起始偏移量。
      */
     startOffset?: number | null;
 }
+/**
+ * 描述消息分页的数据。
+ */
 export interface MessagePageDto extends AdditionalDataHolder, Parsable {
     /**
-     * The firstSequence property
+     * 首个序号。
      */
     firstSequence?: number | null;
     /**
-     * The hasMoreAfter property
+     * 当前结果之后是否还有消息。
      */
     hasMoreAfter?: boolean | null;
     /**
-     * The hasMoreBefore property
+     * 当前结果之前是否还有消息。
      */
     hasMoreBefore?: boolean | null;
     /**
-     * The items property
+     * 条目列表。
      */
     items?: MessageDto[] | null;
     /**
-     * The lastSequence property
+     * 最后一个序号。
      */
     lastSequence?: number | null;
     /**
-     * The nextAfterSequence property
+     * 向后续消息翻页使用的起始序号。
      */
     nextAfterSequence?: number | null;
     /**
-     * The nextBeforeSequence property
+     * 向更早消息翻页使用的上界序号。
      */
     nextBeforeSequence?: number | null;
     /**
-     * The visibleThroughSequence property
+     * 成员可见的最后序号。
      */
     visibleThroughSequence?: number | null;
 }
+/**
+ * 描述消息接收者的数据。
+ */
 export interface MessageRecipientDto extends AdditionalDataHolder, Parsable {
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
 }
+/**
+ * 描述参会者的数据。
+ */
 export interface ParticipantDto extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarColorSlot property
+     * 头像颜色槽位。
      */
     avatarColorSlot?: UntypedNode | null;
     /**
-     * The avatarUrl property
+     * 头像地址。
      */
     avatarUrl?: string | null;
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
     /**
-     * The isCreator property
+     * 是否为创建者。
      */
     isCreator?: boolean | null;
     /**
-     * The isCurrentUser property
+     * 是否为当前用户。
      */
     isCurrentUser?: boolean | null;
     /**
-     * The joinedAt property
+     * 已加入会议时间。
      */
     joinedAt?: Date | null;
     /**
-     * The membershipState property
+     * 成员关系状态。
      */
     membershipState?: string | null;
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
     /**
-     * The type property
+     * 参会者类别的取值。
      */
     type?: ParticipantKind | null;
 }
 export type ParticipantKind = (typeof ParticipantKindObject)[keyof typeof ParticipantKindObject];
+/**
+ * 调用方提交的预览加入请求参数。
+ */
 export interface PreviewJoinRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The meetingCode property
+     * 入会码。
      */
     meetingCode?: string | null;
 }
+/**
+ * 使用本浏览器保存的密码密文登录。
+ */
+export interface RememberedLoginRequest extends AdditionalDataHolder, Parsable {
+    /**
+     * 密码密文。
+     */
+    encryptedPassword?: string | null;
+    /**
+     * 保存的用户名。
+     */
+    username?: string | null;
+}
+/**
+ * 返回本次登录用户和供下次登录使用的限时密码密文。
+ */
+export interface RememberLoginResult extends AdditionalDataHolder, Parsable {
+    /**
+     * 密码密文。
+     */
+    encryptedPassword?: string | null;
+    /**
+     * 表示提供给客户端的当前用户信息
+     */
+    user?: CurrentUserDto | null;
+}
+/**
+ * 调用方提交的重命名会议中的参会身份及成员状态请求参数。
+ */
 export interface RenameMeetingParticipantRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The displayName property
+     * 显示名。
      */
     displayName?: string | null;
 }
+/**
+ * 调用方提交的选择头像请求参数。
+ */
 export interface SelectAvatarRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarId property
+     * 头像标识。
      */
     avatarId?: string | null;
 }
+/**
+ * 已选头像结果。
+ */
 export interface SelectedAvatarResult extends AdditionalDataHolder, Parsable {
     /**
-     * The avatarUrl property
+     * 头像地址。
      */
     avatarUrl?: string | null;
 }
@@ -2235,8 +2416,6 @@ export function serializeMeetingDeletionStatusDto(writer: SerializationWriter, m
 // @ts-ignore
 export function serializeMeetingDetailsDto(writer: SerializationWriter, meetingDetailsDto: Partial<MeetingDetailsDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!meetingDetailsDto || isSerializingDerivedType) { return; }
-    writer.writeBooleanValue("canDelete", meetingDetailsDto.canDelete);
-    writer.writeBooleanValue("canManageInvitation", meetingDetailsDto.canManageInvitation);
     writer.writeDateValue("createdAt", meetingDetailsDto.createdAt);
     writer.writeObjectValue<ParticipantDto>("currentParticipant", meetingDetailsDto.currentParticipant, serializeParticipantDto);
     writer.writeStringValue("description", meetingDetailsDto.description);
@@ -2478,6 +2657,32 @@ export function serializePreviewJoinRequest(writer: SerializationWriter, preview
 /**
  * Serializes information the current object
  * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param RememberedLoginRequest The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeRememberedLoginRequest(writer: SerializationWriter, rememberedLoginRequest: Partial<RememberedLoginRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!rememberedLoginRequest || isSerializingDerivedType) { return; }
+    writer.writeStringValue("encryptedPassword", rememberedLoginRequest.encryptedPassword);
+    writer.writeStringValue("username", rememberedLoginRequest.username);
+    writer.writeAdditionalData(rememberedLoginRequest.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param RememberLoginResult The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeRememberLoginResult(writer: SerializationWriter, rememberLoginResult: Partial<RememberLoginResult> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!rememberLoginResult || isSerializingDerivedType) { return; }
+    writer.writeStringValue("encryptedPassword", rememberLoginResult.encryptedPassword);
+    writer.writeObjectValue<CurrentUserDto>("user", rememberLoginResult.user, serializeCurrentUserDto);
+    writer.writeAdditionalData(rememberLoginResult.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
  * @param RenameMeetingParticipantRequest The instance to serialize from.
  * @param writer Serialization writer to use to serialize this model
  */
@@ -2662,153 +2867,192 @@ export function serializeUserSummaryDto(writer: SerializationWriter, userSummary
     writer.writeStringValue("username", userSummaryDto.username);
     writer.writeAdditionalData(userSummaryDto.additionalData);
 }
+/**
+ * 调用方提交的设置讨论模式请求参数。
+ */
 export interface SetDiscussionModeRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The mode property
+     * 模式。
      */
     mode?: string | null;
 }
+/**
+ * 描述提交状态的数据。
+ */
 export interface SubmissionStatusDto extends AdditionalDataHolder, Parsable {
     /**
      * The message property
      */
     message?: MessageDto | null;
     /**
-     * The status property
+     * 状态。
      */
     status?: string | null;
 }
+/**
+ * 调用方提交的提交消息请求参数。
+ */
 export interface SubmitMessageRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The attachmentIds property
+     * 随消息提交的附件标识列表。
      */
     attachmentIds?: Guid[] | null;
     /**
-     * The clientSubmissionId property
+     * 客户端为本次提交分配的幂等标识。
      */
     clientSubmissionId?: Guid | null;
     /**
-     * The content property
+     * 正文。
      */
     content?: string | null;
     /**
-     * The mentionCandidates property
+     * 提及候选项。
      */
     mentionCandidates?: MentionCandidateDto[] | null;
     /**
-     * The recipientParticipantId property
+     * 接收者参会者标识。
      */
     recipientParticipantId?: Guid | null;
     /**
-     * The replyToMessageId property
+     * 被回复的消息标识。
      */
     replyToMessageId?: Guid | null;
     /**
-     * The visibility property
+     * 可见范围。
      */
     visibility?: string | null;
 }
+/**
+ * 描述提交消息结果的数据。
+ */
 export interface SubmitMessageResultDto extends AdditionalDataHolder, Parsable {
     /**
-     * The message property
+     * 描述消息的数据。
      */
     message?: MessageDto | null;
     /**
-     * The replayed property
+     * 是否为幂等重放。
      */
     replayed?: boolean | null;
 }
+/**
+ * 表示服务、数据库和运行环境的综合状态
+ */
 export interface SystemStatusDto extends AdditionalDataHolder, Parsable {
     /**
-     * The database property
+     * 表示数据库可用性状态
      */
     database?: DatabaseStatusDto | null;
     /**
-     * The environment property
+     * 运行环境。
      */
     environment?: string | null;
     /**
-     * The status property
+     * 状态。
      */
     status?: string | null;
 }
+/**
+ * 描述未读消息活动状态的数据。
+ */
 export interface UnreadActivityDto extends AdditionalDataHolder, Parsable {
     /**
-     * The participantId property
+     * 参会者标识。
      */
     participantId?: Guid | null;
     /**
-     * The scopes property
+     * 范围列表。
      */
     scopes?: UnreadActivityScopeDto[] | null;
     /**
-     * The throughSequence property
+     * 截止序号（含）。
      */
     throughSequence?: number | null;
 }
+/**
+ * 描述未读消息活动状态范围的数据。
+ */
 export interface UnreadActivityScopeDto extends AdditionalDataHolder, Parsable {
     /**
-     * The count property
+     * 数量。
      */
     count?: number | null;
     /**
-     * The lastSequence property
+     * 最后一个序号。
      */
     lastSequence?: number | null;
     /**
-     * The peerParticipantId property
+     * 对端参会者标识。
      */
     peerParticipantId?: Guid | null;
     /**
-     * The scope property
+     * 范围。
      */
     scope?: string | null;
 }
+/**
+ * 调用方提交的更新管理员请求参数。
+ */
 export interface UpdateAdminRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The isAdmin property
+     * 是否为管理员。
      */
     isAdmin?: boolean | null;
 }
+/**
+ * 调用方提交的更新会议信息请求参数。
+ */
 export interface UpdateMeetingInformationRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The description property
+     * 说明。
      */
     description?: string | null;
     /**
-     * The name property
+     * 名称。
      */
     name?: string | null;
 }
+/**
+ * 修改用户昵称的输入。
+ */
 export interface UpdateNicknameRequest extends AdditionalDataHolder, Parsable {
     /**
-     * The nickname property
+     * 昵称。
      */
     nickname?: string | null;
 }
+/**
+ * 提供给客户端的最小用户摘要。
+ */
 export interface UserSummaryDto extends AdditionalDataHolder, Parsable {
     /**
-     * The isAdmin property
+     * 是否为管理员。
      */
     isAdmin?: boolean | null;
     /**
-     * The nickname property
+     * 昵称。
      */
     nickname?: string | null;
     /**
-     * The userId property
+     * 用户标识。
      */
     userId?: Guid | null;
     /**
-     * The username property
+     * 用户名。
      */
     username?: string | null;
 }
+/**
+ * 消息发送者类别的取值。
+ */
 export const MessageAuthorKindObject = {
     Human: "human",
     Agent: "agent",
     System: "system",
 } as const;
+/**
+ * 参会者类别的取值。
+ */
 export const ParticipantKindObject = {
     Human: "human",
     Agent: "agent",

@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface LeaveRequestBuilder extends BaseRequestBuilder<LeaveRequestBuilder> {
     /**
-     * @param body The request body
+     * 让当前参会者退出会议。
+     * @param body 调用方提交的离开会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MeetingMembershipDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -22,7 +23,8 @@ export interface LeaveRequestBuilder extends BaseRequestBuilder<LeaveRequestBuil
      */
      post(body: LeaveMeetingRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MeetingMembershipDto | undefined>;
     /**
-     * @param body The request body
+     * 让当前参会者退出会议。
+     * @param body 调用方提交的离开会议请求参数。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

@@ -31,6 +31,7 @@ function trackForeground(account: string, meeting: string) {
   return () => { stop.abort(); release() }
 }
 
+/** 监听发给当前账号的提及，在浏览器权限和账号偏好允许时显示桌面通知。 */
 export function MentionNotificationListener() {
   const { state } = useAuthentication()
   const account = state.status === 'authenticated' ? state.user.userId : undefined

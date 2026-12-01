@@ -5,12 +5,22 @@ using RoundTableMeeting.Application.RealtimeChat;
 
 namespace RoundTableMeeting.RealtimeChat;
 
+/// <summary>会议在线状态登记表。</summary>
+/// <param name="options">实时聊天配置项。</param>
+/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="timeProvider">提供当前时间的时钟。</param>
 public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubContext<MeetingChatHub> hub, TimeProvider timeProvider)
 {
     private readonly ConcurrentDictionary<string, ConnectionBinding> connections = new();
     private readonly Dictionary<(Guid MeetingId, Guid ParticipantId), CancellationTokenSource> pendingOffline = new();
     private readonly object sync = new();
 
+    /// <summary>将实时连接登记到会议中的参会者名下。</summary>
+    /// <param name="connectionId">连接标识。</param>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="participantId">参会者标识。</param>
+    /// <param name="abort">用于终止操作的回调。</param>
+    /// <returns>成功完成将实时连接登记到会议中的参会者名下时为 true。</returns>
     public bool Register(string connectionId, Guid meetingId, Guid participantId, Action abort)
     {
         lock (sync)
@@ -24,6 +34,9 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
         }
     }
 
+    /// <summary>立即撤销指定连接的在线登记。</summary>
+    /// <param name="connectionId">连接标识。</param>
+    /// <returns>本次操作返回的组合数据；没有匹配结果时为 null。</returns>
     public ((Guid MeetingId, Guid ParticipantId) Binding, bool BecameOffline)? UnregisterImmediately(string connectionId)
     {
         lock (sync)
@@ -34,6 +47,10 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
         }
     }
 
+    /// <summary>安排在断线宽限期后发布离线状态。</summary>
+    /// <param name="connectionId">连接标识。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>成功完成安排在断线宽限期后发布离线状态时为 true。</returns>
     public bool ScheduleOffline(string connectionId, CancellationToken cancellationToken = default)
     {
         (Guid MeetingId, Guid ParticipantId) binding;
@@ -75,6 +92,9 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
         return true;
     }
 
+    /// <summary>获取会议中当前在线的参会者。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <returns>标识列表。</returns>
     public IReadOnlyList<Guid> GetOnline(Guid meetingId)
     {
         lock (sync)
@@ -83,8 +103,13 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
                 .Distinct().ToArray();
     }
 
+    /// <summary>读取请求指定的数据。</summary>
+    /// <param name="connectionId">连接标识。</param>
+    /// <returns>本次操作返回的组合数据；没有匹配结果时为 null。</returns>
     public (Guid MeetingId, Guid ParticipantId)? Get(string connectionId) => connections.TryGetValue(connectionId, out var value) ? (value.MeetingId, value.ParticipantId) : null;
 
+    /// <summary>清除该会议的登记数据。</summary>
+    /// <param name="meetingId">会议标识。</param>
     public void RemoveMeeting(Guid meetingId)
     {
         lock (sync)
@@ -99,9 +124,16 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
         }
     }
 
+    /// <summary>读取已登记的实时连接。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="participantIds">参会者标识列表。</param>
+    /// <returns>文本列表。</returns>
     public IReadOnlyList<string> GetConnections(Guid meetingId, IReadOnlySet<Guid> participantIds)
         => connections.Where(pair => pair.Value.MeetingId == meetingId && participantIds.Contains(pair.Value.ParticipantId)).Select(pair => pair.Key).ToArray();
 
+    /// <summary>中止该参会者的在途操作。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="participantId">参会者标识。</param>
     public void AbortParticipant(Guid meetingId, Guid participantId)
     {
         ConnectionBinding[] bindings;
@@ -115,6 +147,8 @@ public sealed class MeetingPresenceRegistry(RealtimeChatOptions options, IHubCon
         foreach (var binding in bindings) binding.Abort();
     }
 
+    /// <summary>中止会议的在途操作。</summary>
+    /// <param name="meetingId">会议标识。</param>
     public void AbortMeeting(Guid meetingId)
     {
         ConnectionBinding[] bindings;

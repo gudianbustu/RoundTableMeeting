@@ -51,8 +51,7 @@ public sealed class McpLongTextTests
         }
         async Task<string> Attend(string name)
         {
-            var args = new Dictionary<string, object?> { ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = Guid.NewGuid() };
-            if (federated) args["siteUrl"] = human.BaseAddress!.AbsoluteUri;
+            var args = new Dictionary<string, object?> { ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = Guid.NewGuid() };
             return JsonDocument.Parse(await Call("attend", args)).RootElement.GetProperty("room").GetString()!;
         }
         var a = await Attend("Writer");
@@ -209,12 +208,13 @@ public sealed class McpLongTextTests
         var meetingId = meeting.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var modeUrl = $"/api/meetings/{meetingId}/discussion-mode";
         (await human.PutAsJsonAsync(modeUrl, new { mode = "free" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
-        (await human.PostAsJsonAsync($"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "Recovery topic" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        (await human.PostAsJsonAsync($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "Recovery topic" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         var nextArgs = new Dictionary<string, object?> { ["rooms"] = new[] { recoveryRoom } };
         var turn = JsonDocument.Parse(await Call("next", nextArgs)).RootElement.GetProperty("message");
         Assert.True(turn.GetProperty("optionalAgentResponse").GetBoolean());
-        var checkpointKey = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{code}/RECOVERY"));
-        var checkpoint = Path.Combine(Path.GetDirectoryName(source.DatabasePath)!, "mcp-inbox", Convert.ToHexString(checkpointKey) + ".json");
+        var roster = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
+        var recoveryId = roster.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "Recovery").GetProperty("participantId").GetGuid();
+        var checkpoint = Path.Combine(Path.GetDirectoryName(source.DatabasePath)!, "mcp-inbox", "members", recoveryId.ToString("N") + ".json");
         var pendingState = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(checkpoint, TestContext.Current.CancellationToken))!;
         var recoveryDraft = Guid.NewGuid();
         await Call("stage_text_part", new() { ["room"] = recoveryRoom, ["draftId"] = recoveryDraft,

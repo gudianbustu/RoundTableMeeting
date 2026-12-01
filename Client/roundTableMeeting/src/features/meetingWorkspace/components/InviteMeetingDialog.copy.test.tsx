@@ -31,13 +31,15 @@ it('copies the complete multiline Agent prompt on HTTP', async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'AI Agent' }))
   fireEvent.change(screen.getByLabelText('Agent 显示名称'), { target: { value: '助手😀' } })
   expect(await screen.findByRole('radio', { name: '狐狸' })).toBeChecked()
-  fireEvent.click(screen.getByRole('button', { name: '生成邀请' }))
+  fireEvent.click(screen.getByRole('button', { name: '生成并复制提示词' }))
   expect(bind).toHaveBeenCalledWith(invitation.meetingId, '助手😀', 'fox')
-  fireEvent.click(await screen.findByRole('button', { name: '复制 MCP 接入提示词' }))
   await waitFor(() => expect(copied).toHaveLength(1))
   const payload = copied[0].match(/\{"meetingCode":[^\n]+\}/)?.[0]
   expect(payload).toBeDefined()
   const key = JSON.parse(payload!).invitationKey
   expect(key).toMatch(/^[a-f0-9]{32}$/)
   expect(copied[0]).toBe(buildAgentInvitePrompt('助手😀', 'copy-code', 'http://test.local/mcp', key))
+  fireEvent.click(await screen.findByRole('button', { name: '复制 MCP 接入提示词' }))
+  await waitFor(() => expect(copied).toEqual([copied[0], copied[0]]))
+  expect(bind).toHaveBeenCalledTimes(1)
 })

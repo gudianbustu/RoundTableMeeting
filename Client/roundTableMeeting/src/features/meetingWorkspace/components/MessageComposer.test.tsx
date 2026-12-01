@@ -26,6 +26,36 @@ it('accepts pasted images and dropped files but preserves ordinary text paste an
 })
 
 describe('Message sending feedback', () => {
+  it.each(['Enter', 'button'])('keeps focus through %s submission and respects moving focus away', method => {
+    const onSend = vi.fn()
+    const view = (send: 'idle' | 'sending' | 'pending_confirmation') => <>
+      <MessageComposer value="消息" send={send} participants={[]} onChange={vi.fn()} onSend={onSend} />
+      <button>其他操作</button>
+    </>
+    const { rerender } = render(view('idle'))
+    const input = screen.getByPlaceholderText('输入消息')
+    if (method === 'Enter') {
+      input.focus()
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    } else {
+      const button = screen.getByRole('button', { name: '发送' })
+      button.focus()
+      fireEvent.click(button)
+    }
+    rerender(view('sending'))
+    expect(input).toHaveFocus()
+    expect(input).toHaveAttribute('readonly')
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    expect(onSend).toHaveBeenCalledTimes(1)
+    rerender(view('pending_confirmation'))
+    expect(input).toHaveAttribute('readonly')
+    const other = screen.getByRole('button', { name: '其他操作' })
+    other.focus()
+    rerender(view('idle'))
+    expect(other).toHaveFocus()
+    expect(input).not.toHaveAttribute('readonly')
+  })
+
   it('does not submit while the IME is composing', () => {
     const onSend = vi.fn()
     render(<MessageComposer value="中文输入" send="idle" participants={[]} onChange={vi.fn()} onSend={onSend} />)

@@ -1,3 +1,4 @@
+using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
@@ -10,16 +11,18 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed partial class McpAgentContractTests
+public sealed class AgentSubscriptionSnapshotTests
 {
     [Fact]
-    public async Task ProductionSubscribeMeetingReturnsHumanPresenceSeparatelyFromOnlineAgentActivities()
+    public async Task SubscriptionIncludesOnlineHumansAndCurrentMcpParticipants()
     {
         using var factory = new TestApplicationFactory();
         using var browser = factory.CreateClient(new() { HandleCookies = true });
         await LoginAsync(browser, "alice", "test-password-alice");
         var meeting = await CreateMeetingAsync(browser, "Mixed subscription snapshot");
-        await JoinReliableForTestAsync(factory.Services, ReliableJoinRequest(meeting.MeetingCode, "Worker", "create"), RecoveryTransport(221));
+        using var client = factory.CreateClient();
+        var session = await CurrentMcpTests.Initialize(client);
+        await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { meetingCode = meeting.MeetingCode, displayName = "Worker" });
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         var human = await db.MeetingParticipants.SingleAsync(p => p.MeetingId == meeting.MeetingId && p.ParticipantType == ParticipantType.Human, cancellationToken: TestContext.Current.CancellationToken);
@@ -31,12 +34,9 @@ public sealed partial class McpAgentContractTests
         try
         {
             var snapshot = await hub.SubscribeMeeting(meeting.MeetingId);
-            Assert.Equal(human.ID, Assert.Single(snapshot.OnlineParticipantIds));
-            Assert.DoesNotContain(agent.ID, snapshot.OnlineParticipantIds);
-            var activity = Assert.Single(snapshot.AgentActivities);
-            Assert.Equal(agent.ID, activity.ParticipantId);
-            Assert.Equal("initial_context_unconfirmed", activity.Reason);
-            Assert.Equal("blocked", activity.State);
+            Assert.Contains(human.ID, snapshot.OnlineParticipantIds);
+            Assert.Contains(agent.ID, snapshot.OnlineParticipantIds);
+            Assert.Empty(snapshot.AgentActivities);
             var repeated = await hub.SubscribeMeeting(meeting.MeetingId);
             Assert.Equal(snapshot.OnlineParticipantIds, repeated.OnlineParticipantIds);
             Assert.Equal(snapshot.AgentActivities, repeated.AgentActivities);

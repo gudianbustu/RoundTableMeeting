@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 会议 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MeetingConfiguration : IEntityTypeConfiguration<Meeting>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<Meeting> builder)
     {
         builder.ToTable("Meetings", table => table.HasCheckConstraint("CK_Meetings_LifecycleState", "LifecycleState IN ('Active', 'Deleting')"));

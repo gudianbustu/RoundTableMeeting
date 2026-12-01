@@ -10,6 +10,7 @@ namespace RoundTableMeeting.Application.AccountAccess;
 /// <summary>
 /// 执行登录凭据校验和当前用户解析
 /// </summary>
+/// <inheritdoc/>
 public sealed class AuthenticationService(
     IUserAccountRepository userAccountRepository,
     ICurrentUserContext currentUserContext,
@@ -19,6 +20,7 @@ public sealed class AuthenticationService(
     /// <summary>
     /// 认证登录请求并返回客户端可用的用户信息
     /// </summary>
+    /// <inheritdoc/>
     public async Task<AuthenticateResult> AuthenticateAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var errors = Validate(request);
@@ -50,6 +52,7 @@ public sealed class AuthenticationService(
     /// <summary>
     /// 根据当前请求声明解析账号信息
     /// </summary>
+    /// <inheritdoc/>
     public async Task<CurrentUserResult> GetCurrentUserAsync(CancellationToken cancellationToken = default)
     {
         if (!currentUserContext.IsAuthenticated || currentUserContext.UserId is not { } userId)

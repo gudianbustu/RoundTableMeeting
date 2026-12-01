@@ -1,3 +1,4 @@
+using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoundTableMeeting.Domain.Entities;
@@ -7,7 +8,7 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed partial class McpAgentContractTests
+public sealed class MessageEventMaintenanceContractTests
 {
     [Fact]
     public async Task LocalMaintenanceCommandUsesProductionDiAndPreservesSuspendedEventIdentity()

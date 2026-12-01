@@ -8,11 +8,18 @@ using RoundTableMeeting.Meetings;
 
 namespace RoundTableMeeting.Controllers;
 
-public sealed record RenameMeetingParticipantRequest(string DisplayName);
-
+/// <summary>提供会议昵称相关的 HTTP 接口。</summary>
+/// <param name="currentUser">当前用户上下文。</param>
+/// <param name="gate">会议实时并发访问控制。</param>
+/// <param name="names">名称列表。</param>
 [ApiController, Authorize, NoStoreResponse]
 public sealed class MeetingNicknameController(ICurrentUserContext currentUser, IMeetingRealtimeGate gate, MeetingNicknameService names) : ControllerBase
 {
+    /// <summary>修改显示名称。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="request">重命名会议中的参会身份及成员状态请求。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>包含修改显示名称结果的 HTTP 响应。</returns>
     [RequireBrowserOrigin(true)]
     [HttpPut("api/meetings/{meetingId:guid}/participants/me/display-name")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

@@ -12,14 +12,16 @@ import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
 
+/** 用稳定的错误码标识客户端失败原因，调用方可通过 code 区分配置、会话和协议错误。 */
 export class ClientError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+/** 向指定的 MCP 地址发送请求，并在后续请求中沿用协商的协议版本和会话标识。 */
 export class Transport {
   constructor(url, fetchImpl = fetch) {
     this.url = url; this.fetch = fetchImpl; this.sequence = 0;
-    this.session = null; this.version = '2024-11-05';
+    this.session = null; this.version = '2025-06-18';
   }
   headers() {
     return { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
@@ -82,14 +84,15 @@ export class Transport {
   }
   async call(name, args, timeout = 20000, signal) {
     const result = await this.request('tools/call', { name, arguments: args }, timeout, false, signal);
-    const value = result.structuredContent ?? JSON.parse(result.content.find(item => item.type === 'text').text);
-    if (result.isError || value.succeeded !== true) throw new ClientError(value.errorCode ?? 'tool_failed');
-    if (value.protocolVersion && value.protocolVersion !== 'participant-sequence-v2') throw new ClientError('unsupported_message_protocol');
+    const value = result.structuredContent;
+    if (result.isError || value?.succeeded !== true) throw new ClientError(value?.errorCode ?? 'tool_failed');
+    if (value.protocolVersion !== 'participant-sequence-v2') throw new ClientError('unsupported_message_protocol');
     return value.data;
   }
 }
 
 const zero = () => ({ afterSequence: 0, contentOffset: 0 });
+/** 以服务地址、会议码和显示名区分参会身份，负责加入会议、收发消息和恢复本地会话状态。 */
 export class MeetingClient {
   constructor(config) {
     const url = new URL(config.url);
@@ -211,6 +214,7 @@ export class MeetingClient {
   }
   async send(request) {
     const snapshot = structuredClone(request);
+    if (!snapshot.replyToMessageId && !snapshot.visibility) throw new ClientError('visibility_required');
     return this.exclusive(async () => {
       const payload = { ...snapshot, clientSubmissionId: snapshot.clientSubmissionId ?? randomUUID() };
       const id = payload.clientSubmissionId;
@@ -360,6 +364,7 @@ async function withRecovery(client, action, signal) {
   signal.throwIfAborted();
 }
 
+/** 在监听会议事件的同时接收宿主输入，通过 emit 输出带时间戳的事件；输入流关闭时停止监听。 */
 export async function listen(client, lines, emit, { hostResponseTimeout = 0 } = {}) {
   const output = event => emit({ ...event, eventAt: new Date().toISOString() });
   const controller = new AbortController();

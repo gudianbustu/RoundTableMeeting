@@ -12,6 +12,7 @@ function readPreferredWidth() {
   } catch { return initial }
 }
 
+/** 提供可拖动调宽的阅读区域，宽度变化时通过 onWidthChange 回传像素值。 */
 export function ReadingPane({ children, onWidthChange }: { children: ReactNode; onWidthChange?: (width: number) => void }) {
   const container = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)

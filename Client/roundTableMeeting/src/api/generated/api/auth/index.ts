@@ -10,6 +10,10 @@ import { MeRequestBuilderRequestsMetadata, type MeRequestBuilder } from './me/in
 // @ts-ignore
 import { RegisterRequestBuilderRequestsMetadata, type RegisterRequestBuilder } from './register/index.js';
 // @ts-ignore
+import { RememberRequestBuilderRequestsMetadata, type RememberRequestBuilder } from './remember/index.js';
+// @ts-ignore
+import { RememberedRequestBuilderRequestsMetadata, type RememberedRequestBuilder } from './remembered/index.js';
+// @ts-ignore
 import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type NavigationMetadata } from '@microsoft/kiota-abstractions';
 
 /**
@@ -32,6 +36,14 @@ export interface AuthRequestBuilder extends BaseRequestBuilder<AuthRequestBuilde
      * The register property
      */
     get register(): RegisterRequestBuilder;
+    /**
+     * The remember property
+     */
+    get remember(): RememberRequestBuilder;
+    /**
+     * The remembered property
+     */
+    get remembered(): RememberedRequestBuilder;
 }
 /**
  * Uri template for the request builder.
@@ -52,6 +64,12 @@ export const AuthRequestBuilderNavigationMetadata: Record<Exclude<keyof AuthRequ
     },
     register: {
         requestsMetadata: RegisterRequestBuilderRequestsMetadata,
+    },
+    remember: {
+        requestsMetadata: RememberRequestBuilderRequestsMetadata,
+    },
+    remembered: {
+        requestsMetadata: RememberedRequestBuilderRequestsMetadata,
     },
 };
 /* tslint:enable */

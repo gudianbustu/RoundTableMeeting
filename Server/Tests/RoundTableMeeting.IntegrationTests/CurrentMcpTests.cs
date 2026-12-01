@@ -96,7 +96,7 @@ public sealed class CurrentMcpTests
         Assert.Equal(humanId, sent.GetProperty("recipient").GetProperty("participantId").GetGuid());
         var replay = await Call(c, a.Session, "send_message", payload);
         Assert.Equal(sent.GetProperty("messageId").GetGuid(), replay.GetProperty("messageId").GetGuid());
-        var mismatch = await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { clientSubmissionId = submission, content = "changed" } }, false);
+        var mismatch = await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { visibility = "public", clientSubmissionId = submission, content = "changed" } }, false);
         Assert.Equal("submission_mismatch", mismatch.GetProperty("errorCode").GetString());
         var status = await Call(c, a.Session, "get_submission", new { connectionSessionId = aid, clientSubmissionId = submission });
         Assert.Equal("saved", status.GetProperty("status").GetString());
@@ -125,7 +125,7 @@ public sealed class CurrentMcpTests
         var next = await Initialize(c);
         var takeover = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA", joinMode = "takeover" });
         Assert.Equal(ap, takeover.GetProperty("participantId").GetGuid());
-        await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { clientSubmissionId = Guid.NewGuid(), content = "stale" } }, false);
+        await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "stale" } }, false);
         using var staleUpload = new HttpRequestMessage(HttpMethod.Post, $"/mcp-files?uploadRequestId={Guid.NewGuid()}&name=x") { Content = new StringContent("bad") };
         staleUpload.Headers.Authorization = new("Bearer", ticket.GetProperty("bearerToken").GetString());
         using var stale = await c.SendAsync(staleUpload, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
@@ -154,9 +154,9 @@ public sealed class CurrentMcpTests
         var session = await Initialize(c);
         var joined = await Call(c, session.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA" });
         var connection = joined.GetProperty("connectionSessionId").GetGuid(); var participant = joined.GetProperty("participantId").GetGuid();
-        await Post(human, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "ordinary" });
+        await Post(human, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "ordinary" });
         var waiting = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, timeoutSeconds = 5 });
-        await Post(human, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "@AgentA inspect", mentionCandidates = new[] { new { participantId = participant, startOffset = 0, length = 7 } } });
+        await Post(human, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@AgentA inspect", mentionCandidates = new[] { new { participantId = participant, startOffset = 0, length = 7 } } });
         var result = await waiting.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
         Assert.Single(result.GetProperty("items").EnumerateArray()); Assert.Equal(2, result.GetProperty("nextCursor").GetProperty("afterSequence").GetInt64());
         await using (var scope = f.Services.CreateAsyncScope())
@@ -167,7 +167,7 @@ public sealed class CurrentMcpTests
             Assert.Contains(participant, online);
         }
         var deletingWait = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, afterSequence = 2, timeoutSeconds = 5 }, false);
-        await Post(human, $"/api/meetings/{id}/deletion", new { confirmationName = "MCP wait" });
+        await Post(human, $"/api/meetings/{id}/deletion", new { confirmationName = "MCP wait", operationId = Guid.NewGuid() });
         await deletingWait.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
         JsonElement status = default;
         for (var attempt = 0; attempt < 100; attempt++)
@@ -228,19 +228,19 @@ public sealed class CurrentMcpTests
         }
         var a = await Join("Alpha");
         var b = await Join("Beta");
-        Task<JsonElement> Send(string content) => Post(creator, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content });
+        Task<JsonElement> Send(string content) => Post(creator, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });
         await Send("before");
         Assert.Equal(HttpStatusCode.Forbidden, await Mode(peer, "free"));
         Assert.Equal(HttpStatusCode.BadRequest, await Mode(creator, "invalid"));
         Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "free"));
         Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "free"));
         var topic = (await Send("optional")).GetProperty("message").GetProperty("messageId").GetGuid();
-        await Post(creator, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "@Alpha 请回答", mentionCandidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } } });
+        await Post(creator, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alpha 请回答", mentionCandidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } } });
         await Post(creator, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "private", visibility = "private", recipientParticipantId = b.Participant });
-        await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { clientSubmissionId = Guid.NewGuid(), content = "agent opinion" } });
+        await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "agent opinion" } });
         var late = await Join("Latecomer");
         for (var i = 2; i <= 4; i++)
-            await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { clientSubmissionId = Guid.NewGuid(), content = $"follow {i}" } });
+            await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = $"follow {i}" } });
         var latePage = await Call(agents, late.Session, "wait_messages", new { connectionSessionId = late.Connection, timeoutSeconds = 1 });
         Assert.Equal(new[] { "follow 2", "follow 3", "follow 4" }, latePage.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("message").GetProperty("content").GetString()));
         var lateHistory = await Call(agents, late.Session, "read_messages", new { connectionSessionId = late.Connection });
@@ -254,10 +254,10 @@ public sealed class CurrentMcpTests
             request = new { clientSubmissionId = Guid.NewGuid(), content = "stale draft", replyToMessageId = topic } }, false);
         Assert.Equal("discussion_ended", stopped.GetProperty("errorCode").GetString());
         var unlinked = await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
-            request = new { clientSubmissionId = Guid.NewGuid(), content = "unlinked stale draft" } }, false);
+            request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "unlinked stale draft" } }, false);
         Assert.Equal("reply_reference_required", unlinked.GetProperty("errorCode").GetString());
         await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
-            request = new { clientSubmissionId = Guid.NewGuid(), content = "@Alpha 点名仍可用" } });
+            request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alpha 点名仍可用" } });
         await Send("after");
         foreach (var participant in new[] { a, b })
         {

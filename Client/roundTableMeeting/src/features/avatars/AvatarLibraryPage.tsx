@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Input, Modal, Spin } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { AvatarFileField } from './AvatarFileField'
-import { LibraryGroupCard, SortableList, type AvatarGroup, type LibraryDialog } from './AvatarLibrarySort'
+import { LibraryGroupCard, type AvatarGroup, type LibraryDialog } from './LibraryGroupCard'
+import { SortableList } from './SortableList'
 import { uploadPublicAvatar } from './avatarApi'
 import { notifyUnauthorized } from '@/api/client/authenticationEvents'
 
@@ -25,6 +26,7 @@ function edit(body: Edit) {
 }
 const filename = (url: string) => decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
 
+/** 管理公共头像及其分组，协调上传、重命名、删除和拖动排序操作。 */
 export function AvatarLibraryPage() {
   const [groups, setGroups] = useState<AvatarGroup[]>([])
   const [selected, setSelected] = useState('')
@@ -35,15 +37,15 @@ export function AvatarLibraryPage() {
   const pending = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal): Promise<AvatarGroup[]> => {
     const response = await request({ signal })
-    const catalog: AvatarGroup[] = await response.json()
-    if (!signal?.aborted) setGroups(catalog)
-    return catalog
+    return response.json()
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    void load(controller.signal).catch(() => {
+    void load(controller.signal).then(catalog => {
+      if (!controller.signal.aborted) setGroups(catalog)
+    }).catch(() => {
       if (!controller.signal.aborted) setError('头像库加载失败。')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -60,6 +62,7 @@ export function AvatarLibraryPage() {
       await operation()
       setDialog(undefined)
       const catalog = await load()
+      setGroups(catalog)
       if (nextSelection) setSelected(nextSelection(catalog))
       else setSelected(current => catalog.some(g => g.items.some(i => i.id === current)) ? current : '')
     } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重试。') }

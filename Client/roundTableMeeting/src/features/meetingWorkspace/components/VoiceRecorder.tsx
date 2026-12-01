@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioOutlined, PauseOutlined, CaretRightOutlined } from '@ant-design/icons'
+import { AudioOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
+import { clock } from './voiceClock'
 
-function clock(seconds: number) {
-  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
-}
-
+/** 请求麦克风权限并录音，结束后将录音文件交给 onFile 作为待发送附件。 */
 export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveChange?: (active: boolean) => void; disabled: boolean; onFile: (file: File) => void }) {
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'finishing'>('idle')
   const active = phase !== 'idle'
@@ -20,8 +18,9 @@ export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveCh
     current?.stream?.getTracks().forEach(track => track.stop())
   }
   useEffect(() => release, [])
+  if (disabled && phase !== 'idle') setPhase('idle')
   useEffect(() => {
-    if (disabled) { release(); setPhase('idle') }
+    if (disabled) release()
   }, [disabled])
   useEffect(() => {
     if (phase !== 'recording') return
@@ -81,23 +80,4 @@ export function VoiceRecorder({ disabled, onFile, onActiveChange }: { onActiveCh
     </>}
     {error && <span role="alert">{error}</span>}
   </span>
-}
-
-export function DraftVoice({ file }: { file: File }) {
-  const audio = useRef<HTMLAudioElement>(null)
-  const [playing, setPlaying] = useState(false)
-  const [error, setError] = useState(false)
-  const duration = Number(/-(\d+)s\./.exec(file.name)?.[1] ?? 0)
-  useEffect(() => {
-    const element = audio.current!
-    const url = URL.createObjectURL(file)
-    element.src = url
-    return () => { element.removeAttribute('src'); element.load(); URL.revokeObjectURL(url) }
-  }, [file])
-  return <><audio ref={audio} preload="none" onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-    <button type="button" className="draft-attachment-preview" aria-label={`${playing ? '暂停' : '试听'} ${file.name}`} onClick={() => {
-      if (playing) audio.current?.pause()
-      else void audio.current?.play().catch(() => setError(true))
-    }}>{playing ? <PauseOutlined /> : <CaretRightOutlined />} {clock(duration)}</button>
-    {error && <span role="alert">无法播放</span>}</>
 }

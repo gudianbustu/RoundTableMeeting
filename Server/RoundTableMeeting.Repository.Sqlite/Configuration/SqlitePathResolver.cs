@@ -10,6 +10,8 @@ public static class SqlitePathResolver
     /// <summary>
     /// 规范化 SQLite 数据源路径
     /// </summary>
+    /// <param name="connectionString">指定数据库位置和连接选项的 SQLite 连接字符串。</param>
+    /// <returns>规范化后的连接字符串。</returns>
     public static string NormalizeConnectionString(string connectionString)
     {
         var builder = new SqliteConnectionStringBuilder(connectionString);
@@ -35,6 +37,8 @@ public static class SqlitePathResolver
     /// <summary>
     /// 获取 SQLite 数据库所在目录
     /// </summary>
+    /// <param name="connectionString">指定数据库位置和连接选项的 SQLite 连接字符串。</param>
+    /// <returns>数据库文件所在的目录路径。</returns>
     public static string GetDatabaseDirectory(string connectionString)
     {
         var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;

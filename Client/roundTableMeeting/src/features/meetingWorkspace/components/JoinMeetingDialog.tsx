@@ -9,22 +9,30 @@ type Props = {
   onPreview: (code: string) => void; onSubmit: (value: { code: string; displayName: string }) => void
 }
 
+/** 收集会议码和本场显示名，先展示入会预览，再提交加入请求；限流时按服务端给出的秒数等待。 */
 export function JoinMeetingDialog({ initialCode, open, loading, succeeded, previewLoading, preview, error, errorCode, retryAfterSeconds, onCancel, onCodeChange, onPreview, onSubmit }: Props) {
-  const [code, setCode] = useState('')
-  const [name, setName] = useState('')
-  const [retryBlocked, setRetryBlocked] = useState(false)
+  const [code, setCode] = useState(open && !succeeded ? initialCode ?? '' : '')
+  const [name, setName] = useState(preview?.existingDisplayName ?? preview?.defaultDisplayName ?? '')
+  const [previous, setPrevious] = useState({ open, initialCode, succeeded, preview })
+  if (previous.open !== open || previous.initialCode !== initialCode || previous.succeeded !== succeeded || previous.preview !== preview) {
+    setPrevious({ open, initialCode, succeeded, preview })
+    if (open && initialCode && (previous.open !== open || previous.initialCode !== initialCode)) setCode(initialCode)
+    if ((!open || succeeded) && (previous.open !== open || previous.succeeded !== succeeded)) {
+      setCode('')
+      setName('')
+    }
+    if (preview && previous.preview !== preview) setName(preview.existingDisplayName ?? preview.defaultDisplayName)
+  }
+  const throttle = JSON.stringify([open, retryAfterSeconds, error])
+  const [cooldown, setCooldown] = useState({ throttle, expired: false })
+  if (cooldown.throttle !== throttle) setCooldown({ throttle, expired: false })
+  const retryBlocked = Boolean(open && retryAfterSeconds && !cooldown.expired)
   useEffect(() => {
-    if (!open || !retryAfterSeconds) { setRetryBlocked(false); return }
-    setRetryBlocked(true)
-    const timer = window.setTimeout(() => setRetryBlocked(false), retryAfterSeconds * 1000)
+    if (!open || !retryAfterSeconds) return
+    const timer = window.setTimeout(() => setCooldown({ throttle, expired: true }), retryAfterSeconds * 1000)
     return () => window.clearTimeout(timer)
-  }, [open, retryAfterSeconds, error])
-  useEffect(() => {
-    if (open && initialCode) setCode(initialCode)
-  }, [open, initialCode])
+  }, [open, retryAfterSeconds, throttle])
   const normalizedCode = code.trim().toLowerCase()
-  useEffect(() => { if (!open || succeeded) { setCode(''); setName('') } }, [open, succeeded])
-  useEffect(() => { if (preview) setName(preview.existingDisplayName ?? preview.defaultDisplayName) }, [preview])
   function changeCode(value: string) {
     setCode(value)
     const next = value.trim().toLowerCase()

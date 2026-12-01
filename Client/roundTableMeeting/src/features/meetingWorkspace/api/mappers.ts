@@ -3,14 +3,15 @@ import type { MeetingDetailsDto, ParticipantDto } from '@/api/generated/models'
 import type { MeetingDetails, Participant } from '../types/meetingWorkspace'
 import { guid } from './helpers'
 
+/** 校验成员标识和显示名，将服务端成员类型与头像信息转换为工作区模型。 */
 export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   if (!value.participantId || !value.displayName) throw new Error('Invalid participant response')
   const type = String(value.type).toLowerCase() === 'agent' ? 'agent' : 'human'
   return {
     participantId: guid(value.participantId),
     displayName: value.displayName,
-    avatarColorSlot: avatarColorSlot(value.avatarColorSlot ?? value.additionalData?.avatarColorSlot),
-    avatarUrl: avatarUrl(value.avatarUrl ?? value.additionalData?.avatarUrl),
+    avatarColorSlot: avatarColorSlot(value.avatarColorSlot),
+    avatarUrl: avatarUrl(value.avatarUrl),
     type,
     membershipState: value.membershipState === 'left' ? 'left' : 'joined',
     isCurrentUser: Boolean(value.isCurrentUser),
@@ -19,6 +20,7 @@ export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   }
 }
 
+/** 校验会议标识和名称，整理成员列表及当前参会身份供详情页使用。 */
 export function mapMeetingDetails(value: Partial<MeetingDetailsDto>): MeetingDetails {
   if (!value.meetingId || !value.name) throw new Error('Invalid meeting details response')
   return {
@@ -31,8 +33,8 @@ export function mapMeetingDetails(value: Partial<MeetingDetailsDto>): MeetingDet
     canLeave: Boolean(value.permissions?.canLeave),
     canSend: Boolean(value.permissions?.canSend),
     freeDiscussion: value.freeDiscussion ?? undefined,
-    canDelete: Boolean(value.permissions?.canDelete ?? value.canDelete),
-    canManageInvitation: Boolean(value.permissions?.canInvite ?? value.canManageInvitation),
+    canDelete: Boolean(value.permissions?.canDelete),
+    canManageInvitation: Boolean(value.permissions?.canInvite),
     participants: (value.participants ?? []).map(mapParticipant),
   }
 }

@@ -59,8 +59,7 @@ public sealed class MeetingNicknameTests
         }
         async Task<string> Attend(string code, string name, Guid key)
         {
-            var args = new Dictionary<string, object?> { ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = key };
-            if (federated) args["siteUrl"] = human.BaseAddress!.AbsoluteUri;
+            var args = new Dictionary<string, object?> { ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = key };
             return JsonDocument.Parse(await Call("attend", args)).RootElement.GetProperty("room").GetString()!;
         }
         async Task<JsonElement[]> Members(string room) => JsonDocument.Parse(await Call("list_participants", new() { ["room"] = room }))
@@ -74,7 +73,7 @@ public sealed class MeetingNicknameTests
         var humanId = person.GetProperty("participantId").GetGuid();
         await Call("send_public_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "Public before rename" });
         await Call("send_private_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["recipientParticipantId"] = humanId, ["content"] = "Private before rename" });
-        using var posted = await human.PostAsJsonAsync($"/api/meetings/{first.Id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "Human before rename" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var posted = await human.PostAsJsonAsync($"/api/meetings/{first.Id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "Human before rename" }, cancellationToken: TestContext.Current.CancellationToken);
         posted.EnsureSuccessStatusCode();
         var endpoint = $"/api/meetings/{first.Id}/participants/me/display-name";
         using (var foreignRequest = new HttpRequestMessage(HttpMethod.Put, endpoint) { Content = JsonContent.Create(new { displayName = "Denied name" }) })

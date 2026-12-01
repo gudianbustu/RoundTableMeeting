@@ -3,7 +3,10 @@ using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Services;
+using RoundTableMeeting.Application.RealtimeChat;
+using RoundTableMeeting.Repository.Sqlite.Repositories;
+using RoundTableMeeting.Application.Meetings;
+using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
 
@@ -79,7 +82,8 @@ public sealed class RealtimeChatDeliveryPersistenceTests
 
             await using (var context = CreateContext(path))
             {
-                var service = new MessageEventRecoveryService(context, TimeProvider.System);
+                var service = new MessageEventRecoveryService(new MessageEventDeliveryRepository(context),
+                    new MeetingTransactionService(new MeetingTransactionRepository(context, new UnitOfWorkImpl(context))), TimeProvider.System);
                 Assert.True(await service.ResumeAsync(deliveryId, TestContext.Current.CancellationToken));
             }
 

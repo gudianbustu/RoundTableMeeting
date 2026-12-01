@@ -1,7 +1,7 @@
 import { useEffect, useState, type ButtonHTMLAttributes } from 'react'
 import { CSS } from '@dnd-kit/utilities'
 import { useSortable } from '@dnd-kit/sortable'
-import { SortableList } from '@/features/avatars/AvatarLibrarySort'
+import { SortableList } from '@/features/avatars/SortableList'
 import { useMeetingOrder } from '../hooks/useMeetingOrder'
 import { Badge, Button, Dropdown, Empty, Flex, Input, Popover, Segmented, Skeleton, Typography } from 'antd'
 import { SearchOutlined, RightOutlined, DeleteOutlined, EllipsisOutlined, InfoCircleOutlined, LoginOutlined, PlusOutlined } from '@ant-design/icons'
@@ -15,17 +15,15 @@ function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HT
     data-insert={isOver && !isDragging ? (activeIndex < index ? 'after' : 'before') : undefined} />
 }
 
+/** 在会议间切换，显示未读数并支持调整当前会议顺序，以及重新加入或隐藏历史会议。 */
 export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const [historyExpanded, setHistoryExpanded] = useState(false)
   const [historyScrollable, setHistoryScrollable] = useState(false)
   useEffect(() => {
-    if (!historyExpanded) { setHistoryScrollable(false); return }
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setHistoryScrollable(true)
-      return
-    }
+    if (!historyExpanded) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     const timer = window.setTimeout(() => setHistoryScrollable(true), 220)
     return () => window.clearTimeout(timer)
   }, [historyExpanded])
@@ -86,7 +84,7 @@ export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, his
     </div>}
     <div className="meeting-navigation-scroll" data-sort-viewport>{renderList(query ? ordered.filter(meeting => meeting.name.toLocaleLowerCase().includes(query)) : ordered, !historyMeetings && view === 'history')}</div>
     {historyMeetings && <div className={'meeting-navigation-history' + (historyExpanded ? ' is-expanded' : '') + (historyScrollable ? ' is-scrollable' : '')}>
-      <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => setHistoryExpanded(open => !open)}>
+      <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => { setHistoryScrollable(!historyExpanded && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)); setHistoryExpanded(!historyExpanded) }}>
         <RightOutlined className="meeting-history-arrow" aria-hidden="true" />历史会议
       </button>
       <div className="meeting-history-collapse" aria-hidden={!historyExpanded} inert={!historyExpanded || undefined}

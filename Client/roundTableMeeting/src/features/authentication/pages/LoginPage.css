@@ -24,6 +24,18 @@
 .signin-switch a { color: var(--rt-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .signin-feedback { min-height: 22px; margin: 8px 0; color: var(--rt-danger); font-size: 14px; }
 .signin-form button[type="submit"] { height: 46px; margin-top: 10px; font-size: 16px; font-weight: 700; }
+.signin-form .signin-remember {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 32px;
+  margin-top: 8px;
+  color: var(--rt-secondary);
+  font-size: 14px;
+}
+.signin-remember + .signin-feedback { min-height: 0; margin: 0; }
+.signin-remember + .signin-feedback:not(:empty) { margin-top: 8px; }
+.signin-remember ~ button[type="submit"] { margin-top: 12px; }
 .signin-art {
   position: relative;
   overflow: hidden;

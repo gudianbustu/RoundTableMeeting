@@ -6,6 +6,14 @@ using RoundTableMeeting.RealtimeChat;
 
 namespace RoundTableMeeting.Meetings;
 
+/// <summary>会议删除恢复服务。</summary>
+/// <param name="scopeFactory">服务为后台操作创建独立依赖注入作用域的工厂。</param>
+/// <param name="signal">操作的通知信号。</param>
+/// <param name="timeProvider">提供当前时间的时钟。</param>
+/// <param name="realtimeTermination">会议实时终止服务。</param>
+/// <param name="realtimeGate">会议实时并发访问控制。</param>
+/// <param name="agentConnections">Agent连接登记表。</param>
+/// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 public sealed class MeetingDeletionRecoveryService(
     IServiceScopeFactory scopeFactory,
     MeetingDeletionSignal signal,
@@ -13,9 +21,9 @@ public sealed class MeetingDeletionRecoveryService(
     IMeetingRealtimeTermination realtimeTermination,
     IMeetingRealtimeGate realtimeGate,
     IAgentConnectionRegistry agentConnections,
-    IAgentTaskSignalRegistry agentSignals,
     ILogger<MeetingDeletionRecoveryService> logger) : BackgroundService
 {
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -52,7 +60,6 @@ public sealed class MeetingDeletionRecoveryService(
         {
             var deletedAt = timeProvider.GetUtcNow();
             agentConnections.TerminateMeeting(meetingId);
-            agentSignals.TerminateMeeting(meetingId);
             await realtimeTermination.NotifyDeletingAsync(meetingId, cancellationToken);
             await using var scope = scopeFactory.CreateAsyncScope();
             var meetings = scope.ServiceProvider.GetRequiredService<IMeetingRepository>();
@@ -61,7 +68,7 @@ public sealed class MeetingDeletionRecoveryService(
             var messages = scope.ServiceProvider.GetRequiredService<IMessageCleanupService>();
             var agents = scope.ServiceProvider.GetRequiredService<IAgentCollaborationCleanupService>();
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-            var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionRunner>();
+            var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>();
             foreach (var resources in scope.ServiceProvider.GetServices<IMeetingDeletionResourceCleanup>())
                 await resources.DeleteForMeetingAsync(meetingId, cancellationToken);
             await runner.RunAsync(async token =>

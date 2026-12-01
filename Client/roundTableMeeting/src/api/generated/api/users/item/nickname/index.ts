@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface NicknameRequestBuilder extends BaseRequestBuilder<NicknameRequestBuilder> {
     /**
-     * @param body The request body
+     * 修改指定用户的昵称。
+     * @param body 修改用户昵称的输入。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<UserSummaryDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -23,7 +24,8 @@ export interface NicknameRequestBuilder extends BaseRequestBuilder<NicknameReque
      */
      patch(body: UpdateNicknameRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<UserSummaryDto | undefined>;
     /**
-     * @param body The request body
+     * 修改指定用户的昵称。
+     * @param body 修改用户昵称的输入。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

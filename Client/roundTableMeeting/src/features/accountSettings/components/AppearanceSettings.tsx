@@ -3,6 +3,7 @@ import { palettes, saveAppearance, useAppearance, type Palette } from '@/app/the
 
 import { colors } from '@/app/theme/appearanceColors'
 
+/** 提供配色和明暗模式选择，用户更改选项后立即保存并应用。 */
 export function AppearanceSettings() {
   const { palette, preference, mode } = useAppearance()
   return <Card title="外观">

@@ -17,7 +17,8 @@
     "test:e2e:codegen": "playwright codegen http://localhost:5173",
     "generate:api": "node scripts/generate-api.mjs",
     "check:format": "node scripts/check-text-format.mjs",
-    "check:toolchain": "node scripts/check-toolchain.mjs"
+    "check:toolchain": "node scripts/check-toolchain.mjs",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@ant-design/icons": "6.3.2",
@@ -50,10 +51,13 @@
     "@types/node": "24.13.3",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
+    "@typescript-eslint/parser": "8.74.0",
     "@vitejs/plugin-react": "6.1.0",
     "@vitest/browser": "4.1.11",
     "@vitest/browser-playwright": "4.1.11",
     "@vitest/coverage-v8": "4.1.11",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "30.0.1",
     "mdast-util-from-markdown": "2.1.0",
     "micromark-util-types": "2.0.3",

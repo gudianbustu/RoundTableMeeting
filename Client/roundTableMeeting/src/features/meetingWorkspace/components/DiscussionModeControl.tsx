@@ -8,6 +8,7 @@ import './DiscussionModeControl.css'
 
 const modes = [{ value: 'directed', label: '点名讨论' }, { value: 'free', label: '自由讨论' }]
 
+/** 将选定的讨论模式提交到当前会议，保存成功后通知上层刷新会议状态。 */
 export function DiscussionModeControl({ meeting, onModeChanged }: { meeting: MeetingDetails; onModeChanged: () => void }) {
   const [saving, setSaving] = useState(false)
   const [feedback, feedbackHolder] = message.useMessage()

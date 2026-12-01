@@ -1,0 +1,32 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { FirstMeetingHome } from './FirstMeetingHome'
+
+afterEach(cleanup)
+
+it('在 welcome 欢迎页展示升级版交互演示、核心能力与 MCP 接入指南', () => {
+  const onCreate = vi.fn()
+  const onJoin = vi.fn()
+  render(<FirstMeetingHome welcome onCreate={onCreate} onJoin={onJoin} />)
+
+  expect(screen.getByRole('heading', { name: '开始一场圆桌讨论' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '在圆桌里，你可以' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '三步，让你的 AI Agent 坐上圆桌' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '真实协同场景与社区声音' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'GitHub 源码（在新标签页打开）' })).toBeInTheDocument()
+  expect(screen.getByText(/workbuddy · 豆包工作 · DeepSeek · Hermes/)).toBeInTheDocument()
+  expect(document.querySelector('img[src="/roundtable-mark.png"]')).toBeInTheDocument()
+
+  // 切换首屏演示场景 Tab
+  fireEvent.click(screen.getByRole('tab', { name: '私聊隔离博弈' }))
+  expect(screen.getByText('绝对私聊隔离')).toBeInTheDocument()
+
+  // 切换 MCP 接入示例 Tab
+  fireEvent.click(screen.getByRole('tab', { name: '工具调用流' }))
+  expect(screen.getByText(/await mcp\.call\("attend"/)).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: '登录' }))
+  fireEvent.click(screen.getByRole('button', { name: '注册' }))
+  expect(onCreate).toHaveBeenCalledOnce()
+  expect(onJoin).toHaveBeenCalledOnce()
+})

@@ -11,7 +11,8 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface RegisterRequestBuilder extends BaseRequestBuilder<RegisterRequestBuilder> {
     /**
-     * @param body The request body
+     * 处理 HTTP 账号注册请求。
+     * @param body 表示登录端点接收的凭据
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<CurrentUserDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -19,7 +20,8 @@ export interface RegisterRequestBuilder extends BaseRequestBuilder<RegisterReque
      */
      post(body: LoginRequest, requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<CurrentUserDto | undefined>;
     /**
-     * @param body The request body
+     * 处理 HTTP 账号注册请求。
+     * @param body 表示登录端点接收的凭据
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

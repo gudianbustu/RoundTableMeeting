@@ -5,7 +5,8 @@ import { updateAdmin } from '../api/updateAdmin'
 import { PlusOutlined } from '@ant-design/icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthentication } from '@/features/authentication'
-import { ErrorState, LoadingState } from '@/shared/components/PageState'
+import { ErrorState } from '@/shared/components/ErrorState'
+import { LoadingState } from '@/shared/components/LoadingState'
 import { toApiError } from '@/api/errors/toApiError'
 import type { ApiError } from '@/api/errors/ApiError'
 import { listUsers } from '../api/listUsers'
@@ -18,6 +19,7 @@ import { ResetPasswordDialog } from '../components/ResetPasswordDialog'
 import { UserListTable } from '../components/UserListTable'
 import type { CreateUserInput, UpdateNicknameInput, UserSummaryViewModel } from '../types/userManagement'
 
+/** 协调账号创建、昵称、管理员权限和密码重置操作，并处理当前用户权限变化。 */
 export function UserManagementPage() {
   const { state, refreshCurrentUser, invalidateAdminAccess } = useAuthentication()
   const navigate = useNavigate()
@@ -65,23 +67,22 @@ export function UserManagementPage() {
     const controller = new AbortController()
     listController.current = controller
     const version = ++listVersion.current
-    setLoadState('loading')
-    try {
-      const result = await listUsers(controller.signal)
+    return listUsers(controller.signal).then(result => {
       if (controller.signal.aborted || version !== listVersion.current) return
       setUsers(result)
       setLoadError(undefined)
       setLoadState('ready')
-    } catch (error) {
+    }).catch(error => {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError') || version !== listVersion.current) return
       if (denyAccess(error)) return
       setLoadError(toApiError(error))
       setLoadState('error')
-    } finally {
+    }).finally(() => {
       if (listController.current === controller) listController.current = undefined
-    }
+    })
   }, [denyAccess])
 
+  const reload = () => { setLoadState('loading'); return load() }
   useEffect(() => {
     void load()
     return () => {
@@ -111,7 +112,7 @@ export function UserManagementPage() {
       setRole('member')
       setQuery('')
       message.success('账号已创建')
-      void load()
+      void reload()
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError') || version !== createVersion.current) return
       if (denyAccess(error)) return
@@ -149,7 +150,7 @@ export function UserManagementPage() {
       if (apiError.code === 'user_not_found') {
         setEditUser(undefined)
         message.error('账号已不存在')
-        void load()
+        void reload()
       } else {
         setEditError(apiError)
         message.error('昵称修改失败')
@@ -176,7 +177,7 @@ export function UserManagementPage() {
       if (controller.signal.aborted || version !== resetVersion.current) return
       setResetUser(undefined)
       message.success('密码已重置为 123456')
-      void load()
+      void reload()
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError') || version !== resetVersion.current) return
       if (denyAccess(error)) return
@@ -184,7 +185,7 @@ export function UserManagementPage() {
       if (apiError.code === 'user_not_found') {
         setResetUser(undefined)
         message.error('账号已不存在')
-        void load()
+        void reload()
       } else {
         setResetError(apiError)
         message.error('密码重置失败')
@@ -211,7 +212,7 @@ export function UserManagementPage() {
         invalidateAdminAccess()
         navigate('/settings/profile', { replace: true, state: location.state })
         void refreshCurrentUser().catch(() => undefined)
-      } else { message.success('管理员身份已更新'); void load() }
+      } else { message.success('管理员身份已更新'); void reload() }
     } catch (error) {
       if (controller.signal.aborted || denyAccess(error)) return
       setAdminError(toApiError(error).code === 'last_admin_required' ? '至少需要保留一名管理员。' : '身份更新失败，请重试。')
@@ -220,7 +221,7 @@ export function UserManagementPage() {
 
   if (forbidden) return <div role="alert">无管理权限：管理权限已失效。</div>
   if (loadState === 'loading') return <LoadingState />
-  if (loadState === 'error') return <section className="user-management-page"><ErrorState title="用户列表加载失败" description="请稍后重试。" traceId={loadError?.traceId} onRetry={() => void load()} /></section>
+  if (loadState === 'error') return <section className="user-management-page"><ErrorState title="用户列表加载失败" description="请稍后重试。" traceId={loadError?.traceId} onRetry={() => void reload()} /></section>
   const keyword = query.trim().toLowerCase()
   const roleTabs = [{ key: 'member', label: '普通用户' }, { key: 'admin', label: '管理员' }]
   return <section className="user-directory">

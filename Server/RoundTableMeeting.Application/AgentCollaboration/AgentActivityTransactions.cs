@@ -8,14 +8,27 @@ using RoundTableMeeting.Domain.UnitOfWork;
 
 namespace RoundTableMeeting.Application.AgentCollaboration;
 
-/// <summary>Compares committed-visible Agent facts once per transaction, including raw conditional SQL writes.</summary>
-public sealed class AgentActivityTransactions(IMeetingTransactionRunner transactions, IUnitOfWork unitOfWork,
+/// <summary>Compares committed-visible Agent facts once per transaction, including raw conditional SQL writes. Agent活动状态事务执行器。</summary>
+/// <param name="transactions">会议事务执行器。</param>
+/// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
+/// <param name="agents">Agent协作仓储。</param>
+/// <param name="time">提供当前时间的时钟。</param>
+public sealed class AgentActivityTransactions(IMeetingTransactionService transactions, IUnitOfWork unitOfWork,
     IMeetingParticipantRepository participants, IAgentCollaborationRepository agents, TimeProvider time)
     : IScopedDependency<AgentActivityTransactions>
 {
+    /// <summary>本次事务中可见状态发生变化的参会者。</summary>
     public IReadOnlyList<Guid> ChangedParticipants { get; private set; } = [];
+    /// <summary>事务完成后的参会者活动快照。</summary>
     public IReadOnlyList<AgentActivityDto> Snapshots { get; private set; } = [];
 
+    /// <summary>在会议事务内比较操作前后的活动快照并更新发生变化的修订号。</summary>
+    /// <typeparam name="T">操作返回的数据类型。</typeparam>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="action">在同一事务中执行的业务回调。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>事务成功提交后，业务回调返回的值。</returns>
     public async Task<T> RunAsync<T>(Guid meetingId, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
     {
         ChangedParticipants = [];
@@ -42,6 +55,10 @@ public sealed class AgentActivityTransactions(IMeetingTransactionRunner transact
         return outcome.Result;
     }
 
+    /// <summary>从已提交的数据读取参会者活动快照。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>Agent活动状态列表。</returns>
     public Task<IReadOnlyList<AgentActivityDto>> ReadPersistedAsync(Guid meetingId, CancellationToken cancellationToken = default)
         => transactions.RunAsync<IReadOnlyList<AgentActivityDto>>(async token =>
             (await ReadStatesAsync(meetingId, token)).Values.Select(state => state.Payload.ToDto(state.Cursor)).ToArray(), cancellationToken);
@@ -55,9 +72,8 @@ public sealed class AgentActivityTransactions(IMeetingTransactionRunner transact
             if (cursor is null) continue;
             var connection = cursor.CurrentConnectionId is Guid connectionId
                 ? await agents.FindConnectionAsync(meetingId, connectionId, token) : null;
-            var initial = connection is null ? null : await agents.FindInitialContextAsync(meetingId, participant.ID, connection.ID, token);
-            var head = await agents.FindQueueHeadAsync(meetingId, participant.ID, token);
-            result[participant.ID] = (cursor, AgentActivityPayload.Build(connection, initial, head is null ? [] : [head]));
+            if (connection is not null && connection.Transport != AgentConnectionSession.ParticipantSequenceTransport) continue;
+            result[participant.ID] = (cursor, AgentActivityPayload.Build(connection));
         }
         return result;
     }

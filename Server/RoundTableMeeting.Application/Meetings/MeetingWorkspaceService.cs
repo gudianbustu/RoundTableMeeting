@@ -1,3 +1,4 @@
+using RoundTableMeeting.Application.Avatars;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -9,13 +10,14 @@ using RoundTableMeeting.Application.RealtimeChat;
 
 namespace RoundTableMeeting.Application.Meetings;
 
+/// <inheritdoc/>
 public sealed class MeetingWorkspaceService(
     ICurrentUserContext currentUser,
     IUserAccountRepository users,
     IMeetingRepository meetings,
     IMeetingParticipantRepository participants,
     IUnitOfWork unitOfWork,
-    IMeetingTransactionRunner transactionRunner,
+    IMeetingTransactionService transactionRunner,
     IMeetingDeletionSignal deletionSignal,
     IMeetingRealtimeGate realtimeGate,
     RealtimeChatOptions realtimeChatOptions,
@@ -25,8 +27,9 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleService lifecycleService,
     IMeetingDiscussionRepository discussion,
     IResolvedMessageAppendCore appendCore,
-    MeetingSiteAddress? site = null, IAvatarRepository? avatars = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
+    IAvatarRepository avatars, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -68,6 +71,7 @@ public sealed class MeetingWorkspaceService(
             unitOfWork.RegisterAdd(AgentCollaborationBoundary.Create(meeting.ID));
             if (initiallyFree) unitOfWork.RegisterAdd(MeetingDiscussionChange.Create(meeting.ID, 0, true));
             unitOfWork.RegisterAdd(owner);
+            await AvatarColors.ReserveAsync(avatars, owner, await avatars.GetAccountAsync(userId, token), token);
             unitOfWork.RegisterAdd(newReceipt);
             return (MeetingOperationStatus.Created, meeting);
         }, cancellationToken);
@@ -81,6 +85,7 @@ public sealed class MeetingWorkspaceService(
         return new(outcome.Item1, new CreateMeetingResultDto(details, new(outcome.Item2!.ID, outcome.Item2.MeetingCode.ToString("D").ToLowerInvariant(), site?.PublicUrl)), IsCreated: outcome.Item1 == MeetingOperationStatus.Created);
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<object>> UpdateInformationAsync(Guid meetingId, UpdateMeetingInformationRequest request, CancellationToken ct)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -100,6 +105,7 @@ public sealed class MeetingWorkspaceService(
         }, ct);
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<object>> SetDiscussionModeAsync(Guid meetingId, string mode, CancellationToken ct)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -124,6 +130,7 @@ public sealed class MeetingWorkspaceService(
         return new(status);
     }
 
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<MeetingListItemDto>> ListAsync(CancellationToken cancellationToken = default, bool history = false)
     {
         if (!TryUser(out var userId)) return [];
@@ -138,6 +145,7 @@ public sealed class MeetingWorkspaceService(
         return result;
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<MeetingDetailsDto>> GetAsync(Guid meetingId, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -149,6 +157,7 @@ public sealed class MeetingWorkspaceService(
         return new(MeetingOperationStatus.Success, await BuildDetails(meeting, userId, cancellationToken));
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<MeetingInvitationDto>> InvitationAsync(Guid meetingId, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -161,6 +170,7 @@ public sealed class MeetingWorkspaceService(
         return new(MeetingOperationStatus.Success, new(meeting.ID, meeting.MeetingCode.ToString("D").ToLowerInvariant(), site?.PublicUrl));
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<JoinPreviewDto>> PreviewJoinAsync(PreviewJoinRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -176,6 +186,7 @@ public sealed class MeetingWorkspaceService(
         return new(MeetingOperationStatus.Success, new(meeting.ID, meeting.Name, meeting.Description, account.Nickname, member?.MembershipState == Domain.Enums.MeetingMembershipState.Joined, member?.DisplayName));
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<MeetingDetailsDto>> JoinAsync(JoinMeetingRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -208,7 +219,9 @@ public sealed class MeetingWorkspaceService(
                 }
                 if (await participants.IsNameTakenAsync(meeting.ID, displayName.ToUpperInvariant(), token))
                     return (MeetingOperationStatus.DisplayNameTaken, (Meeting?)null);
-                unitOfWork.RegisterAdd(MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow()));
+                var member = MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow());
+                unitOfWork.RegisterAdd(member);
+                await AvatarColors.ReserveAsync(avatars, member, await avatars.GetAccountAsync(userId, token), token);
                 return (MeetingOperationStatus.Success, meeting);
             }, cancellationToken);
             if (outcome.Item1 is MeetingOperationStatus.MeetingNotFound or MeetingOperationStatus.DisplayNameTaken)
@@ -221,6 +234,7 @@ public sealed class MeetingWorkspaceService(
         }
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationStatus> UpdateHistoryAsync(Guid meetingId, bool rejoin, CancellationToken ct)
     {
         if (!TryUser(out var userId)) return MeetingOperationStatus.Unauthenticated;
@@ -240,6 +254,7 @@ public sealed class MeetingWorkspaceService(
         }, ct);
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<MeetingMembershipDto>> LeaveAsync(Guid meetingId, LeaveMeetingRequest request, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -248,6 +263,7 @@ public sealed class MeetingWorkspaceService(
         return await membership.LeaveAsync(meetingId, participant.ID, request.OperationId, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public async Task<MeetingOperationResult<MeetingDeletionStatusDto>> DeletionStatusAsync(Guid meetingId, Guid operationId, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
@@ -256,7 +272,8 @@ public sealed class MeetingWorkspaceService(
         return new(MeetingOperationStatus.Success, DeletionDto(deletion));
     }
 
-    public async Task<MeetingOperationResult<object>> DeleteAsync(Guid meetingId, string confirmationName, CancellationToken cancellationToken = default, Guid? operationId = null)
+    /// <inheritdoc/>
+    public async Task<MeetingOperationResult<object>> DeleteAsync(Guid meetingId, string confirmationName, Guid operationId, CancellationToken cancellationToken = default)
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
         if (operationId == Guid.Empty) return Invalid<object>("operationId");
@@ -308,11 +325,11 @@ public sealed class MeetingWorkspaceService(
     private async Task<MeetingDetailsDto> BuildDetails(Meeting meeting, Guid userId, CancellationToken cancellationToken)
     {
         var all = await participants.ListAsync(meeting.ID, cancellationToken);
-        var photos = avatars is null ? null : await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
-        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, p.ParticipantType == Domain.Enums.ParticipantType.Human ? ParticipantKind.Human : ParticipantKind.Agent, p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
+        var photos = await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
+        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, ToParticipantKind(p.ParticipantType), p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var current = all.Single(p => p.UserId == userId);
         var permissions = Permissions(meeting, current);
-        return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), permissions.CanDelete, permissions.CanInvite, mapped)
+        return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)
         { FreeDiscussion = await discussion.IsFreeAsync(meeting.ID, long.MaxValue, cancellationToken), MembershipState = MembershipName(current), Permissions = permissions };
     }
     private async Task<MeetingOperationStatus> UnavailableStatus(Guid meetingId, Guid userId, CancellationToken cancellationToken)
@@ -322,6 +339,13 @@ public sealed class MeetingWorkspaceService(
             "deleted" => MeetingOperationStatus.MeetingDeleted,
             _ => MeetingOperationStatus.MeetingNotFound
         };
+    private static ParticipantKind ToParticipantKind(Domain.Enums.ParticipantType type) => type switch
+    {
+        Domain.Enums.ParticipantType.Human => ParticipantKind.Human,
+        Domain.Enums.ParticipantType.Agent => ParticipantKind.Agent,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "未知的参会人类型。")
+    };
+
     private static string MembershipName(MeetingParticipant participant) => participant.MembershipState == Domain.Enums.MeetingMembershipState.Joined ? "joined" : "left";
     private static MeetingPermissionsDto Permissions(Meeting meeting, MeetingParticipant participant)
     {

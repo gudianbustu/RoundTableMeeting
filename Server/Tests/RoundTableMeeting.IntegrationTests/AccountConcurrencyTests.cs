@@ -20,9 +20,9 @@ public sealed class AccountConcurrencyTests
     private sealed record Actor(Guid? UserId) : ICurrentUserContext { public bool IsAuthenticated => UserId is not null; }
     private static UserManagementService Management(IServiceProvider services, Guid id) => new(
         services.GetRequiredService<IUserAccountRepository>(), services.GetRequiredService<IUnitOfWork>(),
-        services.GetRequiredService<IPasswordHasher<UserAccount>>(), new Actor(id), services.GetRequiredService<IAccountTransactionRunner>());
+        services.GetRequiredService<IPasswordHasher<UserAccount>>(), new Actor(id), services.GetRequiredService<IAccountTransactionService>());
     private static AccountSettingsService Settings(IServiceProvider services, Guid id) => new(
-        services.GetRequiredService<IUserAccountRepository>(), new Actor(id), services.GetRequiredService<IAccountTransactionRunner>(),
+        services.GetRequiredService<IUserAccountRepository>(), new Actor(id), services.GetRequiredService<IAccountTransactionService>(),
         services.GetRequiredService<IPasswordHasher<UserAccount>>(), services.GetRequiredService<PasswordVerificationService>());
 
     [Theory]
@@ -33,7 +33,7 @@ public sealed class AccountConcurrencyTests
         using var factory = new TestApplicationFactory(); using var init = factory.Services.CreateScope();
         var repo = init.ServiceProvider.GetRequiredService<IUserAccountRepository>();
         var a = (await repo.FindByNormalizedUsernameAsync("ALICE", TestContext.Current.CancellationToken))!; var b = (await repo.FindByNormalizedUsernameAsync("BOB", TestContext.Current.CancellationToken))!;
-        await init.ServiceProvider.GetRequiredService<IAccountTransactionRunner>().RunAsync(async token => { await repo.UpdateAdministratorAsync(b.ID, true, token); return true; }, TestContext.Current.CancellationToken);
+        await init.ServiceProvider.GetRequiredService<IAccountTransactionService>().RunAsync(async token => { await repo.UpdateAdministratorAsync(b.ID, true, token); return true; }, TestContext.Current.CancellationToken);
         using var barrier = new Barrier(2);
         Task<UserManagementResult> Run(Guid actor, Guid target) => Task.Run(async () => {
             using var scope = factory.Services.CreateScope(); barrier.SignalAndWait(TimeSpan.FromSeconds(10));
@@ -83,7 +83,7 @@ public sealed class AccountConcurrencyTests
         using var factory = new TestApplicationFactory(); using var first = factory.Services.CreateScope(); using var second = factory.Services.CreateScope();
         var r1 = first.ServiceProvider.GetRequiredService<IUserAccountRepository>(); var r2 = second.ServiceProvider.GetRequiredService<IUserAccountRepository>();
         var stale = (await r1.FindByNormalizedUsernameAsync("BOB", TestContext.Current.CancellationToken))!;
-        await second.ServiceProvider.GetRequiredService<IAccountTransactionRunner>().RunAsync(async token => {
+        await second.ServiceProvider.GetRequiredService<IAccountTransactionService>().RunAsync(async token => {
             await r2.UpdateAdministratorAsync(stale.ID, true, token); await r2.UpdatePasswordHashAsync(stale.ID, "changed-hash", token); return true;
         }, TestContext.Current.CancellationToken);
         await Settings(first.ServiceProvider, stale.ID).UpdateMyNicknameAsync(new() { Nickname = "Updated" }, TestContext.Current.CancellationToken);
@@ -97,7 +97,7 @@ public sealed class AccountConcurrencyTests
         using var factory = new TestApplicationFactory(); using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider; var repo = services.GetRequiredService<IUserAccountRepository>();
         var a = (await repo.FindByNormalizedUsernameAsync("ALICE", TestContext.Current.CancellationToken))!; var originalHash = a.PasswordHash;
-        await services.GetRequiredService<IAccountTransactionRunner>().RunAsync(async token => { await repo.UpdateAdministratorAsync(a.ID, false, token); return true; }, TestContext.Current.CancellationToken);
+        await services.GetRequiredService<IAccountTransactionService>().RunAsync(async token => { await repo.UpdateAdministratorAsync(a.ID, false, token); return true; }, TestContext.Current.CancellationToken);
         using var barrier = new Barrier(2);
         Task Run() => Task.Run(async () => {
             using var child = factory.Services.CreateScope(); barrier.SignalAndWait(TimeSpan.FromSeconds(10));
@@ -121,7 +121,7 @@ public sealed class AccountConcurrencyTests
         using var factory = new TestApplicationFactory(); using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider; var repo = services.GetRequiredService<IUserAccountRepository>();
         var a = (await repo.FindByNormalizedUsernameAsync("ALICE", TestContext.Current.CancellationToken))!;
-        await services.GetRequiredService<IAccountTransactionRunner>().RunAsync(async token => { await repo.UpdateAdministratorAsync(a.ID, false, token); return true; }, TestContext.Current.CancellationToken);
+        await services.GetRequiredService<IAccountTransactionService>().RunAsync(async token => { await repo.UpdateAdministratorAsync(a.ID, false, token); return true; }, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => services.GetRequiredService<IAccountSeeder>().SeedAsync([new("new", "New", "secret")], initialAdminUsername: initialAdmin, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Null(await repo.FindByNormalizedUsernameAsync("NEW", TestContext.Current.CancellationToken));
         Assert.Equal(0, await repo.CountAdministratorsAsync(TestContext.Current.CancellationToken));

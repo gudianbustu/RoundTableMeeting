@@ -5,8 +5,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
+/// <summary>配置 会议中的参会身份及成员状态 的 SQLite 表结构、字段和约束。</summary>
 public sealed class MeetingParticipantConfiguration : IEntityTypeConfiguration<MeetingParticipant>
 {
+    /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<MeetingParticipant> builder)
     {
         builder.ToTable("MeetingParticipants", table => table.HasCheckConstraint("CK_MeetingParticipants_TypeUser", "(ParticipantType = 'Human' AND UserId IS NOT NULL) OR (ParticipantType = 'Agent' AND UserId IS NULL)"));

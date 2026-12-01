@@ -5,9 +5,6 @@ using RoundTableMeeting.Application.AccountAccess;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
-using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Repositories;
-using Microsoft.EntityFrameworkCore;
 
 namespace RoundTableMeeting.Application.Tests;
 
@@ -238,9 +235,8 @@ public sealed class AuthenticationServiceTests
     private static AuthenticationService CreateService(FakeRepository repository, FakeCurrentUserContext currentUser)
         => new(repository, currentUser, new PasswordVerificationService(new PasswordHasher<UserAccount>()));
 
-    private sealed class FakeRepository : SqliteRepository<UserAccount, Guid>, IUserAccountRepository
+    private sealed class FakeRepository : IUserAccountRepository
     {
-        public FakeRepository() : base(CreateContext()) { }
         public UserAccount? Account { get; init; }
         public int LookupCount { get; private set; }
         public Task<IReadOnlyList<UserAccount>> ListAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UserAccount>>(Account is null ? [] : [Account]);
@@ -250,13 +246,11 @@ public sealed class AuthenticationServiceTests
         public async Task UpdateNicknameAsync(Guid id, string nickname, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ChangeNickname(nickname);
         public async Task UpdatePasswordHashAsync(Guid id, string hash, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ReplacePasswordHash(hash);
         public async Task UpdateAdministratorAsync(Guid id, bool value, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.SetAdministrator(value);
-        private static RoundTableMeetingDbContext CreateContext()
-            => new(new DbContextOptionsBuilder<RoundTableMeetingDbContext>().UseSqlite("Data Source=:memory:").Options);
     }
 
-    private sealed class MultiAccountRepository : SqliteRepository<UserAccount, Guid>, IUserAccountRepository
+    private sealed class MultiAccountRepository : IUserAccountRepository
     {
-        public MultiAccountRepository(params UserAccount[] accounts) : base(CreateContext()) => AddedAccounts.AddRange(accounts);
+        public MultiAccountRepository(params UserAccount[] accounts) => AddedAccounts.AddRange(accounts);
         public List<UserAccount> AddedAccounts { get; } = [];
         public Task<IReadOnlyList<UserAccount>> ListAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UserAccount>>(AddedAccounts);
         public Task<UserAccount?> FindByNormalizedUsernameAsync(string normalizedUsername, CancellationToken cancellationToken = default)
@@ -267,8 +261,6 @@ public sealed class AuthenticationServiceTests
         public async Task UpdateNicknameAsync(Guid id, string nickname, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ChangeNickname(nickname);
         public async Task UpdatePasswordHashAsync(Guid id, string hash, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.ReplacePasswordHash(hash);
         public async Task UpdateAdministratorAsync(Guid id, bool value, CancellationToken cancellationToken = default) => (await FindByIdAsync(id, cancellationToken))!.SetAdministrator(value);
-        private static RoundTableMeetingDbContext CreateContext()
-            => new(new DbContextOptionsBuilder<RoundTableMeetingDbContext>().UseSqlite("Data Source=:memory:").Options);
     }
 
     private sealed class RecordingPasswordHasher : IPasswordHasher<UserAccount>
@@ -295,10 +287,10 @@ public sealed class AuthenticationServiceTests
     {
         public int CommitCount { get; private set; }
         public Exception? CommitException { get; init; }
-        public List<Materal.TTA.Common.IEntity<Guid>> AddedEntities { get; } = [];
-        public void RegisterAdd(Materal.TTA.Common.IEntity<Guid> entity) => AddedEntities.Add(entity);
-        public void RegisterEdit(Materal.TTA.Common.IEntity<Guid> entity) { }
-        public void RegisterDelete(Materal.TTA.Common.IEntity<Guid> entity) { }
+        public List<BaseEntity> AddedEntities { get; } = [];
+        public void RegisterAdd(BaseEntity entity) => AddedEntities.Add(entity);
+        public void RegisterEdit(BaseEntity entity) { }
+        public void RegisterDelete(BaseEntity entity) { }
         public Task<int> CommitAsync(CancellationToken cancellationToken = default) { CommitCount++; if (CommitException is not null) return Task.FromException<int>(CommitException); return Task.FromResult(1); }
     }
 }

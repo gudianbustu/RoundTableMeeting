@@ -1,3 +1,4 @@
+using RoundTableMeeting.Application.Avatars;
 using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Domain.AgentCollaboration;
@@ -11,7 +12,29 @@ using RoundTableMeeting.Domain.UnitOfWork;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
-/// <summary>Current MCP adapter. Historical task/delivery cursors are never used as message positions.</summary>
+/// <summary>Current MCP adapter. Historical task/delivery cursors are never used as message positions. 管理 MCP 参会连接的加入、续租、接管与断开。</summary>
+/// <param name="meetings">会议仓储。</param>
+/// <param name="participants">会议中的参会身份及成员状态仓储。</param>
+/// <param name="agents">Agent协作仓储。</param>
+/// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
+/// <param name="transactions">事务执行器。</param>
+/// <param name="registry">Agent连接登记表。</param>
+/// <param name="joins">Agent加入协调器。</param>
+/// <param name="gate">会议实时并发访问控制。</param>
+/// <param name="actor">执行操作的身份。</param>
+/// <param name="lifecycle">会议生命周期服务。</param>
+/// <param name="notifier">Agent活动状态向订阅者发送状态变化的通知服务。</param>
+/// <param name="activity">Agent活动状态服务。</param>
+/// <param name="time">提供当前时间的时钟。</param>
+/// <param name="rateLimiter">Agent加入频率限制器。</param>
+/// <param name="recovery">Agent恢复仓储。</param>
+/// <param name="membershipLifecycle">会议生命周期仓储。</param>
+/// <param name="visibility">消息可见范围仓储。</param>
+/// <param name="termination">会议实时终止服务。</param>
+/// <param name="presence">在线状态。</param>
+/// <param name="accounts">账号集合。</param>
+/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="avatars">头像仓储。</param>
 public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IAgentCollaborationRepository agents, IUnitOfWork unitOfWork, AgentActivityTransactions transactions,
     IAgentConnectionRegistry registry, IAgentJoinCoordinator joins, IMeetingRealtimeGate gate,
@@ -21,9 +44,14 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     RoundTableMeeting.RealtimeChat.HumanAccountPresence accounts,
     Microsoft.AspNetCore.SignalR.IHubContext<RoundTableMeeting.RealtimeChat.MeetingChatHub> hub, IAvatarRepository avatars)
 {
+    /// <summary>租约秒数。</summary>
     public const int LeaseSeconds = 300;
     private bool notifyAfterOperation;
     // Called while the subscription holds the meeting gate; never revive historical task connections.
+    /// <summary>获取会议中当前在线的参会者。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>标识列表。</returns>
     public async Task<IReadOnlyList<Guid>> GetOnlineAsync(Guid meetingId, CancellationToken ct)
     {
         var online = new List<Guid>();
@@ -37,7 +65,20 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 online.Add(r.ParticipantId);
         }
         return online;
-    }    public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
+    }
+        /// <summary>将参会身份加入会议。</summary>
+        /// <param name="transport">传输会话。</param>
+        /// <param name="meetingCode">入会码。</param>
+        /// <param name="displayName">显示名。</param>
+        /// <param name="joinMode">加入模式。</param>
+        /// <param name="address">地址。</param>
+        /// <param name="ct">用于取消本次操作的令牌。</param>
+        /// <param name="expectedConnection">调用方期望继续使用的连接标识。</param>
+        /// <param name="expectedRemovalEpoch">客户端记录的成员移除代次。</param>
+        /// <param name="invitationDigest">邀请摘要值。</param>
+        /// <param name="previousInvitationBinding">上一次邀请绑定。</param>
+        /// <returns>MCP连接。</returns>
+        public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
         string joinMode, string? address, CancellationToken ct, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, string? invitationDigest = null, string? previousInvitationBinding = null)
     {
         if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect" or "takeover")) throw new McpOperationException("validation_failed");
@@ -68,8 +109,13 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
             if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow()); unitOfWork.RegisterAdd(p); }
-            if (invitationDigest is not null && !await avatars.BindInvitationAsync(meeting.ID, p.NormalizedDisplayName, invitationDigest, p.ID, joinMode == "create", previousInvitationBinding, token))
-                throw new McpOperationException("invalid_invitation");
+            if (invitationDigest is not null)
+            {
+                var binding = await avatars.BindInvitationAsync(meeting.ID, p.NormalizedDisplayName, invitationDigest, p.ID,
+                    joinMode == "create", previousInvitationBinding, token);
+                if (!binding.Accepted) throw new McpOperationException("invalid_invitation");
+                await AvatarColors.ReserveAsync(avatars, p, binding.SelectedUrl, token);
+            }
             var cursor = await agents.FindCursorAsync(meeting.ID, p.ID, token);
             if (expectedConnection.HasValue)
             {
@@ -98,6 +144,13 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         return await DescribeAsync(joined.Connection, joined.Participant, ct);
     }
 
+    /// <summary>核对绑定并在当前参会身份下执行指定操作。</summary>
+    /// <typeparam name="T">操作返回的数据类型。</typeparam>
+    /// <param name="transport">传输会话。</param>
+    /// <param name="connectionId">连接标识。</param>
+    /// <param name="operation">需要执行的操作。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>业务回调的返回值。</returns>
     public async Task<T> ExecuteAsync<T>(McpTransportSessionKey transport, Guid connectionId,
         Func<AgentConnectionSession, CancellationToken, Task<T>> operation, CancellationToken ct)
     {
@@ -119,6 +172,11 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         return result;
     }
 
+    /// <summary>验证输入和当前操作条件。</summary>
+    /// <param name="transport">传输会话。</param>
+    /// <param name="connectionId">连接标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>Agent 在会议中的连接会话。</returns>
     public async Task<AgentConnectionSession> ValidateAsync(McpTransportSessionKey transport, Guid connectionId, CancellationToken ct)
     {
         if (!registry.TryGetRegistration(transport, out var r) || r.ConnectionSessionId != connectionId) throw new McpOperationException("connection_unavailable");
@@ -133,6 +191,10 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             || c.LeaseExpiresAtUtc <= time.GetUtcNow()) throw new McpOperationException("connection_expired_reconnect");
         return c;
     }
+    /// <summary>延长当前连接租约的有效期。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>MCP连接。</returns>
     public async Task<McpConnection> RenewAsync(AgentConnectionSession c, CancellationToken ct)
     {
         await transactions.RunAsync(c.MeetingId, token =>
@@ -143,6 +205,10 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         var p = (await participants.ListAsync(c.MeetingId, ct)).Single(p => p.ID == c.ParticipantId);
         return await DescribeAsync(c, p, ct, issueProof: false);
     }
+    /// <summary>读取会议和成员信息。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>MCP会议信息。</returns>
     public async Task<McpMeetingInfo> InfoAsync(AgentConnectionSession c, CancellationToken ct)
     {
         var m = await meetings.FindActiveByIdAsync(c.MeetingId, ct) ?? throw new McpOperationException("meeting_not_found");
@@ -153,6 +219,55 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 p.MembershipState.ToString().ToLowerInvariant(), p.MembershipState == MeetingMembershipState.Joined
                     && (p.ParticipantType == ParticipantType.Agent ? agentOnline.Contains(p.ID) : accounts.IsOnline(p.UserId) || humanOnline.Contains(p.ID)) ? "online" : "offline", p.UserId == m.CreatorUserId)).ToArray());
     }
+    // The transport may close after a takeover. Only retire the exact binding observed by the caller.
+    /// <summary>核对预期绑定并清理已经失效的会议连接。</summary>
+    /// <param name="expected">本次核对依据的连接登记。</param>
+    /// <param name="transportClosed">传输是否已关闭。</param>
+    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <returns>预期绑定并清理已经失效的会议连接时为 true。</returns>
+    public async Task<bool> ReconcileConnectionAsync(AgentConnectionRegistration expected,
+        bool transportClosed = false, CancellationToken cancellationToken = default)
+    {
+        using var shared = await gate.AcquireSharedAsync(expected.MeetingId, cancellationToken);
+        if (shared is null) return false;
+        var participant = (await participants.ListAsync(expected.MeetingId, cancellationToken))
+            .SingleOrDefault(item => item.ID == expected.ParticipantId);
+        if (participant is null) return false;
+        await using var lease = await joins.AcquireAsync(expected.MeetingId, participant.NormalizedDisplayName, cancellationToken);
+        var changed = await transactions.RunAsync(expected.MeetingId, async token =>
+        {
+            if (await meetings.FindActiveByIdAsync(expected.MeetingId, token) is null) return false;
+            var connection = await agents.FindConnectionAsync(expected.MeetingId, expected.ConnectionSessionId, token);
+            var cursor = await agents.FindCursorAsync(expected.MeetingId, expected.ParticipantId, token);
+            if (connection?.Transport != AgentConnectionSession.ParticipantSequenceTransport || cursor is null
+                || cursor.CurrentConnectionId != connection.ID || cursor.ConnectionGeneration != expected.ConnectionGeneration
+                || Registration(connection) != expected || connection.State is not (AgentConnectionState.Activating or AgentConnectionState.Connected))
+                return false;
+            var now = time.GetUtcNow();
+            string? reason = transportClosed ? "transport_closed" : null;
+            if (reason is null && !registry.IsRegistered(expected.MeetingId, expected.ParticipantId, connection.ID, expected.TransportBinding))
+                reason = "server_restart";
+            if (reason is null && connection.State == AgentConnectionState.Connected && connection.LeaseExpiresAtUtc <= now)
+                reason = "connection_lease_expired";
+            if (reason is null) return false;
+            var fence = new AgentConnectionFence(expected.MeetingId, expected.ParticipantId, connection.ID,
+                connection.ConnectionGeneration, connection.BindingVersion, connection.McpTransportBinding);
+            if (!await recovery.DisconnectAsync(fence, reason, now, token)) return false;
+            unitOfWork.RegisterEdit(cursor);
+            return true;
+        }, cancellationToken);
+        if (!changed) return false;
+        registry.Retire(expected);
+        await lease.DisposeAsync();
+        shared.Dispose();
+        await NotifyAsync(expected.MeetingId, expected.ParticipantId);
+        return true;
+    }
+
+    /// <summary>断开当前 Agent 的传输绑定。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>MCP确认回执。</returns>
     public async Task<McpAcknowledgement> DisconnectAsync(AgentConnectionSession c, CancellationToken ct)
     {
         await transactions.RunAsync(c.MeetingId, token => { c.DisconnectBinding(c.BindingVersion, "client_disconnected", time.GetUtcNow()); unitOfWork.RegisterEdit(c); return Task.FromResult(true); }, ct);
@@ -160,6 +275,12 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         notifyAfterOperation = true;
         return new("disconnected");
     }
+    /// <summary>让当前参会者退出会议。</summary>
+    /// <param name="transport">传输会话。</param>
+    /// <param name="connectionId">连接标识。</param>
+    /// <param name="operationId">用于识别重复操作的标识。</param>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>会议成员关系。</returns>
     public async Task<MeetingMembershipDto> LeaveAsync(McpTransportSessionKey transport, Guid connectionId, Guid operationId, CancellationToken ct)
     {
         if (operationId == Guid.Empty) throw new McpOperationException("validation_failed");
@@ -190,6 +311,9 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         var snapshot = await activity.FindAsync(meetingId, participantId, CancellationToken.None);
         if (snapshot is not null) await notifier.NotifyAsync(snapshot, true, CancellationToken.None);
     }
+    /// <summary>根据连接的当前代次和版本生成绑定登记。</summary>
+    /// <param name="c">当前连接。</param>
+    /// <returns>Agent连接登记信息。</returns>
     public static AgentConnectionRegistration Registration(AgentConnectionSession c) => new(c.MeetingId, c.ParticipantId, c.ID, c.McpTransportBinding)
-        { ConnectionGeneration = c.ConnectionGeneration, BindingVersion = c.BindingVersion, ReliabilityMode = c.ReliabilityMode };
+        { ConnectionGeneration = c.ConnectionGeneration, BindingVersion = c.BindingVersion };
 }

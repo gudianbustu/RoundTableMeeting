@@ -8,6 +8,7 @@ import type { MentionCandidate, SendState } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 import { getMentionCandidates, groupMentionNames, mentionableParticipants } from '../chat/mentionCandidates'
 export interface MessageComposerHandle { mention: (displayName: string) => void; focus?: () => void; privateChat?: (participantId: string) => void }
+/** 编辑当前会话的消息草稿，处理提及、录音和文件选择，并在发送时提交匹配的提及信息。 */
 export function MessageComposer({ publicChat = false, placeholder = '输入消息', composerRef, attachments, onCancelReply, onFiles, tools, value, send, participants, onChange, onSend, hasAttachments = false, disabled = false }: { publicChat?: boolean; placeholder?: string; composerRef?: Ref<MessageComposerHandle>; attachments?: ReactNode; onCancelReply?: () => void; onFiles?: (files: File[]) => void; tools?: ReactNode; hasAttachments?: boolean; disabled?: boolean; value: string; send: SendState; participants: Participant[]; onChange: (value: string) => void; onSend: (candidates: MentionCandidate[]) => void }) {
   const [recording, setRecording] = useState(false)
   const inputRef = useRef<MentionsRef>(null)
@@ -68,7 +69,13 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
       inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true })
     }
   }, [send, value])
-  const candidates = getMentionCandidates(value, participants, publicChat)
+  const sending = send === 'sending' || send === 'pending_confirmation'
+  const canSend = !disabled && !sending && !recording && Boolean(value.trim() || hasAttachments)
+  const submit = () => {
+    if (!canSend) return
+    inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true })
+    onSend(getMentionCandidates(value, participants, publicChat))
+  }
   return <div ref={composer} className="message-composer"
     onPaste={event => {
       const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
@@ -126,10 +133,10 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
             }
           }
         }}
-        ref={inputRef} variant="borderless" value={value} disabled={disabled || send === 'sending' || send === 'pending_confirmation'} autoSize={{ minRows: 1, maxRows: 6 }} placeholder={placeholder} onChange={onChange} onPressEnter={event => { if (!event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!disabled && !recording && (value.trim() || hasAttachments)) onSend(candidates) } }} />
+        ref={inputRef} variant="borderless" value={value} disabled={disabled} readOnly={sending} autoSize={{ minRows: 1, maxRows: 6 }} placeholder={placeholder} onChange={draft => { if (!sending && !disabled) onChange(draft) }} onPressEnter={event => { if (!event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} />
       <div className="message-composer-actions">
         {onFiles && <VoiceRecorder onActiveChange={setRecording} disabled={disabled || send === 'sending' || send === 'pending_confirmation'} onFile={file => onFiles([file])} />}
-        {!recording && <Button type="primary" aria-label="发送" title="发送" icon={<SendOutlined />} loading={send === 'sending'} disabled={disabled || send === 'pending_confirmation' || (!value.trim() && !hasAttachments)} onClick={() => onSend(candidates)} />}
+        {!recording && <Button type="primary" aria-label="发送" title="发送" icon={<SendOutlined />} loading={send === 'sending'} disabled={!canSend} onClick={submit} />}
       </div>
     </div>
   </div>

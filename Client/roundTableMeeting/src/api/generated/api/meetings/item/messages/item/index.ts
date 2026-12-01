@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface WithMessageItemRequestBuilder extends BaseRequestBuilder<WithMessageItemRequestBuilder> {
     /**
+     * 按消息标识读取当前参会者可见的消息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<MessageDto>}
      * @throws {ApiProblemDetails} error when the service returns a 400 status code
@@ -23,6 +24,7 @@ export interface WithMessageItemRequestBuilder extends BaseRequestBuilder<WithMe
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<MessageDto | undefined>;
     /**
+     * 按消息标识读取当前参会者可见的消息。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

@@ -54,7 +54,7 @@ public sealed class MeetingWorkspaceContractTests
         var meetingId = createBody.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var meetingCode = createBody.GetProperty("invitation").GetProperty("meetingCode").GetString();
         Assert.True(Guid.TryParseExact(meetingCode, "D", out _));
-        Assert.True(createBody.GetProperty("meeting").GetProperty("canManageInvitation").GetBoolean());
+        Assert.True(createBody.GetProperty("meeting").GetProperty("permissions").GetProperty("canInvite").GetBoolean());
         using var outsiderInvitation = JsonPost($"/api/meetings/{meetingId}/invitation", null);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.SendAsync(outsiderInvitation, TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(1, createBody.GetProperty("meeting").GetProperty("participants").GetArrayLength());
@@ -71,20 +71,23 @@ public sealed class MeetingWorkspaceContractTests
         Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
         Assert.Equal(2, joinBody.GetProperty("participants").GetArrayLength());
         Assert.False(joinBody.TryGetProperty("meetingCode", out _));
-        Assert.True(joinBody.GetProperty("canManageInvitation").GetBoolean());
-        Assert.False(joinBody.GetProperty("canDelete").GetBoolean());
+        Assert.True(joinBody.GetProperty("permissions").GetProperty("canInvite").GetBoolean());
+        Assert.False(joinBody.GetProperty("permissions").GetProperty("canDelete").GetBoolean());
         var details = await bob.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(details.GetProperty("canManageInvitation").GetBoolean());
+        Assert.True(details.GetProperty("permissions").GetProperty("canInvite").GetBoolean());
 
         using var invitation = JsonPost($"/api/meetings/{meetingId}/invitation", null);
         var invitationResponse = await bob.SendAsync(invitation, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, invitationResponse.StatusCode);
         Assert.True(invitationResponse.Headers.CacheControl?.NoStore);
         Assert.Equal(meetingCode, (await invitationResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meetingCode").GetString());
-        using var deniedDeletion = JsonPost($"/api/meetings/{meetingId}/deletion", new { confirmationName = "Architecture" });
+        using var missingOperation = JsonPost($"/api/meetings/{meetingId}/deletion", new { confirmationName = "Architecture" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.SendAsync(missingOperation, TestContext.Current.CancellationToken)).StatusCode);
+
+        using var deniedDeletion = JsonPost($"/api/meetings/{meetingId}/deletion", new { confirmationName = "Architecture", operationId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Forbidden, (await bob.SendAsync(deniedDeletion, TestContext.Current.CancellationToken)).StatusCode);
 
-        using var deletion = JsonPost($"/api/meetings/{meetingId}/deletion", new { confirmationName = "Architecture" });
+        using var deletion = JsonPost($"/api/meetings/{meetingId}/deletion", new { confirmationName = "Architecture", operationId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Accepted, (await alice.SendAsync(deletion, TestContext.Current.CancellationToken)).StatusCode);
         for (var attempt = 0; attempt < 20; attempt++)
         {

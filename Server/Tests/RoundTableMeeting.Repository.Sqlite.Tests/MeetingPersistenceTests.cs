@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using RoundTableMeeting.Repository.Sqlite.Transactions;
+using RoundTableMeeting.Repository.Sqlite.Repositories;
 using RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.Tests;
@@ -34,7 +34,7 @@ public sealed class MeetingPersistenceTests
         try
         {
             var unitOfWork = new UnitOfWorkImpl(context);
-            var runner = new MeetingTransactionRunner(context, unitOfWork);
+            var runner = new MeetingTransactionRepository(context, unitOfWork);
             var user = UserAccount.Create("runner-owner", "Owner"); user.InitializePasswordHash("hash");
             await runner.RunAsync(token => { unitOfWork.RegisterAdd(user); return Task.FromResult(true); }, TestContext.Current.CancellationToken);
             Assert.Equal(1, await context.UserAccounts.CountAsync(cancellationToken: TestContext.Current.CancellationToken));

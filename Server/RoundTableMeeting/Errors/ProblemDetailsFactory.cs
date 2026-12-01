@@ -11,6 +11,11 @@ public static class ProblemDetailsFactory
     /// <summary>
     /// 创建统一的问题详情或领域对象
     /// </summary>
+    /// <param name="context">本次操作的调用上下文。</param>
+    /// <param name="status">状态。</param>
+    /// <param name="code">代码。</param>
+    /// <param name="errors">错误列表。</param>
+    /// <returns>APIProblem详情。</returns>
     public static ApiProblemDetails Create(HttpContext context, int status, string code, IReadOnlyDictionary<string, string[]>? errors = null)
         => new()
         {
@@ -57,6 +62,9 @@ public static class ProblemDetailsFactory
     /// <summary>
     /// 将模型状态转换为统一校验问题响应
     /// </summary>
+    /// <param name="context">本次操作的调用上下文。</param>
+    /// <param name="modelState">包含绑定与校验错误的模型状态。</param>
+    /// <returns>APIProblem详情。</returns>
     public static ApiProblemDetails CreateValidation(HttpContext context, ModelStateDictionary modelState)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
@@ -88,6 +96,8 @@ public static class ProblemDetailsFactory
     /// <summary>
     /// 将 JSON 和 MVC 字段路径规范化为客户端字段名
     /// </summary>
+    /// <param name="key">用于定位或验证目标的键。</param>
+    /// <returns>规范化后的键。</returns>
     public static string NormalizeKey(string key)
     {
         var normalized = string.IsNullOrWhiteSpace(key) ? "$" : key.Trim();

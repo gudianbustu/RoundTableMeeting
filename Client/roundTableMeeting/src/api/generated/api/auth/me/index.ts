@@ -11,6 +11,7 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface MeRequestBuilder extends BaseRequestBuilder<MeRequestBuilder> {
     /**
+     * 返回当前认证 Cookie 对应的用户
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {Promise<CurrentUserDto>}
      * @throws {ApiProblemDetails} error when the service returns a 401 status code
@@ -18,6 +19,7 @@ export interface MeRequestBuilder extends BaseRequestBuilder<MeRequestBuilder> {
      */
      get(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<CurrentUserDto | undefined>;
     /**
+     * 返回当前认证 Cookie 对应的用户
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

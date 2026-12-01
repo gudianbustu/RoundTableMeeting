@@ -11,12 +11,14 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface LogoutRequestBuilder extends BaseRequestBuilder<LogoutRequestBuilder> {
     /**
+     * 清除当前认证 Cookie
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @throws {ApiProblemDetails} error when the service returns a 403 status code
      * @throws {ApiProblemDetails} error when the service returns a 500 status code
      */
      post(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
+     * 清除当前认证 Cookie
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

@@ -3,6 +3,7 @@ import { Tooltip } from 'antd'
 import { AvatarImage } from './AvatarImage'
 import type { AvatarChoice } from './avatar'
 
+/** 按分类排列头像，用头像 ID 标记当前选项并回传用户的选择。 */
 export function AvatarGrid({ items, selected, onSelect, disabled = false, label = '选择头像' }: {
   items: AvatarChoice[]; selected?: string; onSelect?: (id: string) => void; disabled?: boolean; label?: string
 }) {

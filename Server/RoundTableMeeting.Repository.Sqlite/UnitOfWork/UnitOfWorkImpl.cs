@@ -1,10 +1,9 @@
 using Materal.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Exceptions;
-using RoundTableMeeting.Domain.UnitOfWork;
 using RoundTableMeeting.Repository.Sqlite.Database;
-using TtaEntity = Materal.TTA.Common.IEntity<System.Guid>;
 using ProjectUnitOfWork = RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork;
 
 namespace RoundTableMeeting.Repository.Sqlite.UnitOfWork;
@@ -12,6 +11,7 @@ namespace RoundTableMeeting.Repository.Sqlite.UnitOfWork;
 /// <summary>
 /// 提供面向应用层的 EF Core 工作单元
 /// </summary>
+/// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
 public sealed class UnitOfWorkImpl(RoundTableMeetingDbContext dbContext)
     : ProjectUnitOfWork, IScopedDependency<ProjectUnitOfWork>
 {
@@ -23,21 +23,25 @@ public sealed class UnitOfWorkImpl(RoundTableMeetingDbContext dbContext)
     /// <summary>
     /// 登记实体新增操作
     /// </summary>
-    public void RegisterAdd(TtaEntity entity) => core.RegisterAdd(entity);
+    /// <inheritdoc/>
+    public void RegisterAdd(BaseEntity entity) => core.RegisterAdd(entity);
 
     /// <summary>
     /// 登记实体修改操作
     /// </summary>
-    public void RegisterEdit(TtaEntity entity) => core.RegisterEdit(entity);
+    /// <inheritdoc/>
+    public void RegisterEdit(BaseEntity entity) => core.RegisterEdit(entity);
 
     /// <summary>
     /// 登记实体删除操作
     /// </summary>
-    public void RegisterDelete(TtaEntity entity) => core.RegisterDelete(entity);
+    /// <inheritdoc/>
+    public void RegisterDelete(BaseEntity entity) => core.RegisterDelete(entity);
 
     /// <summary>
     /// 提交工作单元中的实体变更
     /// </summary>
+    /// <inheritdoc/>
     public async Task<int> CommitAsync(CancellationToken cancellationToken = default)
     {
         try

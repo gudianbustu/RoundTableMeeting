@@ -1,7 +1,6 @@
 import { AnnotationDraftContext } from '../components/AnnotationDraftContext'
 import { useAccountUnread } from '../chat/AccountUnreadProvider'
 import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
-import { useMessageNotifications } from '../hooks/useMessageNotifications'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { CloseOutlined } from '@ant-design/icons'
 import { Alert, Badge, Button, Dropdown, Tabs, Tag } from 'antd'
@@ -11,68 +10,80 @@ import { sendMessage } from '../api/sendMessage'
 import { getMessage, getSubmission, uploadAttachment } from '../api/messageResources'
 import { MeetingChatConnection, type Subscription } from '../api/meetingChatConnection'
 import { chatReducer, createInitialChatState } from '../chat/messageReducer'
-import { selectMessages } from '../chat/messageSelectors'
 import { ChatConnectionStatus } from '../components/ChatConnectionStatus'
 import { MessageComposer, type MessageComposerHandle } from '../components/MessageComposer'
 import { PendingMessage } from '../components/PendingMessage'
 import { DraftAttachments } from '../components/DraftAttachments'
 import { MessageTimeline } from '../components/MessageTimeline'
-import { AttachmentUpload, MeetingAttachmentList, type AttachmentUploadHandle } from '../components/AttachmentControls'
+import { AttachmentUpload, type AttachmentUploadHandle } from '../components/AttachmentUpload'
+import { MeetingAttachmentList } from '../components/MeetingAttachmentList'
 import type { AgentActivity, ChatAttachment, ChatMessage, ChatScrollPosition, ChatState, FailedSubmission } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 import { getMentionCandidates, replyMentionName } from '../chat/mentionCandidates'
 
 export type ChatSessionCache = { states: Map<string, ChatState>; selection: Record<string, string | undefined>; tabs?: Record<string, string[]> }
+
+/** 管理工作区提供的会话缓存，保存草稿、所选会话和私聊标签，便于切换会议后恢复。 */
+export class MeetingChatCache {
+  readonly data: ChatSessionCache
+
+  constructor(data: ChatSessionCache = { states: new Map(), selection: {} }) {
+    this.data = data
+  }
+
+  remember(meetingId: string, peer: string | undefined, tabs: string[]) {
+    this.data.selection = { ...this.data.selection, [meetingId]: peer }
+    this.data.tabs = { ...this.data.tabs, [meetingId]: tabs }
+  }
+
+  clear(meetingId: string) {
+    for (const key of this.data.states.keys()) if (key.startsWith(meetingId + ':')) this.data.states.delete(key)
+    delete this.data.selection[meetingId]
+    if (this.data.tabs) delete this.data.tabs[meetingId]
+  }
+}
+
 export type ActiveChatScopeContext = { scope: 'public' | 'private'; peerParticipantId?: string; locate: (id: string) => Promise<void> }
 type ChatProps = { sessionCache?: ChatSessionCache; composerRef?: Ref<MessageComposerHandle>; composerTools?: ReactNode; meetingId: string; participants: Participant[]; readOnly?: boolean; onMeetingUnavailable?: () => void; onMeetingDetailsChanged?: () => void; onMembershipChanged?: () => void; onPresenceChanged?: (presence: Record<string, 'online' | 'offline'>) => void; onAgentActivitiesChanged?: (activities: Record<string, AgentActivity>) => void; onOpenAttachments?: () => void; onActiveScopeChanged?: (context: ActiveChatScopeContext) => void; onReadMessageInPanel?: (message: ChatMessage) => void; onReadMessageExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void }
+/** 管理会议内公聊与私聊的选择、标签和聊天缓存，在切换会话时恢复对应的消息状态。 */
 export function RealtimeChatRegion(props: ChatProps) {
   const [selection, setSelection] = useState<Record<string, string | undefined>>(props.sessionCache?.selection ?? {})
   const [tabs, setTabs] = useState<Record<string, string[]>>(props.sessionCache?.tabs ?? {})
-  const cache = useRef(props.sessionCache?.states ?? new Map<string, ChatState>())
+  const cache = useMemo(() => new MeetingChatCache(props.sessionCache), [props.sessionCache])
   const editor = useRef<MessageComposerHandle>(null)
   const peerId = selection[props.meetingId]
   const peer = props.participants.find(p => p.participantId === peerId)
   const accountUnread = useAccountUnread()
   const shared = accountUnread?.store
   const saved = shared?.meetings.get(props.meetingId)
-  const legacyNotices = useMessageNotifications(props.meetingId, props.participants.find(p => p.isCurrentUser)?.participantId, peerId ?? 'public', !props.readOnly && accountUnread === undefined)
   const syncUnread = useCallback(async () => shared?.refresh(props.meetingId), [props.meetingId, shared])
-  const notices = shared ? {
+  const notices = {
     publicUnread: saved?.scopes.public?.count ?? 0,
     privateUnread: (id: string) => saved?.scopes[id]?.count ?? 0,
     pending: Object.fromEntries(Object.entries(saved?.scopes ?? {}).filter(([, bucket]) => bucket.count > 0)),
-    receive: syncUnread, synchronize: syncUnread, retry: syncUnread, remove: syncUnread, failed: false,
-  } : legacyNotices
+    receive: syncUnread, synchronize: syncUnread,
+  }
   const key = `${props.meetingId}:${peerId ?? 'public'}`
-  const { meetingId, sessionCache } = props
+  const { meetingId, onMeetingUnavailable } = props
+  useLayoutEffect(() => { cache.remember(meetingId, selection[meetingId], tabs[meetingId] ?? []) }, [cache, meetingId, selection, tabs])
   const updateTabs = useCallback((update: (current: string[]) => string[]) => {
-    setTabs(previous => {
-      const next = { ...previous, [meetingId]: update(previous[meetingId] ?? []) }
-      if (sessionCache) sessionCache.tabs = next
-      return next
-    })
-  }, [meetingId, sessionCache])
+    setTabs(previous => ({ ...previous, [meetingId]: update(previous[meetingId] ?? []) }))
+  }, [meetingId])
   const selectPeer = useCallback((id?: string) => {
     if (id) updateTabs(current => current.includes(id) ? current : [...current, id])
-    setSelection(previous => {
-      const next = { ...previous, [meetingId]: id }
-      if (sessionCache) sessionCache.selection = next
-      return next
-    })
-  }, [meetingId, sessionCache, updateTabs])
+    setSelection(previous => ({ ...previous, [meetingId]: id }))
+  }, [meetingId, updateTabs])
   const closePeer = (id: string) => {
     if (peerId === id) selectPeer()
     updateTabs(current => current.filter(item => item !== id))
   }
   useImperativeHandle(props.composerRef, () => ({ mention: name => editor.current?.mention(name), privateChat: id => selectPeer(id) }), [selectPeer])
-  const retain = useCallback((state: ChatState) => { cache.current.set(key, state) }, [key])
+  const retain = useCallback((state: ChatState) => { cache.data.states.set(key, state) }, [key, cache])
   const unavailable = useCallback(() => {
-    notices.remove()
-    for (const savedKey of cache.current.keys()) if (savedKey.startsWith(props.meetingId + ':')) cache.current.delete(savedKey)
-    if (props.sessionCache) delete props.sessionCache.selection[props.meetingId]
-    if (props.sessionCache?.tabs) delete props.sessionCache.tabs[props.meetingId]
-    props.onMeetingUnavailable?.()
-  }, [props.meetingId, props.onMeetingUnavailable, props.sessionCache, notices.remove])
+    void syncUnread()
+    cache.clear(meetingId)
+    onMeetingUnavailable?.()
+  }, [meetingId, onMeetingUnavailable, cache, syncUnread])
   const privateBadge = (id: string) => {
     const count = notices.privateUnread(id)
     return count > 0 && <Badge count={count} overflowCount={999} title={`私聊未读 ${count >= 1000 ? '999+' : count} 条`} />
@@ -87,8 +98,7 @@ export function RealtimeChatRegion(props: ChatProps) {
       ]} />}
     <ScopedChat key={`${key}:${props.readOnly ? 'history' : 'active'}`}  {...props} notificationControl={seenThrough => <div aria-live="polite" className="chat-message-notifications">
       {Object.keys(notices.pending).filter(id => id !== (peerId ?? 'public') || !shared || (saved?.scopes[id]?.last ?? 0) > seenThrough).map(id => <Button key={id} size="small" onClick={() => selectPeer(id === 'public' ? undefined : id)}>{id === 'public' ? '公开讨论有新消息' : `${props.participants.find(p => p.participantId === id)?.displayName ?? '参与者'}发来新私聊`}{id !== 'public' && privateBadge(id)}</Button>)}
-      {notices.failed && <Button size="small" onClick={notices.retry}>新消息提醒同步失败，重试</Button>}
-    </div>} onNotificationMessage={notices.receive} onNotificationSnapshot={notices.synchronize} composerRef={editor} peerId={peerId} scopeControl={peerId && <span>私聊 · 仅你与{peer?.displayName ?? '对方'}可见</span>} initialState={cache.current.get(key)} onStateChanged={retain} onPrivateChat={selectPeer} onMeetingUnavailable={unavailable} />
+    </div>} onNotificationMessage={notices.receive} onNotificationSnapshot={notices.synchronize} composerRef={editor} peerId={peerId} scopeControl={peerId && <span>私聊 · 仅你与{peer?.displayName ?? '对方'}可见</span>} initialState={cache.data.states.get(key)} onStateChanged={retain} onPrivateChat={selectPeer} onMeetingUnavailable={unavailable} />
   </div>
 }
 
@@ -106,11 +116,11 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
   const uploader = useRef<AttachmentUploadHandle>(null)
   const [focusRevision, setFocusRevision] = useState(0)
   const [focusMessageId, setFocusMessageId] = useState<string>()
-  const [state, dispatch] = useReducer(chatReducer, initialState ?? createInitialChatState(meetingId, generation.current))
+  const [state, dispatch] = useReducer(chatReducer, initialState ?? createInitialChatState(meetingId))
   const requestScope = useMemo(() => ({ scope: peerId ? 'private' as const : 'public' as const, peerParticipantId: peerId }), [peerId])
   const matches = useCallback((message: ChatMessage) => message.meetingId === meetingId && (peerId
     ? message.visibility === 'private' && (message.author.participantId === peerId || message.recipient?.participantId === peerId)
-    : (message.visibility ?? 'public') === 'public'), [meetingId, peerId])
+    : message.visibility === 'public'), [meetingId, peerId])
   const scope = useCallback(() => ({ meetingId, generation: generation.current }), [meetingId])
 
   const reportUnavailable = useCallback((expected: number) => {
@@ -216,18 +226,12 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
     dispatch({ meetingId, generation: state.generation, type: 'sendFailed', submission: { ...active.submission, uploadFailed: active.phase === 'upload', uploadProgress: undefined, pendingConfirmation: active.phase === 'message', errorCode: 'attachment_upload_interrupted' } })
   }, [state.generation, meetingId])
   const participantNames = useMemo(() => new Map(participants.map(member => [member.participantId, member.displayName])), [participants])
-  const renamedMessages = useRef(new WeakMap<ChatMessage, ChatMessage>())
-  const messages = useMemo(() => {
-    return selectMessages(state).map(message => {
-      const name = message.author.participantId && participantNames.get(message.author.participantId)
-      if (!name || name === message.author.displayName) return message
-      const cached = renamedMessages.current.get(message)
-      if (cached?.author.displayName === name) return cached
-      const renamed = { ...message, author: { ...message.author, displayName: name } }
-      renamedMessages.current.set(message, renamed)
-      return renamed
-    })
-  }, [state.messagesById, state.orderedMessageIds, participantNames])
+  const { messagesById, orderedMessageIds } = state
+  const messages = useMemo(() => orderedMessageIds.map(id => {
+    const message = messagesById[id]
+    const name = message.author.participantId && participantNames.get(message.author.participantId)
+    return name && name !== message.author.displayName ? { ...message, author: { ...message.author, displayName: name } } : message
+  }), [messagesById, orderedMessageIds, participantNames])
   const unreadStore = useAccountUnread()?.store
   const region = useRef<HTMLElement>(null)
   const initialized = unreadStore?.meetings.has(meetingId)
@@ -379,8 +383,8 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
         ({ key: p.participantId, label: '私聊 · ' + p.displayName }))],
       onClick: ({ key }) => onPrivateChat(key === 'public' ? undefined : key),
     }}><Button type="text" size="small" aria-label="选择历史会话">{peerId ? '私聊 · ' + (participants.find(p => p.participantId === peerId)?.displayName ?? '参与者') : '历史记录'} · 仅可查看退出前有权访问的消息 ⌄</Button></Dropdown> : scopeControl}</div>}
-    <MessageTimeline onWidthChange={setReadingWidth} onLocate={locate} pendingMessage={state.failedSubmission && state.send !== 'idle' ? <PendingMessage key={state.failedSubmission.clientSubmissionId} submission={state.failedSubmission} status={state.send} attachments={state.attachments} readOnly={readOnly} onRetry={retry} /> : undefined} messages={messages} hasEarlierMessages={state.hasEarlierMessages} loading={state.history === 'loading' || state.history === 'appending'} onLoadEarlier={() => { if (state.earliestLoadedSequence) void load({ beforeSequence: state.earliestLoadedSequence, limit: 100 }) }} newMessageCount={state.newMessageCount} onNewMessageClick={clearNewCount} onReply={replyTo} onPrivateChat={onPrivateChat} onReadInPanel={onReadMessageInPanel} onReadExpanded={onReadMessageExpanded} onReadMarkdownFile={onReadMarkdownFile} currentParticipantId={participants.find(p => p.isCurrentUser)?.participantId} focusMessageId={focusMessageId} focusRevision={focusRevision} canReply={!locked} scrollPosition={savedPosition.current} onScrollPositionChanged={retainScroll} />
+    <MessageTimeline onWidthChange={setReadingWidth} onLocate={locate} pendingMessage={state.failedSubmission && state.send !== 'idle' ? <PendingMessage key={state.failedSubmission.clientSubmissionId} submission={state.failedSubmission} status={state.send} attachments={state.attachments} readOnly={readOnly} onRetry={retry} /> : undefined} messages={messages} hasEarlierMessages={state.hasEarlierMessages} loading={state.history === 'loading' || state.history === 'appending'} onLoadEarlier={() => { if (state.earliestLoadedSequence) void load({ beforeSequence: state.earliestLoadedSequence, limit: 100 }) }} newMessageCount={state.newMessageCount} onNewMessageClick={clearNewCount} onReply={replyTo} onPrivateChat={onPrivateChat} onReadInPanel={onReadMessageInPanel} onReadExpanded={onReadMessageExpanded} onReadMarkdownFile={onReadMarkdownFile} currentParticipantId={participants.find(p => p.isCurrentUser)?.participantId} focusMessageId={focusMessageId} focusRevision={focusRevision} canReply={!locked} scrollPosition={initialState?.scrollPosition} onScrollPositionChanged={retainScroll} />
     {notificationControl(seenThrough)}
-    {readOnly ? <div className="workspace-history-end">已退出会议，记录截止于退出时。{browseAttachments}</div> : <MessageComposer publicChat={!peerId} placeholder={peerId ? '发给' + (participantNames.get(peerId) ?? '对方') + '…' : '发到公开讨论…'} onCancelReply={state.replyTo ? () => dispatch({ ...scope(), type: 'replyChanged', message: undefined }) : undefined} composerRef={composerRef} onFiles={files => uploader.current?.addFiles(files)} attachments={<>{state.replyTo && <div className="message-reply-context"><Tag>回复 {participantNames.get(state.replyTo.author.participantId ?? '') ?? state.replyTo.author.displayName}</Tag><span>{state.replyTo.content.slice(0, 120) || '附件消息'}</span><Button type="text" size="small" aria-label="取消回复" title="取消回复" icon={<CloseOutlined />} disabled={locked} onClick={() => dispatch({ ...scope(), type: 'replyChanged', message: undefined })} /></div>}<DraftAttachments attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} /></>} tools={<>{!readOnly && <AttachmentUpload iconOnly uploadRef={uploader} attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} />}{composerTools}</>} value={state.draft} send={state.send} participants={participants} hasAttachments={state.attachments.length > 0} disabled={locked} onChange={draft => dispatch({ ...scope(), type: 'draftChanged', draft })} onSend={submit} />}
+    {readOnly ? <div className="workspace-history-end">已退出会议，记录截止于退出时。{browseAttachments}</div> : <MessageComposer publicChat={!peerId} placeholder={peerId ? '发给' + (participantNames.get(peerId) ?? '对方') + '…' : '发到公开讨论…'} onCancelReply={state.replyTo ? () => dispatch({ ...scope(), type: 'replyChanged', message: undefined }) : undefined} composerRef={composerRef} onFiles={files => uploader.current?.addFiles(files)} attachments={<>{state.replyTo && <div className="message-reply-context"><Tag>回复 {participantNames.get(state.replyTo.author.participantId ?? '') ?? state.replyTo.author.displayName}</Tag><span>{state.replyTo.content.slice(0, 120) || '附件消息'}</span><Button type="text" size="small" aria-label="取消回复" title="取消回复" icon={<CloseOutlined />} disabled={locked} onClick={() => dispatch({ ...scope(), type: 'replyChanged', message: undefined })} /></div>}<DraftAttachments attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} /></>} tools={<>{!readOnly && <AttachmentUpload iconOnly uploadRef={uploader} attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} />}{composerTools}</>} value={state.draft} send={state.send} participants={participants} hasAttachments={state.attachments.length > 0} onChange={draft => dispatch({ ...scope(), type: 'draftChanged', draft })} onSend={submit} />}
   </section></AnnotationDraftContext.Provider>
 }

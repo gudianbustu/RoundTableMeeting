@@ -6,6 +6,7 @@ import type { ChatAttachment } from '../types/realtimeChat'
 
 type Props = { meetingId: string; source: ChatAttachment }
 
+/** 按需读取长消息的原文附件，用于查看或复制全文；组件卸载时中止未完成的请求。 */
 export function OriginalMessageText({ meetingId, source }: Props) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string>()

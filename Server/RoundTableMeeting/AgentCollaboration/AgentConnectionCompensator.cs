@@ -11,8 +11,10 @@ using RoundTableMeeting.Domain.Enums;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
+/// <inheritdoc/>
 public sealed class AgentConnectionCompensator(IServiceScopeFactory scopeFactory, ILogger<AgentConnectionCompensator> logger) : IAgentConnectionCompensator
 {
+	/// <inheritdoc/>
 	public async Task<bool> DisconnectAsync(AgentConnectionRegistration registration, DateTimeOffset disconnectedAtUtc, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		try
@@ -20,8 +22,8 @@ public sealed class AgentConnectionCompensator(IServiceScopeFactory scopeFactory
 			bool result;
 			await using (AsyncServiceScope scope = scopeFactory.CreateAsyncScope())
 			{
-                result = await scope.ServiceProvider.GetRequiredService<AgentCollaborationService>()
-                    .ReconcileConnectionAsync(registration, AgentTaskFailureCode.TransportClosed, cancellationToken);
+                result = await scope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>()
+                    .ReconcileConnectionAsync(registration, transportClosed: true, cancellationToken: cancellationToken);
 			}
 			return result;
 		}

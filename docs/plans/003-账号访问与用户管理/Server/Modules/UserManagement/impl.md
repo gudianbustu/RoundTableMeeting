@@ -36,6 +36,6 @@ UsersController 使用 Authorize(Policy = "AdminOnly") 与 NoStoreResponse。保
 
 ## 7. 与增量实施计划对齐
 
-阶段 A 先完成 AccountTransactionRunner 和按列更新；阶段 B 再把所有管理写用例接入。统一由执行器提交工作单元与数据库事务，服务回调不重复 CommitAsync，参见 [服务端实现](../../impl.md)第 15 节。
+阶段 A 先完成 AccountTransactionRepository 和按列更新；阶段 B 再把所有管理写用例接入。统一由执行器提交工作单元与数据库事务，服务回调不重复 CommitAsync，参见 [服务端实现](../../impl.md)第 15 节。
 
 新增 UpdateAdminRequest 和结果枚举分支时同步 Controller switch、OpenAPI、fake 仓储和服务构造；不能只修改页面或仅给 UsersController 添加策略而遗漏事务内重新授权。验证文件映射见 [testPlan.md](../../../testPlan.md)第 19 节。

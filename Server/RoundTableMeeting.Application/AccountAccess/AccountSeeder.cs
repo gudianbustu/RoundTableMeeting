@@ -11,16 +11,18 @@ namespace RoundTableMeeting.Application.AccountAccess;
 /// <summary>
 /// 在应用启动时幂等创建配置的初始账号
 /// </summary>
+/// <inheritdoc/>
 public sealed class AccountSeeder(
     IUserAccountRepository userAccountRepository,
     IUnitOfWork unitOfWork,
     IPasswordHasher<UserAccount> passwordHasher,
-    IAccountTransactionRunner transactionRunner)
+    IAccountTransactionService transactionRunner)
     : IAccountSeeder, IScopedDependency<IAccountSeeder>
 {
     /// <summary>
     /// 校验种子账号，创建缺失账号并提交新增记录
     /// </summary>
+    /// <inheritdoc/>
     public async Task SeedAsync(IReadOnlyCollection<SeedAccountInput> accounts, CancellationToken cancellationToken = default, string? initialAdminUsername = null)
     {
         if (accounts.Count == 0) throw new InvalidOperationException("At least one authentication seed account is required.");

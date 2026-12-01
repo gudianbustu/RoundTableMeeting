@@ -1,5 +1,6 @@
 import type { AgentActivity, ChatAttachment, ChatMessage, ChatScrollPosition, ChatState, ConnectionState, FailedSubmission, HistoryState, MessagePage, PresenceState, SendState } from '../types/realtimeChat'
 
+/** 为新的聊天会话建立独立的消息索引、序号和同步状态，作为归并事件的起点。 */
 export function createInitialChatState(meetingId: string, generation = 1): ChatState {
   return { meetingId, generation, messagesById: {}, orderedMessageIds: [], liveBaselineSequence: 0, lastAppliedSequence: 0, highWatermarkSequence: 0, hasEarlierMessages: false, connection: 'idle', history: 'idle', presence: {}, agentActivities: {}, attachments: [], draft: '', send: 'idle', newMessageCount: 0 }
 }
@@ -48,14 +49,10 @@ function merge(state: ChatState, messages: ChatMessage[], initial = false): Chat
 
 function retainActivity(current: AgentActivity | undefined, incoming: AgentActivity): boolean {
   if (!current) return false
-  if (current.revision !== undefined) {
-    if (incoming.revision === undefined) return true
-    return current.revision > incoming.revision || current.revision === incoming.revision && current.state !== 'unknown'
-  }
-  if (incoming.revision !== undefined) return false
-  return current.changedAt.getTime() > incoming.changedAt.getTime()
+  return current.revision > incoming.revision || current.revision === incoming.revision && current.state !== 'unknown'
 }
 
+/** 将历史页、实时事件和发送状态变化归并为下一份聊天状态，供会话界面统一渲染。 */
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   if (action.type === 'connectionStarted') {
     if (action.meetingId !== state.meetingId || action.generation <= state.generation) return state

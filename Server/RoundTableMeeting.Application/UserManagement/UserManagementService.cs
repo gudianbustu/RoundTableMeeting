@@ -12,20 +12,24 @@ namespace RoundTableMeeting.Application.UserManagement;
 /// <summary>
 /// 执行内部测试阶段的最小用户管理用例。
 /// </summary>
+/// <inheritdoc/>
 public sealed class UserManagementService(
     IUserAccountRepository userAccountRepository,
     IUnitOfWork unitOfWork,
     IPasswordHasher<UserAccount> passwordHasher,
     ICurrentUserContext currentUser,
-    IAccountTransactionRunner transactionRunner)
+    IAccountTransactionService transactionRunner)
     : IUserManagementService, IScopedDependency<IUserManagementService>
 {
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<UserSummaryDto>> ListUsersAsync(CancellationToken cancellationToken = default)
         => (await userAccountRepository.ListAllAsync(cancellationToken)).Select(ToDto).ToArray();
 
+    /// <inheritdoc/>
     public Task<UserManagementResult> RegisterAsync(string username, string password, CancellationToken cancellationToken = default)
         => CreateAccountAsync(new CreateUserRequest { Username = username, Nickname = username, InitialPassword = password }, false, cancellationToken);
 
+    /// <inheritdoc/>
     public Task<UserManagementResult> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
         => CreateAccountAsync(request, true, cancellationToken);
 
@@ -68,6 +72,7 @@ public sealed class UserManagementService(
         catch (UsernameConflictException) { return new(UserManagementStatus.UsernameConflict); }
     }
 
+    /// <inheritdoc/>
     public async Task<UserManagementResult> UpdateNicknameAsync(Guid userId, UpdateNicknameRequest request, CancellationToken cancellationToken = default)
     {
         return await transactionRunner.RunAsync(async token =>
@@ -95,6 +100,7 @@ public sealed class UserManagementService(
         }, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public async Task<UserManagementResult> ResetPasswordAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         return await transactionRunner.RunAsync(async token =>
@@ -110,6 +116,7 @@ public sealed class UserManagementService(
         }, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public Task<UserManagementResult> UpdateAdminAsync(Guid userId, UpdateAdminRequest request, CancellationToken cancellationToken = default)
         => transactionRunner.RunAsync(async token =>
         {

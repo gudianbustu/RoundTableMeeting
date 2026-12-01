@@ -9,10 +9,12 @@ import { type BaseRequestBuilder, type Parsable, type ParsableFactory, type Requ
  */
 export interface RejoinRequestBuilder extends BaseRequestBuilder<RejoinRequestBuilder> {
     /**
+     * 恢复参会者的会议成员身份。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      */
      post(requestConfiguration?: RequestConfiguration<object> | undefined) : Promise<void>;
     /**
+     * 恢复参会者的会议成员身份。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
      * @returns {RequestInformation}
      */

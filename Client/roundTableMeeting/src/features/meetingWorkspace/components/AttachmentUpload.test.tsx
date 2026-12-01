@@ -1,7 +1,7 @@
 import { createRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AttachmentUpload, type AttachmentUploadHandle } from './AttachmentControls'
+import { AttachmentUpload, type AttachmentUploadHandle } from './AttachmentUpload'
 import type { ChatAttachment } from '../types/realtimeChat'
 const upload = vi.hoisted(() => vi.fn())
 vi.mock('../api/messageResources', () => ({ getCommunicationCapabilities: async () => ({ maxFileBytes: 10 }), uploadAttachment: upload }))

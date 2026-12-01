@@ -20,7 +20,17 @@ function setup(active: MeetingListItem[]) {
 it('将会议目录放在品牌卡与完整功能介绍之间，保留两类会议操作', async () => {
   const actions = setup([{ meetingId: 'current', name: '进行中的讨论', myDisplayName: '成员', isCreator: false }])
   const headings = screen.getAllByRole('heading').map(el => el.textContent)
-  expect(headings).toEqual(['开始一场圆桌讨论', '我的会议', '在圆桌里，你可以', '邀请 Agent', '公开讨论', '一对一私聊'])
+  expect(headings).toEqual([
+    '开始一场圆桌讨论',
+    '我的会议',
+    '在圆桌里，你可以',
+    '邀请 Agent',
+    '公开讨论',
+    '一对一私聊',
+    '文档与图表',
+    '附件与标注',
+    '多会并行与恢复',
+  ])
   expect(screen.queryByText('你创建和加入的会议会显示在这里。')).toBeNull()
   const card = screen.getByRole('button', { name: '进入会议：进行中的讨论' })
   expect(card.tagName).toBe('BUTTON')
