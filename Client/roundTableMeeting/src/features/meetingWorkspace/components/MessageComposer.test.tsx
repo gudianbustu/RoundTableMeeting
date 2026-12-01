@@ -1,4 +1,5 @@
 import { createRef, useState } from 'react'
+import type { SendState } from '../types/realtimeChat'
 import type { MessageComposerHandle } from './MessageComposer'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -30,6 +31,26 @@ describe('Message sending feedback', () => {
     render(<MessageComposer value="中文输入" send="idle" participants={[]} onChange={vi.fn()} onSend={onSend} />)
     fireEvent.keyDown(screen.getByPlaceholderText('输入消息'), { key: 'Enter', isComposing: true })
     expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('restores focus to the composer after a completed send', () => {
+    function Harness() {
+      const [value, setValue] = useState('待发送')
+      const [send, setSend] = useState<SendState>('idle')
+      return <>
+        <button onClick={() => setSend('sending')}>开始发送</button>
+        <button onClick={() => { setValue(''); setSend('idle') }}>发送完成</button>
+        <MessageComposer value={value} send={send} participants={[]} onChange={setValue} onSend={vi.fn()} />
+      </>
+    }
+    render(<Harness />)
+    const input = screen.getByPlaceholderText('输入消息') as HTMLTextAreaElement
+    input.focus()
+    fireEvent.click(screen.getByText('开始发送'))
+    screen.getByText('开始发送').focus()
+    expect(input).not.toHaveFocus()
+    fireEvent.click(screen.getByText('发送完成'))
+    expect(input).toHaveFocus()
   })
 })
 it('appends repeated mentions without losing the draft and focuses the end', () => {

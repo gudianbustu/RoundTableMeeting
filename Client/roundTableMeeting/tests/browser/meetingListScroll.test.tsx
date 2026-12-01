@@ -192,6 +192,10 @@ describe('会议工作区完整布局', () => {
     })
     await waitForFirstMessage()
 
+    // 加入会议后右侧成员栏默认关闭，手动打开后再切换各标签
+    expect(screen.queryByRole('tab', { name: '信息' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /查看 \d+ 位成员/ }))
+
     const infoTab = screen.getByRole('tab', { name: '信息' })
     const filesTab = screen.getByRole('tab', { name: '文件' })
     const imagesTab = screen.getByRole('tab', { name: '图片' })
@@ -511,5 +515,55 @@ describe('会议工作区完整布局', () => {
     expect(document.querySelector('.message-body .hljs-keyword')).not.toBeNull()
     expect(screen.getAllByRole('button', { name: '复制代码' })).toHaveLength(3)
     expect(screen.getByText('MessageBody.tsx')).toBeTruthy()
+  })
+
+  it('附件过多（文件）：右侧文件列表显示加载更早附件', async () => {
+    const items = Array.from({ length: 24 }, (_, index) => ({
+      attachment: {
+        attachmentId: `debug-file-${index}`,
+        name: `调试资料-${String(index + 1).padStart(2, '0')}.pdf`,
+        sizeBytes: 8192 * (index + 1),
+        mediaType: 'application/pdf',
+        state: 'saved',
+      },
+      messageId: defaultMessages[0].messageId,
+      sequence: index + 1,
+      author: { displayName: 'alice' },
+      createdAt: new Date(2026, 0, 1, 10, index).toISOString(),
+    }))
+    await renderWorkspace({ attachments: { items, nextBeforeSequence: 1 } })
+    await waitForFirstMessage()
+    await fireEvent.click(screen.getByRole('button', { name: /查看 \d+ 位成员/ }))
+    fireEvent.click(screen.getByRole('tab', { name: '文件' }))
+
+    expect(await screen.findByRole('button', { name: '加载更早附件' }, { timeout: 5000 })).toBeTruthy()
+    expect(document.querySelectorAll('.meeting-file-row')).toHaveLength(24)
+  })
+
+  it('附件过多（图片）：右侧图片网格显示加载更早附件', async () => {
+    const items = Array.from({ length: 24 }, (_, index) => {
+      const attachmentId = `debug-image-${index}`
+      mockImageUrls[attachmentId] = mockImageUrls['img-1']
+      return {
+        attachment: {
+          attachmentId,
+          name: `调试截图-${String(index + 1).padStart(2, '0')}.png`,
+          sizeBytes: 204800,
+          mediaType: 'image/png',
+          state: 'saved',
+        },
+        messageId: defaultMessages[0].messageId,
+        sequence: index + 1,
+        author: { displayName: 'alice' },
+        createdAt: new Date(2026, 0, 1, 11, index).toISOString(),
+      }
+    })
+    await renderWorkspace({ attachments: { items, nextBeforeSequence: 1 } })
+    await waitForFirstMessage()
+    await fireEvent.click(screen.getByRole('button', { name: /查看 \d+ 位成员/ }))
+    fireEvent.click(screen.getByRole('tab', { name: '图片' }))
+
+    expect(await screen.findByRole('button', { name: '加载更早附件' }, { timeout: 5000 })).toBeTruthy()
+    expect(document.querySelectorAll('.meeting-image-tile')).toHaveLength(24)
   })
 })

@@ -128,8 +128,7 @@ export function MeetingWorkspacePage() {
   }
   const [wideDesktop, setWideDesktop] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(min-width: 1200px)').matches : false)
-  const [rightPanel, setRightPanel] = useState<'info' | 'members' | 'files' | 'images' | 'reader' | null>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1200px)').matches ? 'members' : null)
+  const [rightPanel, setRightPanel] = useState<'info' | 'members' | 'files' | 'images' | 'reader' | null>(null)
   const [renderedPanel, setRenderedPanel] = useState<'info' | 'members' | 'files' | 'images' | 'reader'>('members')
   const [readerTarget, setReaderTarget] = useState<
     | { kind: 'message'; message: ChatMessage; returnTab: 'info' | 'members' | 'files' | 'images' }
@@ -261,7 +260,7 @@ export function MeetingWorkspacePage() {
   useEffect(() => { if (workspace.joinSucceeded) setJoinOpen(false) }, [workspace.joinSucceeded])
   useEffect(() => {
     setRemoval(undefined); setNicknameOpen(false); setNavigationOpen(false)
-    setRightPanel(wideDesktop ? 'members' : null); setActiveScope(undefined); setReaderTarget(undefined); closeReaderExpanded()
+    setRightPanel(null); setActiveScope(undefined); setReaderTarget(undefined); closeReaderExpanded()
     setHideId(undefined); setPresence({}); setAgentActivities({})
     setCreateOpen(false); setJoinOpen(false)
     setInviteOpen(false); setDeleteOpen(false); setLeaveOpen(false); setConfirmName('')

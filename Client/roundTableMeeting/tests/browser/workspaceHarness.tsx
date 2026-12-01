@@ -158,6 +158,8 @@ export type WorkspaceOverrides = {
   hangConnection?: boolean
   /** 覆盖连接订阅快照（在线成员等） */
   subscription?: Partial<typeof defaultSubscription>
+  /** 覆盖附件分页数据，用于观察文件/图片过多时的“加载更早附件”入口 */
+  attachments?: { items?: typeof defaultAttachments; nextBeforeSequence?: number }
   /** 路由初始地址，默认进入会议 01 */
   initialEntry?: string
 }
@@ -197,7 +199,10 @@ export const mockStateRef = {
       if (overrides.messagesError) throw overrides.messagesError
       return { items: messages, hasMoreBefore: false, hasMoreAfter: false, firstSequence: 1, lastSequence: messages.length }
     })
-    s.meetings.attachments.mockImplementation(async () => ({ items: defaultAttachments, nextBeforeSequence: undefined }))
+    s.meetings.attachments.mockImplementation(async () => ({
+      items: overrides.attachments?.items ?? defaultAttachments,
+      nextBeforeSequence: overrides.attachments?.nextBeforeSequence,
+    }))
     s.meetings.invitation.mockImplementation(async () => {
       if (overrides.invitationError) throw overrides.invitationError
       return { meetingId: details.meetingId, meetingCode: 'ABC123' }

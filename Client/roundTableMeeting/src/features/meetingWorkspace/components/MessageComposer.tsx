@@ -43,6 +43,7 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
     }
   }, [])
   const focusPending = useRef(false)
+  const previousSend = useRef(send)
   const mentionPopupRef = useRef<HTMLDivElement>(null)
   useImperativeHandle(composerRef, () => ({
     focus() { inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true }) },
@@ -60,6 +61,13 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
     textarea?.focus({ preventScroll: true })
     textarea?.setSelectionRange(value.length, value.length)
   }, [value])
+  useLayoutEffect(() => {
+    const wasSending = previousSend.current === 'sending' || previousSend.current === 'pending_confirmation'
+    previousSend.current = send
+    if (wasSending && send === 'idle' && !value) {
+      inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true })
+    }
+  }, [send, value])
   const candidates = getMentionCandidates(value, participants, publicChat)
   return <div ref={composer} className="message-composer"
     onPaste={event => {
