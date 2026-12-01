@@ -30,3 +30,19 @@ it('在 welcome 欢迎页展示升级版交互演示、核心能力与 MCP 接�
   expect(onCreate).toHaveBeenCalledOnce()
   expect(onJoin).toHaveBeenCalledOnce()
 })
+
+it('在已登录状态隐藏登录与注册按钮，仅展示进入工作台主按钮', () => {
+  const onEnterWorkspace = vi.fn()
+  render(<FirstMeetingHome welcome onCreate={vi.fn()} onJoin={vi.fn()} onEnterWorkspace={onEnterWorkspace} />)
+
+  expect(screen.queryByRole('button', { name: '登录' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '注册' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '注册账号' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '登录进入工作台' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '立即登录' })).toBeNull()
+
+  const enterButtons = screen.getAllByRole('button', { name: '进入工作台' })
+  expect(enterButtons).toHaveLength(3)
+  fireEvent.click(enterButtons[0])
+  expect(onEnterWorkspace).toHaveBeenCalledOnce()
+})

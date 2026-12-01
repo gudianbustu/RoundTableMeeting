@@ -15,7 +15,7 @@ export function AuthenticatedLayout() {
   return <main className="app-shell authenticated-shell">
     <header className="app-header top-navigation">
       {pathname.startsWith('/meetings/') && <span ref={setNavigation} id="workspace-navigation-trigger" />}
-      <Link className="app-brand" to="/"><img className="brand-mark" src="/roundtable-mark.png" alt="" />圆桌会议</Link>
+      <Link className="app-brand" to="/welcome"><img className="brand-mark" src="/roundtable-mark.png" alt="" />圆桌会议</Link>
       {pathname.startsWith('/meetings/') && <div ref={setTopbar} id="workspace-topbar-content" />}
       {pathname === '/' && <SourceRepositoryLink />}
       {pathname.replace(/\/$/, '') === '/admin/avatars' ? <Link to="/settings/profile">返回个人设置 ›</Link> :

@@ -9,6 +9,7 @@ type FirstMeetingHomeProps = {
   onlyHistory?: boolean
   onCreate: () => void
   onJoin: () => void
+  onEnterWorkspace?: () => void
 }
 
 type FeatureItem = {
@@ -81,9 +82,9 @@ function FeatureIcon({ item }: { item: FeatureItem }) {
 }
 
 /** 为尚无当前会议的用户提供创建和加入入口，并在未登录欢迎页渲染新版交互落地页。 */
-export function FirstMeetingHome({ onCreate, onJoin, children, onlyHistory = false, welcome = false }: FirstMeetingHomeProps) {
+export function FirstMeetingHome({ onCreate, onJoin, onEnterWorkspace, children, onlyHistory = false, welcome = false }: FirstMeetingHomeProps) {
   if (welcome) {
-    return <WelcomeLanding onLogin={onCreate} onRegister={onJoin} />
+    return <WelcomeLanding onLogin={onCreate} onRegister={onJoin} onEnterWorkspace={onEnterWorkspace} />
   }
 
   const HeroTitle = children ? 'h1' : 'h2'

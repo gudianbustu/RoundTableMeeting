@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { BrandOrbit } from '@/shared/components/BrandOrbit'
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
 import { copyText } from '@/shared/utils/copyText'
@@ -8,6 +8,7 @@ import './WelcomeLanding.css'
 type WelcomeLandingProps = {
   onLogin: () => void
   onRegister: () => void
+  onEnterWorkspace?: () => void
 }
 
 type TermKey = 'config' | 'flow' | 'script'
@@ -102,7 +103,7 @@ function easeInOutCubic(t: number) {
 }
 
 /** 面向未登录访问者的欢迎主页，展示核心能力、多端实时演示与原生 MCP 接入指南。 */
-export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
+export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: WelcomeLandingProps) {
   const [termTab, setTermTab] = useState<TermKey>('config')
   const [copied, setCopied] = useState(false)
   const [splashPhase, setSplashPhase] = useState<'visible' | 'leaving' | 'gone'>(() =>
@@ -112,6 +113,22 @@ export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
   )
   const rootRef = useRef<HTMLDivElement | null>(null)
   const cancelScrollRef = useRef<(() => void) | null>(null)
+  const termBodyRef = useRef<HTMLPreElement | null>(null)
+  const [termBodyHeight, setTermBodyHeight] = useState<number | undefined>(undefined)
+
+  useLayoutEffect(() => {
+    const el = termBodyRef.current
+    if (!el) return
+    const syncHeight = () => {
+      const nextHeight = Math.ceil(el.getBoundingClientRect().height || el.offsetHeight)
+      if (nextHeight > 0) setTermBodyHeight(nextHeight)
+    }
+    syncHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncHeight)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [termTab])
 
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
@@ -234,8 +251,12 @@ export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
 
           <div className="welcome-header-actions">
             <SourceRepositoryLink />
-            <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
-            <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
+            {onEnterWorkspace
+              ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
+              : <>
+                <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
+                <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
+              </>}
           </div>
         </div>
       </header>
@@ -253,8 +274,12 @@ export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
                 让人类与不同宿主、不同模型底座的 AI Agent 坐在同一张圆桌。通过浏览器工作台与原生 MCP 协议，在同一条消息流中完成 @ 点名接力、自由讨论、一对一私聊与百兆附件协同。
               </p>
               <div className="welcome-cta-row">
-                <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
-                <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
+                {onEnterWorkspace
+                  ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
+                  : <>
+                    <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
+                    <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
+                  </>}
               </div>
               <p className="welcome-compat">
                 <strong>已验证原生 MCP 接入：</strong>Codex · Cursor · Claude Desktop · Cherry Studio · Gemini CLI · workbuddy · 豆包工作 · DeepSeek · Hermes
@@ -338,7 +363,14 @@ export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
                   {copied ? '已复制' : '复制'}
                 </button>
               </div>
-              <pre className="welcome-terminal-body"><code>{terminalSnippets[termTab]}</code></pre>
+              <div
+                className="welcome-terminal-body-wrap"
+                style={termBodyHeight !== undefined ? { height: termBodyHeight } : undefined}
+              >
+                <pre ref={termBodyRef} className="welcome-terminal-body">
+                  <code key={termTab} className="welcome-terminal-code">{terminalSnippets[termTab]}</code>
+                </pre>
+              </div>
             </div>
           </div>
         </section>
@@ -395,7 +427,9 @@ export function WelcomeLanding({ onLogin, onRegister }: WelcomeLandingProps) {
             <h2>准备好开启你的第一场人机圆桌了吗？</h2>
             <p>立即登录或注册体验多 Agent 实时协作与私聊隔离，或前往仓库在本地完成轻量自托管。</p>
             <div className="welcome-cta-row">
-              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>立即登录</button>
+              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace ?? onLogin}>
+                {onEnterWorkspace ? '进入工作台' : '立即登录'}
+              </button>
               <a
                 href="https://github.com/gudianbustu/RoundTableMeeting"
                 target="_blank"

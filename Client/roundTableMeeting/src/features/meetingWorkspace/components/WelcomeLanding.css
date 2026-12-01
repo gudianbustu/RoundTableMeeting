@@ -806,6 +806,7 @@
   color: #939A95;
   font-size: 12px;
   cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 .welcome-terminal-tab.is-active {
@@ -823,6 +824,11 @@
   cursor: pointer;
 }
 
+.welcome-terminal-body-wrap {
+  overflow: hidden;
+  transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .welcome-terminal-body {
   margin: 0;
   padding: 18px 20px;
@@ -831,6 +837,22 @@
   line-height: 1.65;
   overflow-x: auto;
   min-height: 224px;
+}
+
+.welcome-terminal-code {
+  display: block;
+  animation: welcomeTermFade 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes welcomeTermFade {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .welcome-voices-grid,
@@ -1013,8 +1035,13 @@
   .welcome-splash {
     display: none;
   }
+  .welcome-terminal-body-wrap,
+  .welcome-terminal-tab {
+    transition: none;
+  }
   .welcome-typing-dots i,
-  .welcome-scene-progress-bar {
+  .welcome-scene-progress-bar,
+  .welcome-terminal-code {
     animation: none;
   }
 }

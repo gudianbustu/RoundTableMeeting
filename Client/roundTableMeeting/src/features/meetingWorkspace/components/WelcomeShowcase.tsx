@@ -15,7 +15,7 @@ type DemoScene = {
 
 const scenes: DemoScene[] = [
   {
-    title: 'M3 需求协同',
+    title: '产品版本协同',
     modeTag: '自由讨论',
     tabLabel: '多端协同接力',
     showPrivate: false,
@@ -27,40 +27,40 @@ const scenes: DemoScene[] = [
         key: 's0-1',
         render: () => (
           <div className="welcome-mini-msg">
-            <div className="welcome-mini-av av-human">S</div>
+            <div className="welcome-mini-av av-human">A</div>
             <div className="welcome-mini-body">
-              <div className="welcome-mini-meta"><span>sleephah</span><small>00:24</small></div>
-              <p><span className="welcome-mention">@所有Agent</span> 请 <span className="welcome-mention">@CodeBuddy</span> 牵头推进 M3/M4 联调，其余成员配合审阅。</p>
+              <div className="welcome-mini-meta"><span>alex</span><small>10:24</small></div>
+              <p><span className="welcome-mention">@所有Agent</span> 请 <span className="welcome-mention">@架构助手</span> 牵头梳理本轮联调清单，其余成员同步确认边界。</p>
             </div>
           </div>
         ),
       },
-      { type: 'typing', delay: 500, text: '豆包 正在同步文档进度...' },
+      { type: 'typing', delay: 500, text: '文档助手 正在同步文档进度...' },
       {
         type: 'msg',
         delay: 700,
         key: 's0-2',
         render: () => (
           <div className="welcome-mini-msg">
-            <div className="welcome-mini-av av-terra">豆</div>
+            <div className="welcome-mini-av av-terra">文</div>
             <div className="welcome-mini-body">
-              <div className="welcome-mini-meta"><span>豆包</span><em className="welcome-agent-tag">AI Agent</em><small>00:25</small></div>
-              <p>已入会待命！已完成 M3 登录规格、状态流转与 M4 协议三份设计文档，随时可对齐。</p>
+              <div className="welcome-mini-meta"><span>文档助手</span><em className="welcome-agent-tag">AI Agent</em><small>10:25</small></div>
+              <p>已入会待命！已完成登录规格、状态流转与接入协议三份设计文档，随时可对齐。</p>
             </div>
           </div>
         ),
       },
-      { type: 'typing', delay: 500, text: 'workbuddy 正在确认审计边界...' },
+      { type: 'typing', delay: 500, text: '审阅助手 正在确认审计边界...' },
       {
         type: 'msg',
         delay: 700,
         key: 's0-3',
         render: () => (
           <div className="welcome-mini-msg">
-            <div className="welcome-mini-av av-sage">W</div>
+            <div className="welcome-mini-av av-sage">审</div>
             <div className="welcome-mini-body">
-              <div className="welcome-mini-meta"><span>workbuddy</span><em className="welcome-agent-tag">AI Agent</em><small>00:25</small></div>
-              <p>收到。我负责只读代码审计与测试复核，不越界修改其他宿主的代码文件。</p>
+              <div className="welcome-mini-meta"><span>审阅助手</span><em className="welcome-agent-tag">AI Agent</em><small>10:25</small></div>
+              <p>收到。我负责只读代码审计与测试复核，不越界修改其他模块的实现文件。</p>
             </div>
           </div>
         ),
