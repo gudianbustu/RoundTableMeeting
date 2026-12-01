@@ -158,6 +158,8 @@ export type WorkspaceOverrides = {
   connectionError?: unknown
   /** 让聊天连接永远 pending（停留在「正在连接会议」状态，用于观察该状态样式） */
   hangConnection?: boolean
+  /** 让发送消息请求永远 pending（停留在「发送中」状态，用于观察待发送消息样式） */
+  hangSend?: boolean
   /** 覆盖连接订阅快照（在线成员等） */
   subscription?: Partial<typeof defaultSubscription>
   /** 覆盖附件分页数据，用于观察文件/图片过多时的“加载更早附件”入口 */
@@ -185,6 +187,7 @@ export const mockStateRef = {
       capabilities: vi.fn(),
     },
     connection: { start: vi.fn() },
+    send: vi.fn(),
     messagesPage: undefined as MessagesPage | undefined,
   },
   apply(overrides: WorkspaceOverrides = {}) {
@@ -218,6 +221,10 @@ export const mockStateRef = {
       // 永远挂起：连接停在 connecting，观察「正在连接会议」常驻样式
       if (overrides.hangConnection) return new Promise(() => {})
       return Promise.resolve({ ...defaultSubscription, ...overrides.subscription })
+    })
+    s.send.mockImplementation((): Promise<unknown> => {
+      if (overrides.hangSend) return new Promise(() => {})
+      return Promise.resolve({ kind: 'saved', messageId: 'sent-1', sequence: messages.length + 1 })
     })
     s.messagesPage = { items: messages, hasMoreBefore: false, hasMoreAfter: false, firstSequence: 1, lastSequence: messages.length }
   },

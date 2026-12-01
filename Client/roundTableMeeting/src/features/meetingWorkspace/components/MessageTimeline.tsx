@@ -35,11 +35,41 @@ function ReplyQuote({ meetingId, id, loaded, onLocate }: {
   </button>
 }
 
-const GROUP_WINDOW_MS = 5 * 60 * 1000
+function captureVisibleAnchor(element: HTMLElement): ChatScrollPosition {
+  const top = element.getBoundingClientRect().top
+  const rows = element.querySelectorAll<HTMLElement>('[data-message-id]')
+  let low = 0
+  let high = rows.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (rows[middle].getBoundingClientRect().bottom <= top) low = middle + 1
+    else high = middle
+  }
+  const first = rows[low]
+  return { atBottom: false, messageId: first?.dataset.messageId, offset: first ? first.getBoundingClientRect().top - top : 0 }
+}
 
-function isGroupedWithPrevious(previous: ChatMessage | undefined, current: ChatMessage) {
+const GROUP_WINDOW_MS = 5 * 60 * 1000
+const ARRIVAL_DURATION_MS = 220
+const ARRIVAL_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+
+function measureOuterHeight(row: HTMLElement) {
+  const style = getComputedStyle(row)
+  return row.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
+}
+
+function getCurrentTranslateY(element: HTMLElement) {
+  const transform = getComputedStyle(element).transform
+  if (!transform || transform === 'none') return 0
+  if (typeof DOMMatrixReadOnly !== 'undefined') return new DOMMatrixReadOnly(transform).m42
+  const match = transform.match(/matrix\([^,]+,[^,]+,[^,]+,[^,]+,[^,]+,\s*([^)]+)\)/)
+  return match ? parseFloat(match[1]) || 0 : 0
+}
+
+/** 判断当前消息是否应与前一条消息合并展示（同一作者且在 5 分钟时间窗内）。 */
+export function isGroupedWithPrevious(previous: ChatMessage | undefined, current: ChatMessage) {
   if (!previous || current.replyToMessageId) return false
-  if (previous.visibility !== current.visibility) return false
+  if ((previous.visibility ?? 'public') !== (current.visibility ?? 'public')) return false
   if (previous.author.kind !== current.author.kind) return false
   const sameAuthor = previous.author.participantId && current.author.participantId
     ? previous.author.participantId === current.author.participantId
@@ -53,15 +83,30 @@ type Props = { onWidthChange?: (width: number) => void; onLocate?: (id: string) 
 /** 显示有序消息和待发送记录，协调加载更早消息、定位目标消息及打开附件预览。 */
 export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messages, hasEarlierMessages, loading, onLoadEarlier, newMessageCount, onNewMessageClick, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, currentParticipantId, focusMessageId, focusRevision, canReply = true, scrollPosition, onScrollPositionChanged }: Props) {
   const [previewId, setPreviewId] = useState<string>()
+  const arrivalTracking = useRef<{ settled: boolean; maxSequence: number; seenIds: Set<string>; hadPending: boolean; pendingStartedAt: number; pendingHeight: number; trackAnim?: Animation }>({
+    settled: false, maxSequence: 0, seenIds: new Set(), hadPending: false, pendingStartedAt: 0, pendingHeight: 0,
+  })
   const originals = useMemo(() => new Map(messages.map(message => [message.messageId, message])), [messages])
   const scrollRef = useRef<HTMLDivElement>(null)
   const processedFocus = useRef<string | undefined>(undefined)
   const itemsRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
   const position = useRef<ChatScrollPosition>(scrollPosition ?? { atBottom: true })
   const restoredTop = useRef<number | undefined>(undefined)
   const jumpTarget = useRef<number | undefined>(undefined)
   const jumpDeadline = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(jumpDeadline.current), [])
+  const cancelArrivalAnimation = useCallback(() => {
+    const tracker = arrivalTracking.current
+    if (tracker.trackAnim) {
+      tracker.trackAnim.cancel()
+      tracker.trackAnim = undefined
+    }
+    if (itemsRef.current) itemsRef.current.style.overflowY = ''
+  }, [])
+  useEffect(() => () => {
+    window.clearTimeout(jumpDeadline.current)
+    cancelArrivalAnimation()
+  }, [cancelArrivalAnimation])
   const [atBottom, setAtBottom] = useState(scrollPosition?.atBottom ?? true)
   useEffect(() => {
     if (atBottom && newMessageCount > 0) onNewMessageClick()
@@ -81,20 +126,11 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
     if (bottom) {
       position.current = { atBottom: true }
     } else {
-      const top = element.getBoundingClientRect().top
-      const rows = element.querySelectorAll<HTMLElement>('[data-message-id]')
-      let low = 0
-      let high = rows.length
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2)
-        if (rows[middle].getBoundingClientRect().bottom <= top) low = middle + 1
-        else high = middle
-      }
-      const first = rows[low]
-      position.current = { atBottom: false, messageId: first?.dataset.messageId, offset: first ? first.getBoundingClientRect().top - top : 0 }
+      cancelArrivalAnimation()
+      position.current = captureVisibleAnchor(element)
     }
     setAtBottom(bottom); onScrollPositionChanged?.(position.current)
-  }, [onScrollPositionChanged])
+  }, [cancelArrivalAnimation, onScrollPositionChanged])
   const restore = useCallback(() => {
     const element = scrollRef.current; if (!element) return
     if (jumpTarget.current !== undefined) return
@@ -106,6 +142,104 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
     restoredTop.current = element.scrollTop
   }, [])
   useLayoutEffect(restore, [messages, pendingMessage, restore])
+  useLayoutEffect(() => {
+    const tracker = arrivalTracking.current
+    const hasPending = Boolean(pendingMessage)
+    const pendingJustAppeared = hasPending && !tracker.hadPending
+    const replacedPending = !hasPending && tracker.hadPending
+    tracker.hadPending = hasPending
+
+    if (!tracker.settled) {
+      if (messages.length === 0 && loading) return
+      tracker.settled = true
+      for (const message of messages) {
+        tracker.seenIds.add(message.messageId)
+        if (message.sequence > tracker.maxSequence) tracker.maxSequence = message.sequence
+      }
+      return
+    }
+    const added: string[] = []
+    for (const message of messages) {
+      if (tracker.seenIds.has(message.messageId)) continue
+      tracker.seenIds.add(message.messageId)
+      if (message.sequence > tracker.maxSequence) {
+        added.push(message.messageId)
+        tracker.maxSequence = message.sequence
+      }
+    }
+    if (!pendingJustAppeared && added.length === 0) {
+      if (replacedPending) tracker.pendingHeight = 0
+      return
+    }
+    const items = itemsRef.current
+    const track = trackRef.current
+    if (!items || !track) return
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reducedMotion || !position.current.atBottom) {
+      if (replacedPending) tracker.pendingHeight = 0
+      return
+    }
+
+    const startTrackSlide = (startOffset: number, duration: number) => {
+      if (typeof track.animate !== 'function' || startOffset <= 0.5 || duration <= 16) return
+      if (tracker.trackAnim) {
+        tracker.trackAnim.cancel()
+        tracker.trackAnim = undefined
+      }
+      items.style.overflowY = 'clip'
+      const anim = track.animate(
+        [{ transform: `translateY(${startOffset}px)` }, { transform: 'translateY(0px)' }],
+        { duration, easing: ARRIVAL_EASING },
+      )
+      tracker.trackAnim = anim
+      const cleanup = () => {
+        if (tracker.trackAnim !== anim) return
+        tracker.trackAnim = undefined
+        items.style.overflowY = ''
+      }
+      anim.onfinish = cleanup
+      anim.oncancel = cleanup
+    }
+
+    const fadeInRow = (row: HTMLElement | null, startOpacity: number, duration: number) => {
+      if (!row || typeof row.animate !== 'function' || duration <= 16) return
+      row.animate([{ opacity: startOpacity }, { opacity: 1 }], { duration, easing: ARRIVAL_EASING })
+    }
+
+    if (pendingJustAppeared) {
+      const pendingRow = track.querySelector<HTMLElement>('.message-pending')
+      if (pendingRow) {
+        const delta = measureOuterHeight(pendingRow)
+        const currentOffset = getCurrentTranslateY(track)
+        tracker.pendingStartedAt = performance.now()
+        tracker.pendingHeight = delta
+        startTrackSlide(currentOffset + delta, ARRIVAL_DURATION_MS)
+        fadeInRow(pendingRow, 0, ARRIVAL_DURATION_MS)
+      }
+    }
+    if (added.length > 0) {
+      const addedRows = added
+        .map(id => track.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`))
+        .filter((row): row is HTMLElement => row !== null)
+      const addedHeight = addedRows.reduce((sum, row) => sum + measureOuterHeight(row), 0)
+      const currentOffset = getCurrentTranslateY(track)
+      if (replacedPending) {
+        const elapsed = performance.now() - tracker.pendingStartedAt
+        const remaining = ARRIVAL_DURATION_MS - elapsed
+        const heightDiff = addedHeight - tracker.pendingHeight
+        tracker.pendingHeight = 0
+        const nextOffset = Math.max(0, currentOffset + heightDiff)
+        if (nextOffset > 0.5) startTrackSlide(nextOffset, Math.max(80, remaining))
+        if (remaining > 16) {
+          const startOpacity = Math.min(0.95, Math.max(0, elapsed / ARRIVAL_DURATION_MS))
+          for (const row of addedRows) fadeInRow(row, startOpacity, remaining)
+        }
+      } else {
+        startTrackSlide(currentOffset + addedHeight, ARRIVAL_DURATION_MS)
+        for (const row of addedRows) fadeInRow(row, 0, ARRIVAL_DURATION_MS)
+      }
+    }
+  }, [messages, pendingMessage, loading])
   useLayoutEffect(() => {
     if (!focusMessageId || processedFocus.current === `${focusMessageId}:${focusRevision}`) return
     const element = scrollRef.current
@@ -124,6 +258,14 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
     observer?.observe(element); if (itemsRef.current) observer?.observe(itemsRef.current)
     return () => { element.removeEventListener('scroll', capture); observer?.disconnect() }
   }, [capture, restore])
+  const anchorBeforeExpand = useCallback(() => {
+    const element = scrollRef.current
+    if (!element || !position.current.atBottom) return
+    position.current = captureVisibleAnchor(element)
+    restoredTop.current = element.scrollTop
+    setAtBottom(false)
+    onScrollPositionChanged?.(position.current)
+  }, [onScrollPositionChanged])
   const interruptJump = () => {
     const element = scrollRef.current
     if (jumpTarget.current === undefined || !element) return
@@ -155,13 +297,16 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
     </div>}
     <ReadingPane onWidthChange={onWidthChange}><div ref={scrollRef} className="message-timeline-scroll" tabIndex={0}
       onWheelCapture={interruptJump} onPointerDownCapture={interruptJump} onKeyDownCapture={interruptJump} role="log" aria-label="会议消息"><div ref={itemsRef} className="message-timeline-items">
-      {messages.length === 0 && !pendingMessage && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有消息" />}
-      {messages.map((message, index) => <MessageRow key={message.messageId} message={message}
-        grouped={isGroupedWithPrevious(messages[index - 1], message)}
-        quoted={message.replyToMessageId ? originals.get(message.replyToMessageId) : undefined}
-        currentParticipantId={currentParticipantId} onReply={canReply ? onReply : undefined}
-        onPrivateChat={onPrivateChat} onReadInPanel={onReadInPanel} onReadExpanded={onReadExpanded} onReadMarkdownFile={onReadMarkdownFile} onLocate={onLocate} onPreview={setPreviewId} />)}
-      {pendingMessage}
+      {messages.length === 0 && !pendingMessage
+        ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有消息" />
+        : <div ref={trackRef} className="message-timeline-track">
+            {messages.map((message, index) => <MessageRow key={message.messageId} message={message}
+              grouped={isGroupedWithPrevious(messages[index - 1], message)}
+              quoted={message.replyToMessageId ? originals.get(message.replyToMessageId) : undefined}
+              currentParticipantId={currentParticipantId} onReply={canReply ? onReply : undefined}
+              onPrivateChat={onPrivateChat} onReadInPanel={onReadInPanel} onReadExpanded={onReadExpanded} onReadMarkdownFile={onReadMarkdownFile} onLocate={onLocate} onPreview={setPreviewId} onBeforeExpand={anchorBeforeExpand} />)}
+            {pendingMessage}
+          </div>}
     </div></div></ReadingPane>
     {!atBottom && <Button className="timeline-jump-latest" shape="round" size="small" onClick={jumpToLatest}>
       <span aria-hidden="true">↓</span> 最新消息
@@ -173,9 +318,9 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
 
 const COLLAPSE_THRESHOLD_PX = 420
 
-const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentParticipantId, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, onLocate, onPreview }:
+const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentParticipantId, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, onLocate, onPreview, onBeforeExpand }:
   Pick<Props, 'currentParticipantId' | 'onReply' | 'onPrivateChat' | 'onReadInPanel' | 'onReadExpanded' | 'onReadMarkdownFile' | 'onLocate'> & {
-    message: ChatMessage; grouped: boolean; quoted?: ChatMessage; onPreview: (id: string) => void
+    message: ChatMessage; grouped: boolean; quoted?: ChatMessage; onPreview: (id: string) => void; onBeforeExpand?: () => void
   }) {
   const bodyHostRef = useRef<HTMLDivElement>(null)
   const [collapsible, setCollapsible] = useState(false)
@@ -211,7 +356,7 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
     <div className="chat-message-column">
       {!grouped && <header className="message-meta">
         <Typography.Text strong className="message-author">{message.author.displayName}</Typography.Text>
-        {message.author.kind !== 'human' && <Tag className="message-kind">{message.author.kind === 'agent' ? 'AI Agent' : '系统'}</Tag>}
+        {message.author.kind !== 'human' && <Tag className="message-kind">{message.author.kind === 'agent' ? 'AI' : '系统'}</Tag>}
         {currentParticipantId && message.author.participantId === currentParticipantId && <span className="message-own-mark">我</span>}
         <time className="message-time" dateTime={message.createdAt.toISOString()} title={message.createdAt.toLocaleString()}>{message.createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
         {message.visibility === 'private' && <Tag color="purple">私聊</Tag>}
@@ -225,7 +370,7 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
           <MessageBody diagrams content={message.content} mentions={message.mentions} />
         </div>
         {collapsible && <div className="message-collapse-bar">
-          <button type="button" className="message-collapse-toggle" onClick={() => setExpanded(open => !open)}>
+          <button type="button" className="message-collapse-toggle" onClick={() => { if (!expanded) onBeforeExpand?.(); setExpanded(open => !open) }}>
             {expanded ? <><UpOutlined aria-hidden="true" /><span>收起</span></> : <><DownOutlined aria-hidden="true" /><span>展开全部</span></>}
           </button>
           {onReadInPanel && <button type="button" className="message-collapse-toggle" onClick={() => onReadInPanel(message)}>

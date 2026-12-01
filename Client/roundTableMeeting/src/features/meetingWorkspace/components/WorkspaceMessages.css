@@ -6,6 +6,19 @@
   margin: 0;
 }
 .message-timeline .message-timeline-scroll { overflow-anchor: none; padding: 6px clamp(8px, 1.4vw, 18px) 10px; }
+.message-timeline .message-timeline-items {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.message-timeline .message-timeline-track {
+  display: flex;
+  flex-direction: column;
+}
+.message-timeline .message-timeline-items > .ant-empty {
+  margin: auto;
+}
 .message-timeline .message-item[data-message-id] {
   position: relative;
   display: flex;
@@ -14,7 +27,6 @@
   border: 0;
   padding: 5px 10px;
   margin: 6px 0 0;
-  border-radius: 8px;
   transition: background-color 0.12s ease;
 }
 .message-timeline .message-item[data-message-id]:first-child { margin-top: 0; }
@@ -25,6 +37,34 @@
 .message-timeline .message-item.message-grouped[data-message-id] {
   margin-top: 0;
   padding-block: 2px;
+}
+.message-timeline .message-pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 0;
+  padding: 5px 10px;
+  margin: 6px 0 0;
+}
+.message-timeline .message-pending.message-grouped {
+  margin-top: 0;
+  padding-block: 2px;
+}
+.message-timeline .message-pending .pending-message-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--rt-muted);
+}
+.message-timeline .message-pending.message-grouped .chat-author-gutter.pending-message-status {
+  min-height: 22px;
+  justify-content: flex-end;
+}
+.message-timeline .message-pending .pending-message-body {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: normal;
 }
 .chat-author-avatar {
   flex: none;
@@ -255,6 +295,17 @@
   gap: 8px;
   margin-top: 4px;
 }
+.message-body-collapsible:not(.is-collapsed) .message-collapse-bar {
+  position: sticky;
+  bottom: -10px;
+  z-index: 2;
+  padding: 6px 0;
+  pointer-events: none;
+}
+.message-body-collapsible:not(.is-collapsed) .message-collapse-toggle {
+  pointer-events: auto;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--rt-text) 12%, transparent);
+}
 .message-collapse-toggle {
   display: inline-flex;
   align-items: center;
@@ -471,7 +522,7 @@
   position: absolute;
   inset-inline-end: max(12px, calc((100% - var(--reading-width, 100%)) / 2));
   bottom: 8px;
-  z-index: 1;
+  z-index: 4;
   height: 34px;
   color: var(--rt-primary);
   border-color: var(--rt-primary);

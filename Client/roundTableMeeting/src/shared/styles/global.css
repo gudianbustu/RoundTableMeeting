@@ -216,13 +216,13 @@ button.attachment-thumbnail:focus-visible { outline: 2px solid var(--rt-accent);
 .pending-message-body { min-width: 0; max-width: 100%; padding: 8px 12px; border-radius: 10px; background: var(--rt-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pending-message-file { font-size: 13px; color: var(--rt-secondary); }
 .pending-message-details { max-width: min(320px, 75vw); overflow-wrap: anywhere; }
-.message-own > .message-meta, .message-pending > .message-meta { justify-content: flex-end; }
+.message-own > .message-meta { justify-content: flex-end; }
 .message-own > .message-quote { max-width: 80%; margin-inline-start: auto; }
 .message-own > .message-body { width: fit-content; max-width: 80%; margin-left: auto; padding: 8px 12px; border-radius: 12px; background: var(--rt-subtle); text-align: left; }
 .message-own > .message-attachments { max-width: 80%; margin-left: auto; grid-template-columns: minmax(0, 320px); justify-content: end; justify-items: end; }
 .message-own > .message-body + .message-attachments { margin-top: 10px; }
 .message-own .message-image-button { justify-content: flex-end; }
-.message-pending .pending-message-row { justify-content: flex-end; max-width: 80%; margin-left: auto; }
+.message-pending .pending-message-row { justify-content: flex-start; max-width: 100%; }
 .message-pending .pending-message-body { flex: 0 1 auto; }
 .composer-context-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 0 4px; }
 .chat-scope-select { width: 220px; max-width: calc(100% - 48px); }

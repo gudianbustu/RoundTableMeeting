@@ -56,6 +56,10 @@ vi.mock('@/features/meetingWorkspace/api/accountActivityConnection', () => ({
   subscribeAccountActivity: () => () => {},
 }))
 
+vi.mock('@/features/meetingWorkspace/api/sendMessage', () => ({
+  sendMessage: () => mockStateRef.state.send(),
+}))
+
 // listMessages 模块含严格 DTO 校验的 mapper，mock 直接返回领域消息
 vi.mock('@/features/meetingWorkspace/api/listMessages', () => ({
   RealtimeChatApiError: class extends Error {
@@ -565,5 +569,42 @@ describe('会议工作区完整布局', () => {
 
     expect(await screen.findByRole('button', { name: '加载更早附件' }, { timeout: 5000 })).toBeTruthy()
     expect(document.querySelectorAll('.meeting-image-tile')).toHaveLength(24)
+  })
+
+  it('发送消息中（未合并）：待发送消息按新分组展示头像并在时间戳旁显示 loading', async () => {
+    await renderWorkspace({ hangSend: true })
+    await waitForFirstMessage()
+
+    const input = screen.getByPlaceholderText('发到公开讨论…')
+    fireEvent.change(input, { target: { value: '这是一条停留在发送中状态的消息' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+
+    const pending = await screen.findByLabelText('待发送消息', undefined, { timeout: 5000 })
+    expect(pending.classList.contains('message-grouped')).toBe(false)
+    expect(pending.querySelector('.message-meta [role="status"]')).toBeTruthy()
+    expect(pending.textContent).toContain('这是一条停留在发送中状态的消息')
+  })
+
+  it('发送消息中（已合并）：同人 5 分钟内连发隐藏头像并在左侧槽位显示 loading', async () => {
+    const recentAliceMessage = {
+      ...makeMessage(
+        defaultMessages.length + 1,
+        authorOf(participants[0]),
+        '刚发完上一条，紧接着再发一条。',
+      ),
+      createdAt: new Date(),
+    }
+    await renderWorkspace({ hangSend: true, messages: [...defaultMessages, recentAliceMessage] })
+    await waitForFirstMessage()
+
+    const input = screen.getByPlaceholderText('发到公开讨论…')
+    fireEvent.change(input, { target: { value: '这是一条合并在左侧槽位显示 loading 的消息' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+
+    const pending = await screen.findByLabelText('待发送消息', undefined, { timeout: 5000 })
+    expect(pending.classList.contains('message-grouped')).toBe(true)
+    expect(pending.querySelector('.message-meta')).toBeNull()
+    expect(pending.querySelector('.chat-author-gutter [role="status"]')).toBeTruthy()
+    expect(pending.textContent).toContain('这是一条合并在左侧槽位显示 loading 的消息')
   })
 })
