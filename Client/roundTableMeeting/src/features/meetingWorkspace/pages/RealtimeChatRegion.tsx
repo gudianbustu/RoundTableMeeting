@@ -14,7 +14,7 @@ import { ChatConnectionStatus } from '../components/ChatConnectionStatus'
 import { MessageComposer, type MessageComposerHandle } from '../components/MessageComposer'
 import { PendingMessage } from '../components/PendingMessage'
 import { DraftAttachments } from '../components/DraftAttachments'
-import { MessageTimeline } from '../components/MessageTimeline'
+import { isGroupedWithPrevious, MessageTimeline } from '../components/MessageTimeline'
 import { AttachmentUpload, type AttachmentUploadHandle } from '../components/AttachmentUpload'
 import { MeetingAttachmentList } from '../components/MeetingAttachmentList'
 import type { AgentActivity, ChatAttachment, ChatMessage, ChatScrollPosition, ChatState, FailedSubmission } from '../types/realtimeChat'
@@ -114,6 +114,10 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
   const activeSend = useRef<{ controller: AbortController; submission: FailedSubmission; phase: 'upload' | 'message'; generation: number } | undefined>(undefined)
   const checkingSend = useRef(false)
   const uploader = useRef<AttachmentUploadHandle>(null)
+  const currentParticipantIdRef = useRef<string | undefined>(participants.find(p => p.isCurrentUser)?.participantId)
+  useLayoutEffect(() => {
+    currentParticipantIdRef.current = participants.find(p => p.isCurrentUser)?.participantId
+  }, [participants])
   const [focusRevision, setFocusRevision] = useState(0)
   const [focusMessageId, setFocusMessageId] = useState<string>()
   const [state, dispatch] = useReducer(chatReducer, initialState ?? createInitialChatState(meetingId))
@@ -177,7 +181,12 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
       onAgentActivity: activity => dispatch({ ...scoped(), type: 'agentActivityChanged', activity }),
       onInformationChanged: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
       onParticipantRenamed: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
-      onMembershipLeft: () => { if (expected === generation.current) onMembershipChanged?.() },
+      onMembershipChanged: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
+      onMembershipLeft: participantId => {
+        if (expected !== generation.current) return
+        if (participantId && currentParticipantIdRef.current && participantId !== currentParticipantIdRef.current) onMeetingDetailsChanged?.()
+        else onMembershipChanged?.()
+      },
       onDeleted: () => reportUnavailable(expected),
       onResubscribed: snapshot => { onMeetingDetailsChanged?.(); void synchronize(snapshot, expected).catch(error => handleError(error, expected)) },
     })
@@ -259,11 +268,13 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
       confirmVisible(pendingSequence)
   }, [confirmVisible, initialized, messages, pendingSequence, readOnly, seenThrough])
 
+  const visibilityObserverRef = useRef<{ observer: IntersectionObserver; observed: Map<string, Element>; sequences: Map<string, number>; visible: Set<number> } | null>(null)
   useEffect(() => {
     const log = region.current?.querySelector<HTMLElement>('[role="log"]')
     if (!log || !unreadStore || !initialized || readOnly || !window.IntersectionObserver) return
-    const sequences = new Map(messages.map(message => [message.messageId, message.sequence]))
+    const sequences = new Map<string, number>()
     const visible = new Set<number>()
+    const observed = new Map<string, Element>()
     const markRead = () => { if (visible.size) confirmVisible(Math.max(...visible)) }
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -275,10 +286,45 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
       }
       markRead()
     }, { threshold: [0, 0.000001] })
-    log.querySelectorAll('[data-message-id]').forEach(row => observer.observe(row))
+    visibilityObserverRef.current = { observer, observed, sequences, visible }
     document.addEventListener('visibilitychange', markRead)
     window.addEventListener('focus', markRead)
-    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', markRead); window.removeEventListener('focus', markRead) }
+    return () => {
+      visibilityObserverRef.current = null
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', markRead)
+      window.removeEventListener('focus', markRead)
+    }
+  }, [confirmVisible, unreadStore, initialized, readOnly])
+  useEffect(() => {
+    const tracker = visibilityObserverRef.current
+    const log = region.current?.querySelector<HTMLElement>('[role="log"]')
+    if (!tracker || !log) return
+    const { observer, observed, sequences, visible } = tracker
+    sequences.clear()
+    for (const message of messages) sequences.set(message.messageId, message.sequence)
+    const activeIds = new Set<string>()
+    log.querySelectorAll<HTMLElement>('[data-message-id]').forEach(row => {
+      const id = row.dataset.messageId
+      if (!id) return
+      activeIds.add(id)
+      const previous = observed.get(id)
+      if (previous !== row) {
+        if (previous) observer.unobserve(previous)
+        observed.set(id, row)
+        observer.observe(row)
+      }
+    })
+    for (const [id, row] of observed) {
+      if (!activeIds.has(id)) {
+        observer.unobserve(row)
+        observed.delete(id)
+      }
+    }
+    const activeSequences = new Set(sequences.values())
+    for (const seq of visible) {
+      if (!activeSequences.has(seq)) visible.delete(seq)
+    }
   }, [confirmVisible, unreadStore, initialized, messages, readOnly])
   useEffect(() => { lastApplied.current = state.lastAppliedSequence }, [state.lastAppliedSequence])
   useEffect(() => {
@@ -373,6 +419,13 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
     onActiveScopeChanged?.({ scope: requestScope.scope, peerParticipantId: requestScope.peerParticipantId, locate })
   }, [onActiveScopeChanged, requestScope.scope, requestScope.peerParticipantId, locate])
   const browseAttachments = <MeetingAttachmentList meetingId={meetingId} {...requestScope} onLocate={locate} onOpenPanel={onOpenAttachments} />
+  const currentUser = participants.find(p => p.isCurrentUser)
+  const pendingAuthor = currentUser ? { participantId: currentUser.participantId, displayName: currentUser.displayName, kind: 'human' as const, avatarUrl: currentUser.avatarUrl, avatarColorSlot: currentUser.avatarColorSlot } : undefined
+  const pendingGrouped = Boolean(state.failedSubmission && pendingAuthor && isGroupedWithPrevious(messages[messages.length - 1], {
+    messageId: 'pending', meetingId, sequence: 0, author: pendingAuthor,
+    content: state.failedSubmission.content, mentions: [], visibility: state.failedSubmission.visibility ?? 'public',
+    createdAt: new Date(), replyToMessageId: state.failedSubmission.replyToMessageId,
+  }))
   const locked = readOnly || state.send === 'sending' || state.send === 'pending_confirmation'
   return <AnnotationDraftContext.Provider value={locked ? undefined : file => uploader.current?.addFiles([file]) ?? false}><section ref={region} className={peerId ? 'realtime-chat-region chat-private' : 'realtime-chat-region'}
     style={{ '--reading-width': readingWidth === undefined ? undefined : readingWidth + 'px' } as CSSProperties}>
@@ -383,7 +436,7 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
         ({ key: p.participantId, label: '私聊 · ' + p.displayName }))],
       onClick: ({ key }) => onPrivateChat(key === 'public' ? undefined : key),
     }}><Button type="text" size="small" aria-label="选择历史会话">{peerId ? '私聊 · ' + (participants.find(p => p.participantId === peerId)?.displayName ?? '参与者') : '历史记录'} · 仅可查看退出前有权访问的消息 ⌄</Button></Dropdown> : scopeControl}</div>}
-    <MessageTimeline onWidthChange={setReadingWidth} onLocate={locate} pendingMessage={state.failedSubmission && state.send !== 'idle' ? <PendingMessage key={state.failedSubmission.clientSubmissionId} submission={state.failedSubmission} status={state.send} attachments={state.attachments} readOnly={readOnly} onRetry={retry} /> : undefined} messages={messages} hasEarlierMessages={state.hasEarlierMessages} loading={state.history === 'loading' || state.history === 'appending'} onLoadEarlier={() => { if (state.earliestLoadedSequence) void load({ beforeSequence: state.earliestLoadedSequence, limit: 100 }) }} newMessageCount={state.newMessageCount} onNewMessageClick={clearNewCount} onReply={replyTo} onPrivateChat={onPrivateChat} onReadInPanel={onReadMessageInPanel} onReadExpanded={onReadMessageExpanded} onReadMarkdownFile={onReadMarkdownFile} currentParticipantId={participants.find(p => p.isCurrentUser)?.participantId} focusMessageId={focusMessageId} focusRevision={focusRevision} canReply={!locked} scrollPosition={initialState?.scrollPosition} onScrollPositionChanged={retainScroll} />
+    <MessageTimeline onWidthChange={setReadingWidth} onLocate={locate} pendingMessage={state.failedSubmission && state.send !== 'idle' ? <PendingMessage key={state.failedSubmission.clientSubmissionId} submission={state.failedSubmission} status={state.send} attachments={state.attachments} readOnly={readOnly} author={pendingAuthor} grouped={pendingGrouped} onRetry={retry} /> : undefined} messages={messages} hasEarlierMessages={state.hasEarlierMessages} loading={state.history === 'loading' || state.history === 'appending'} onLoadEarlier={() => { if (state.earliestLoadedSequence) void load({ beforeSequence: state.earliestLoadedSequence, limit: 100 }) }} newMessageCount={state.newMessageCount} onNewMessageClick={clearNewCount} onReply={replyTo} onPrivateChat={onPrivateChat} onReadInPanel={onReadMessageInPanel} onReadExpanded={onReadMessageExpanded} onReadMarkdownFile={onReadMarkdownFile} currentParticipantId={currentUser?.participantId} focusMessageId={focusMessageId} focusRevision={focusRevision} canReply={!locked} scrollPosition={initialState?.scrollPosition} onScrollPositionChanged={retainScroll} />
     {notificationControl(seenThrough)}
     {readOnly ? <div className="workspace-history-end">已退出会议，记录截止于退出时。{browseAttachments}</div> : <MessageComposer publicChat={!peerId} placeholder={peerId ? '发给' + (participantNames.get(peerId) ?? '对方') + '…' : '发到公开讨论…'} onCancelReply={state.replyTo ? () => dispatch({ ...scope(), type: 'replyChanged', message: undefined }) : undefined} composerRef={composerRef} onFiles={files => uploader.current?.addFiles(files)} attachments={<>{state.replyTo && <div className="message-reply-context"><Tag>回复 {participantNames.get(state.replyTo.author.participantId ?? '') ?? state.replyTo.author.displayName}</Tag><span>{state.replyTo.content.slice(0, 120) || '附件消息'}</span><Button type="text" size="small" aria-label="取消回复" title="取消回复" icon={<CloseOutlined />} disabled={locked} onClick={() => dispatch({ ...scope(), type: 'replyChanged', message: undefined })} /></div>}<DraftAttachments attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} /></>} tools={<>{!readOnly && <AttachmentUpload iconOnly uploadRef={uploader} attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} />}{composerTools}</>} value={state.draft} send={state.send} participants={participants} hasAttachments={state.attachments.length > 0} onChange={draft => dispatch({ ...scope(), type: 'draftChanged', draft })} onSend={submit} />}
   </section></AnnotationDraftContext.Provider>
