@@ -30,7 +30,9 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
     setBusy(true); setError('')
     try {
       const key = await bindAgentAvatar(meetingId, name.trim(), selected.id)
-      setPrompt(buildAgentInvitePrompt(name.trim(), meetingCode, mcpUrl, key))
+      const invitationPrompt = buildAgentInvitePrompt(name.trim(), meetingCode, mcpUrl, key)
+      setPrompt(invitationPrompt)
+      await onCopy(invitationPrompt)
     } catch (cause) { setError(cause instanceof Error ? '生成邀请失败。' + cause.message : '生成邀请失败，请重试。') }
     finally { setBusy(false) }
   }
@@ -53,6 +55,6 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
     {error && <Alert type="error" title={error} />}
     {prompt ? <><div className="invite-copy agent-prompt" role="region" aria-label="Agent 接入提示词" tabIndex={0}>{prompt}</div>
       <Button block type="primary" icon={<CopyOutlined aria-hidden />} onClick={() => void onCopy(prompt)}>复制 MCP 接入提示词</Button></>
-      : <Button block type="primary" disabled={!name.trim() || !selected} loading={busy} onClick={() => void generate()}>生成邀请</Button>}
+      : <Button block type="primary" disabled={!name.trim() || !selected} loading={busy} onClick={() => void generate()}>生成并复制提示词</Button>}
   </div>
 }
