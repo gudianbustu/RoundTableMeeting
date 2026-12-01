@@ -7,7 +7,7 @@ import { ArrowLeftOutlined, CloseOutlined, DownloadOutlined, ExpandOutlined, Fol
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import type { MessageComposerHandle } from '../components/MessageComposer'
 import { Alert, Button, Drawer, Flex, Input, Modal, Typography } from 'antd'
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { getApiClient } from '@/api/client/apiClient'
 import { createUuid } from '@/shared/utils/createUuid'
 import { meetingError } from '../api/helpers'
@@ -106,7 +106,8 @@ export function MeetingWorkspacePage() {
   const composerRef = useRef<MessageComposerHandle>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
-  const meetingName = workspace.details?.name
+  const activeMeeting = workspace.lists.active.find(item => item.meetingId === workspace.selectedId)
+  const meetingName = workspace.details?.name ?? (!workspace.error ? activeMeeting?.name : undefined)
   useEffect(() => {
     if (!meetingName) return
     const previousTitle = document.title
@@ -257,7 +258,16 @@ export function MeetingWorkspacePage() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [hideId, setHideId] = useState<string>()
   const [confirmName, setConfirmName] = useState('')
-  const [presence, setPresence] = useState<Record<string, 'online' | 'offline'>>({})
+  const [presenceByMeeting, setPresenceByMeeting] = useState<Record<string, Record<string, 'online' | 'offline'>>>({})
+  const presence = useMemo(
+    () => (workspace.selectedId ? presenceByMeeting[workspace.selectedId] : undefined) ?? {},
+    [presenceByMeeting, workspace.selectedId],
+  )
+  const updatePresence = useCallback((next: Record<string, 'online' | 'offline'>) => {
+    const id = workspace.selectedId
+    if (!id) return
+    setPresenceByMeeting(previous => (previous[id] === next ? previous : { ...previous, [id]: next }))
+  }, [workspace.selectedId])
   const [agentActivities, setAgentActivities] = useState<Record<string, AgentActivity>>({})
   const [created, setCreated] = useState(workspace.createSucceeded)
   if (created !== workspace.createSucceeded) {
@@ -274,7 +284,7 @@ export function MeetingWorkspacePage() {
     setPreviousMeeting(workspace.selectedId)
     setRemoval(undefined); setNicknameOpen(false); setNavigationOpen(false)
     setRightPanel(null); setActiveScope(undefined); setReaderTarget(undefined); closeReaderExpanded()
-    setHideId(undefined); setPresence({}); setAgentActivities({})
+    setHideId(undefined); setAgentActivities({})
     setCreateOpen(false); setJoinOpen(false)
     setInviteOpen(false); setDeleteOpen(false); setLeaveOpen(false); setConfirmName('')
   }
@@ -289,6 +299,7 @@ export function MeetingWorkspacePage() {
   const openInvite = () => setInviteOpen(true)
   const closeDelete = () => { setDeleteOpen(false); setConfirmName('') }
   const historical = workspace.details ? workspace.details.membershipState === 'left'
+    : activeMeeting ? false
     : workspace.lists.history.some(meeting => meeting.meetingId === workspace.selectedId) || workspace.view === 'history'
   const listError = workspace.listError && <Alert type="error" showIcon title={workspace.listError.message}
     action={<Button size="small" loading={workspace.loading} onClick={workspace.refresh}>重试加载会议列表</Button>} />
@@ -300,17 +311,24 @@ export function MeetingWorkspacePage() {
   const readOnly = historical || workspace.details?.canSend === false
   const discussionMode = workspace.details && <DiscussionModeControl meeting={workspace.details} onModeChanged={workspace.refreshDetails} />
   const topbarSlot = slots?.topbar
-  const topicHeader = workspace.details && !historical && <div className="workspace-topic-header">
-    <h1 aria-label={workspace.details.name} className="workspace-topbar-title" title={workspace.details.name}><button type="button"
-      className="workspace-topic-trigger" aria-label={workspace.details.currentParticipant?.isCreator ? '编辑会议信息' : '查看会议信息'}
+  const canEditInfo = workspace.details ? Boolean(workspace.details.currentParticipant?.isCreator) : Boolean(activeMeeting?.isCreator)
+  const canManageInvitation = workspace.details ? workspace.details.canManageInvitation : Boolean(activeMeeting?.isCreator)
+  const topicHeader = Boolean(meetingName) && !historical && <div className="workspace-topic-header">
+    <h1 aria-label={meetingName} className="workspace-topbar-title" title={meetingName}><button type="button"
+      className="workspace-topic-trigger" aria-label={canEditInfo ? '编辑会议信息' : '查看会议信息'}
       aria-expanded={rightPanel === 'info'}
-      onClick={() => setRightPanel(current => current === 'info' ? null : 'info')}>{workspace.details.name}</button></h1>
+      disabled={!workspace.details}
+      onClick={() => setRightPanel(current => current === 'info' ? null : 'info')}>{meetingName}</button></h1>
     <div className="workspace-member-tools">
-      <button type="button" className="workspace-members-toggle" aria-expanded={rightPanel === 'members'} onClick={() => setRightPanel(current => current === 'members' ? null : 'members')} aria-label={`查看 ${members.length} 位成员，${onlineMembers.length} 位在线`}>
+      <button type="button" className="workspace-members-toggle" aria-expanded={rightPanel === 'members'}
+        disabled={!workspace.details}
+        onClick={() => setRightPanel(current => current === 'members' ? null : 'members')}
+        aria-label={workspace.details ? `查看 ${members.length} 位成员，${onlineMembers.length} 位在线` : '正在加载成员状态'}>
         {onlineMembers.length > 0 && <span className="workspace-member-faces" aria-hidden="true">{onlineMembers.slice(0, 3).map(person =>
-          <i key={person.participantId}><AvatarImage src={person.avatarUrl} colorSlot={person.avatarColorSlot} fallback={Array.from(person.displayName)[0]} /></i>)}</span>}{onlineMembers.length}/{members.length} 在线
+          <i key={person.participantId}><AvatarImage src={person.avatarUrl} colorSlot={person.avatarColorSlot} fallback={Array.from(person.displayName)[0]} /></i>)}</span>}
+        {workspace.details ? `${onlineMembers.length}/${members.length} 在线` : '… 在线'}
       </button>
-      {workspace.details.canManageInvitation && <Button type="primary" onClick={openInvite}>邀请入会</Button>}
+      {canManageInvitation && <Button type="primary" disabled={!workspace.details} onClick={openInvite}>邀请入会</Button>}
     </div>
   </div>
   const closePanelOnMobile = () => { if (!wideDesktop) setRightPanel(null) }
@@ -404,14 +422,16 @@ export function MeetingWorkspacePage() {
     </> : <>
     {navigationTrigger && createPortal(<Button type="text" icon={<MenuOutlined />} aria-label="打开会议导航"
       onClick={() => setNavigationOpen(true)} />, navigationTrigger)}
+    {!historical && topbarSlot && topicHeader && createPortal(topicHeader, topbarSlot)}
     <Drawer title="会议导航" placement="left" open={navigationOpen} onClose={() => setNavigationOpen(false)} size={280}>
       {navigationOpen && navigation}
     </Drawer>
     <main className="meeting-main">
+      {!historical && !topbarSlot && topicHeader}
       {listError}
       {workspace.error && <Alert closable type="error" showIcon title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} onClose={workspace.clearError} />}
       {workspace.detailLoading ? <Typography.Text>正在加载会议...</Typography.Text> : workspace.details ? <>
-        {historical ? <header className="workspace-history-header">
+        {historical && <header className="workspace-history-header">
           <Button type="link" onClick={() => navigate('/')}>‹ 我的会议</Button>
           <div className="workspace-history-heading"><h1>{workspace.details.name}</h1><span>已退出</span>
             <div className="workspace-history-actions">
@@ -419,8 +439,8 @@ export function MeetingWorkspacePage() {
               <Button type="primary" loading={workspace.operationLoading} onClick={() => void workspace.updateHistory(workspace.details!.meetingId, 'rejoin')}>重新入会</Button>
             </div>
           </div>
-        </header> : topbarSlot ? createPortal(topicHeader, topbarSlot) : topicHeader}
-        <RealtimeChatRegion sessionCache={chatCache.data} readOnly={readOnly} onMeetingDetailsChanged={workspace.refreshDetails} onMembershipChanged={workspace.membershipChanged} composerRef={composerRef} meetingId={workspace.details.meetingId} participants={workspace.details.participants} onMeetingUnavailable={workspace.handleMeetingUnavailable} onPresenceChanged={setPresence} onAgentActivitiesChanged={setAgentActivities} onActiveScopeChanged={setActiveScope} onOpenAttachments={() => setRightPanel(current => current === 'files' || current === 'images' ? null : 'files')} onReadMessageInPanel={openMessageInReader} onReadMessageExpanded={message => openMessageInReader(message, true)} onReadMarkdownFile={entry => openMarkdownFileInReader(entry)} />
+        </header>}
+        <RealtimeChatRegion sessionCache={chatCache.data} readOnly={readOnly} onMeetingDetailsChanged={workspace.refreshDetails} onMembershipChanged={workspace.membershipChanged} composerRef={composerRef} meetingId={workspace.details.meetingId} participants={workspace.details.participants} onMeetingUnavailable={workspace.handleMeetingUnavailable} onPresenceChanged={updatePresence} onAgentActivitiesChanged={setAgentActivities} onActiveScopeChanged={setActiveScope} onOpenAttachments={() => setRightPanel(current => current === 'files' || current === 'images' ? null : 'files')} onReadMessageInPanel={openMessageInReader} onReadMessageExpanded={message => openMessageInReader(message, true)} onReadMarkdownFile={entry => openMarkdownFileInReader(entry)} />
         {readOnly && discussionMode}
       </> : <Flex vertical gap="middle" className="meeting-empty"><Typography.Title level={2}>开始一场圆桌会议</Typography.Title><Typography.Text type="secondary">创建新会议，或使用邀请码加入已有会议。</Typography.Text><Flex gap="small"><Button type="primary" onClick={() => setCreateOpen(true)}>创建会议</Button><Button onClick={() => setJoinOpen(true)}>加入会议</Button></Flex></Flex>}
     </main>
