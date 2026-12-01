@@ -5,7 +5,7 @@ import { getCurrentUser } from '../api/getCurrentUser'
 import { login as loginRequest, register } from '../api/login'
 import { logout as logoutRequest } from '../api/logout'
 import { AuthenticationContext } from '../context/AuthenticationContext'
-import type { AuthenticationState, RefreshCurrentUserResult } from '../types/authentication'
+import type { AuthenticationState, LoginInput, RefreshCurrentUserResult } from '../types/authentication'
 
 /** 管理认证初始化、登录退出操作和取消 */
 export function AuthenticationProvider({ children }: PropsWithChildren) {
@@ -80,13 +80,13 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
     })
     return () => { cancelOperation(); unsubscribe() }
   }, [cancelOperation, initialization, setState])
-  const login = useCallback(async (username: string, password: string, registration = false) => {
+  const login = useCallback(async (username: string, password: string, registration = false, options?: Pick<LoginInput, 'remember' | 'encryptedPassword'>) => {
     const { id, controller } = beginOperation()
     setIsLoggingIn(true); setOperationError(undefined)
     try {
       const user = registration
         ? await register({ username, password }, controller.signal)
-        : await loginRequest({ username, password }, controller.signal)
+        : await loginRequest({ username, password, ...options }, controller.signal)
       if (id === operationId.current) setState({ status: 'authenticated', user })
       return user
     } catch (error) {

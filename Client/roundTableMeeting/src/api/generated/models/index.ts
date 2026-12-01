@@ -578,6 +578,24 @@ export function createPreviewJoinRequestFromDiscriminatorValue(parseNode: ParseN
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {RememberedLoginRequest}
+ */
+// @ts-ignore
+export function createRememberedLoginRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoRememberedLoginRequest;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {RememberLoginResult}
+ */
+// @ts-ignore
+export function createRememberLoginResultFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoRememberLoginResult;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {RenameMeetingParticipantRequest}
  */
 // @ts-ignore
@@ -1297,6 +1315,30 @@ export function deserializeIntoPreviewJoinRequest(previewJoinRequest: Partial<Pr
 }
 /**
  * The deserialization information for the current model
+ * @param RememberedLoginRequest The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoRememberedLoginRequest(rememberedLoginRequest: Partial<RememberedLoginRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "encryptedPassword": n => { rememberedLoginRequest.encryptedPassword = n.getStringValue(); },
+        "username": n => { rememberedLoginRequest.username = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param RememberLoginResult The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoRememberLoginResult(rememberLoginResult: Partial<RememberLoginResult> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "encryptedPassword": n => { rememberLoginResult.encryptedPassword = n.getStringValue(); },
+        "user": n => { rememberLoginResult.user = n.getObjectValue<CurrentUserDto>(createCurrentUserDtoFromDiscriminatorValue); },
+    }
+}
+/**
+ * The deserialization information for the current model
  * @param RenameMeetingParticipantRequest The instance to deserialize into.
  * @returns {Record<string, (node: ParseNode) => void>}
  */
@@ -1988,6 +2030,32 @@ export interface PreviewJoinRequest extends AdditionalDataHolder, Parsable {
     meetingCode?: string | null;
 }
 /**
+ * 使用本浏览器保存的密码密文登录。
+ */
+export interface RememberedLoginRequest extends AdditionalDataHolder, Parsable {
+    /**
+     * 密码密文。
+     */
+    encryptedPassword?: string | null;
+    /**
+     * 保存的用户名。
+     */
+    username?: string | null;
+}
+/**
+ * 返回本次登录用户和供下次登录使用的限时密码密文。
+ */
+export interface RememberLoginResult extends AdditionalDataHolder, Parsable {
+    /**
+     * 密码密文。
+     */
+    encryptedPassword?: string | null;
+    /**
+     * 表示提供给客户端的当前用户信息
+     */
+    user?: CurrentUserDto | null;
+}
+/**
  * 调用方提交的重命名会议中的参会身份及成员状态请求参数。
  */
 export interface RenameMeetingParticipantRequest extends AdditionalDataHolder, Parsable {
@@ -2585,6 +2653,32 @@ export function serializePreviewJoinRequest(writer: SerializationWriter, preview
     if (!previewJoinRequest || isSerializingDerivedType) { return; }
     writer.writeStringValue("meetingCode", previewJoinRequest.meetingCode);
     writer.writeAdditionalData(previewJoinRequest.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param RememberedLoginRequest The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeRememberedLoginRequest(writer: SerializationWriter, rememberedLoginRequest: Partial<RememberedLoginRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!rememberedLoginRequest || isSerializingDerivedType) { return; }
+    writer.writeStringValue("encryptedPassword", rememberedLoginRequest.encryptedPassword);
+    writer.writeStringValue("username", rememberedLoginRequest.username);
+    writer.writeAdditionalData(rememberedLoginRequest.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param RememberLoginResult The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeRememberLoginResult(writer: SerializationWriter, rememberLoginResult: Partial<RememberLoginResult> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!rememberLoginResult || isSerializingDerivedType) { return; }
+    writer.writeStringValue("encryptedPassword", rememberLoginResult.encryptedPassword);
+    writer.writeObjectValue<CurrentUserDto>("user", rememberLoginResult.user, serializeCurrentUserDto);
+    writer.writeAdditionalData(rememberLoginResult.additionalData);
 }
 /**
  * Serializes information the current object

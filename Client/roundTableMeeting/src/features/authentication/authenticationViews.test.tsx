@@ -36,6 +36,34 @@ function withContext(context: AuthenticationContextValue, ui: React.ReactElement
 afterEach(() => cleanup())
 
 describe('authentication pages and components', () => {
+  it('uses saved credentials only on submit and forgets them when unchecked', async () => {
+    const key = 'roundtable.rememberedLogin'
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      setItem: (name: string, value: string) => storage.set(name, value),
+      getItem: (name: string) => storage.get(name) ?? null,
+      removeItem: (name: string) => storage.delete(name),
+    })
+    localStorage.setItem(key, JSON.stringify({ username: 'alice', encryptedPassword: 'sealed' }))
+    try {
+      const submit = vi.fn().mockResolvedValue(undefined)
+      const actor = userEvent.setup()
+      render(<LoginForm onSubmit={submit} loading={false} />)
+      expect(screen.getByLabelText('用户名')).toHaveValue('alice')
+      expect(screen.getByLabelText('密码')).toHaveValue('')
+      expect(submit).not.toHaveBeenCalled()
+      await actor.click(screen.getByRole('button', { name: /登\s*录/ }))
+      await waitFor(() => expect(submit).toHaveBeenCalledWith({ username: 'alice', password: '', remember: true, encryptedPassword: 'sealed' }))
+      await actor.click(screen.getByRole('checkbox', { name: '记住我' }))
+      expect(localStorage.getItem(key)).toBeNull()
+      await actor.click(screen.getByRole('button', { name: /登\s*录/ }))
+      expect(await screen.findByText('请输入密码。')).toBeInTheDocument()
+      expect(submit).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('renders LoginPage loading without flashing the form during checking', () => {
     withContext(value({ state: { status: 'checking' } }), <MemoryRouter><LoginPage /></MemoryRouter>)
     expect(screen.getByLabelText('正在加载')).toBeInTheDocument()
