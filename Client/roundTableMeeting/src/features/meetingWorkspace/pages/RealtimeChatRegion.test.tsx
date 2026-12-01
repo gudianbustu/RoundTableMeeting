@@ -17,7 +17,7 @@ vi.mock('../api/meetingChatConnection', () => ({ MeetingChatConnection: class {
   async start() { return { onlineParticipantIds: [], highWatermarkSequence: 0, agentActivities: [] } }
   async stop() {}
 } }))
-vi.mock('../components/MessageComposer', () => ({ MessageComposer: ({ value, onChange, onSend, send, disabled }: { value: string; onChange: (value: string) => void; onSend: () => void; send: string; disabled: boolean }) => <><textarea aria-label="draft" disabled={disabled} value={value} onChange={event => onChange(event.target.value)} /><button onClick={onSend}>Send</button><span data-testid="send-state">{send}</span></> }))
+vi.mock('../components/MessageComposer', () => ({ MessageComposer: ({ value, onChange, onSend, send, disabled }: { value: string; onChange: (value: string) => void; onSend: () => void; send: string; disabled: boolean }) => <><textarea aria-label="draft" disabled={disabled} readOnly={send === 'sending' || send === 'pending_confirmation'} value={value} onChange={event => onChange(event.target.value)} /><button onClick={onSend}>Send</button><span data-testid="send-state">{send}</span></> }))
 vi.mock('../components/ChatConnectionStatus', () => ({ ChatConnectionStatus: ({ onRetry }: { onRetry: () => void }) => <button onClick={onRetry}>Reconnect</button> }))
 vi.mock('../components/MessageTimeline', () => ({ MessageTimeline: ({ messages, pendingMessage }: { messages: { messageId: string; content: string }[]; pendingMessage?: ReactNode }) => <><div role="log" data-testid="messages">{messages.map(m => <span key={m.messageId} data-message-id={m.messageId}>{m.content}</span>)}</div>{pendingMessage}</> }))
 afterEach(() => { cleanup(); mocks.callbacks.length = 0; vi.clearAllMocks() })
@@ -121,7 +121,7 @@ it('keeps an unknown submission locked until saved status is confirmed without r
   fireEvent.click(screen.getByText('Send'))
   await waitFor(() => expect(mocks.lookup).toHaveBeenCalledTimes(1))
   expect(screen.getByTestId('send-state')).toHaveTextContent('pending_confirmation')
-  expect(screen.getByLabelText('draft')).toBeDisabled()
+  expect(screen.getByLabelText('draft')).toHaveAttribute('readonly')
   expect(screen.getByLabelText('draft')).toHaveValue('original payload')
   const submissionId = mocks.send.mock.calls[0][2]
   expect(mocks.lookup.mock.calls[0][1]).toBe(submissionId)

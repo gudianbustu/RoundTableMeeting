@@ -61,7 +61,13 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
     textarea?.focus({ preventScroll: true })
     textarea?.setSelectionRange(value.length, value.length)
   }, [value])
-  const candidates = getMentionCandidates(value, participants, publicChat)
+  const sending = send === 'sending' || send === 'pending_confirmation'
+  const canSend = !disabled && !sending && !recording && Boolean(value.trim() || hasAttachments)
+  const submit = () => {
+    if (!canSend) return
+    inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true })
+    onSend(getMentionCandidates(value, participants, publicChat))
+  }
   return <div ref={composer} className="message-composer"
     onPaste={event => {
       const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
@@ -119,10 +125,10 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
             }
           }
         }}
-        ref={inputRef} variant="borderless" value={value} disabled={disabled || send === 'sending' || send === 'pending_confirmation'} autoSize={{ minRows: 1, maxRows: 6 }} placeholder={placeholder} onChange={onChange} onPressEnter={event => { if (!event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!disabled && !recording && (value.trim() || hasAttachments)) onSend(candidates) } }} />
+        ref={inputRef} variant="borderless" value={value} disabled={disabled} readOnly={sending} autoSize={{ minRows: 1, maxRows: 6 }} placeholder={placeholder} onChange={draft => { if (!sending && !disabled) onChange(draft) }} onPressEnter={event => { if (!event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }} />
       <div className="message-composer-actions">
         {onFiles && <VoiceRecorder onActiveChange={setRecording} disabled={disabled || send === 'sending' || send === 'pending_confirmation'} onFile={file => onFiles([file])} />}
-        {!recording && <Button type="primary" aria-label="发送" title="发送" icon={<SendOutlined />} loading={send === 'sending'} disabled={disabled || send === 'pending_confirmation' || (!value.trim() && !hasAttachments)} onClick={() => onSend(candidates)} />}
+        {!recording && <Button type="primary" aria-label="发送" title="发送" icon={<SendOutlined />} loading={send === 'sending'} disabled={!canSend} onClick={submit} />}
       </div>
     </div>
   </div>
