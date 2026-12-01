@@ -12,6 +12,19 @@
   );
 }
 @keyframes brand-orbit-turn { to { --brand-orbit-angle: 360deg; } }
+@keyframes brand-orbit-pulse {
+  0%, 100% { transform: scale(1); opacity: .95; }
+  50% { transform: scale(1.18); opacity: .72; }
+}
+.brand-orbit-halo,
+.brand-orbit-core {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.brand-orbit-halo { animation: brand-orbit-pulse 2.2s ease-in-out infinite; }
+.brand-orbit-core { animation: brand-orbit-pulse 2.2s ease-in-out infinite reverse; }
 @media (prefers-reduced-motion: reduce) {
-  .brand-orbit { animation: none; }
+  .brand-orbit,
+  .brand-orbit-halo,
+  .brand-orbit-core { animation: none; }
 }

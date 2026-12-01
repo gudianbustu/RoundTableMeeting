@@ -25,7 +25,8 @@ export function BrandOrbit({ className }: { className: string }) {
       <circle r="28" opacity=".65" />
       <circle r="18" strokeWidth="2" />
     </g>
-    <circle r="5.5" fill="var(--rt-accent)" />
+    <circle className="brand-orbit-halo" r="11" fill="var(--rt-accent)" opacity=".16" />
+    <circle className="brand-orbit-core" r="5.5" fill="var(--rt-accent)" />
     {nodes.map(([cosX, cosY, sinX, sinY, radius]) =>
       <circle className="brand-orbit-node" key={cosX} r={radius} style={{
         '--cos-x': `${cosX}px`, '--cos-y': `${cosY}px`,
