@@ -21,6 +21,8 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
 {
     private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.MultiMeeting.Room.v1");
     private int rotation;
+    private readonly object waitAttemptLock = new();
+    private int lastWaitAttempt;
     private sealed record RemoteRoom(string Site, string Handle);
     private readonly IDataProtector routes = protection.CreateProtector("RoundTableMeeting.PeerRoom.v1", directory);
 
@@ -109,22 +111,22 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
 
     /// <summary>返回当前房间的下一次可处理投递。</summary>
     /// <param name="rooms">可访问的房间集合。</param>
-    /// <param name="host">宿主。</param>
-    /// <param name="progress">进度。</param>
+    /// <param name="waitAttempt">首次为 0，此后传回上次响应中的 nextWaitAttempt。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>投递。</returns>
     [McpServerTool(Name = "next")]
-    [Description("Wait for a message in any of the supplied rooms. Use the returned room to reply or skip. Read discussionContext with the message as one turn. Reply once if you have something to add, otherwise skip. Ordinary public Agent replies can continue an open topic. On idle call again with all active rooms.")]
-    public Task<SimpleMeetingTools.Delivery> Next(string[] rooms, McpServer host, IProgress<ProgressNotificationValue> progress, CancellationToken ct)
+    [Description("Wait for a message in any of the supplied rooms. Use the returned room to reply or skip. Read discussionContext with the message as one turn. Reply once if you have something to add, otherwise skip. Ordinary public Agent replies can continue an open topic. Keep attending after each task or topic. First pass waitAttempt=0. Echo nextWaitAttempt from every result in the next call with all active rooms. On a lost response retry the last input. Idle returns after about 20 seconds.")]
+    public async Task<SimpleMeetingTools.Delivery> Next(string[] rooms, int waitAttempt, CancellationToken ct)
     {
         if (rooms is not { Length: > 0 }) throw new McpException("rooms_required");
+        if (waitAttempt < 0) throw new McpException("waitAttempt must be nonnegative; start with 0");
         var active = rooms.Distinct().ToArray();
         var start = (int)((uint)Interlocked.Increment(ref rotation) % active.Length);
-        async Task<SimpleMeetingTools.Delivery> Poll()
+        async Task<SimpleMeetingTools.Delivery> Poll(CancellationToken pollToken)
         {
             var ordered = active.Skip(start).Concat(active.Take(start)).ToArray();
             var results = new SimpleMeetingTools.Delivery[ordered.Length];
-            await Parallel.ForEachAsync(Enumerable.Range(0, ordered.Length), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, token) =>
+            await Parallel.ForEachAsync(Enumerable.Range(0, ordered.Length), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = pollToken }, async (i, token) =>
             {
                 var room = ordered[i];
                 try { results[i] = (await Route(room, "poll", new(), tools => tools.Poll(token), token)) with { Room = room }; }
@@ -133,7 +135,13 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             return results.FirstOrDefault(r => r.State == "message") ?? results.FirstOrDefault(r => r.State == "room_error")
                 ?? results.FirstOrDefault(r => r.State == "more") ?? new("idle");
         }
-        return SimpleMeetingTools.WaitForMessage(Poll, host, progress, ct);
+        var delivery = await SimpleMeetingTools.WaitForMessage(Poll, ct);
+        lock (waitAttemptLock)
+        {
+            var previous = Math.Max(lastWaitAttempt, waitAttempt);
+            lastWaitAttempt = previous == int.MaxValue ? 1 : previous + 1;
+            return delivery with { NextWaitAttempt = lastWaitAttempt };
+        }
     }
 
     /// <summary>暂存长文本草稿的一个分片。</summary>

@@ -54,19 +54,36 @@ public sealed class SimpleMeetingTests
         var workspace = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}", cancellationToken: TestContext.Current.CancellationToken);
         var agent = workspace.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "访客");
         var participantId = agent.GetProperty("participantId").GetGuid();
-        // The SDK answers the server's first liveness ping while a next call is pending.
-        var waiting = Call(first, "next", new() { ["rooms"] = new[] { room } });
-        await Task.Delay(TimeSpan.FromSeconds(27), TestContext.Current.CancellationToken);
-        Assert.False(waiting.IsCompleted);
+        Assert.True((await first.CallToolAsync("next", new Dictionary<string, object?> { ["rooms"] = new[] { room } }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
+        var invalidAttempt = new Dictionary<string, object?> { ["rooms"] = new[] { room }, ["waitAttempt"] = -1 };
+        Assert.True((await first.CallToolAsync("next", invalidAttempt, cancellationToken: TestContext.Current.CancellationToken)).IsError);
+        var idle = JsonDocument.Parse(await Call(first, "next", new() { ["rooms"] = new[] { room }, ["waitAttempt"] = 0 })
+            .WaitAsync(TimeSpan.FromSeconds(29), TestContext.Current.CancellationToken)).RootElement;
+        Assert.Equal("idle", idle.GetProperty("state").GetString());
+        var attempt = idle.GetProperty("nextWaitAttempt").GetInt32();
+        Assert.True(attempt > 0);
+        var waiting = Call(first, "next", new() { ["rooms"] = new[] { room }, ["waitAttempt"] = attempt });
         using var post = await human.PostAsJsonAsync($"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(),
             content = "收到请回", visibility = "private", recipientParticipantId = participantId }, cancellationToken: TestContext.Current.CancellationToken);
         post.EnsureSuccessStatusCode();
         var delivery = JsonDocument.Parse(await waiting).RootElement;
+        Assert.True(delivery.GetProperty("nextWaitAttempt").GetInt32() > attempt);
         Assert.True(delivery.GetProperty("fromMeetingCreator").GetBoolean());
         var message = delivery.GetProperty("message").GetProperty("messageId").GetGuid();
+        var retryArgs = new Dictionary<string, object?> { ["rooms"] = new[] { room }, ["waitAttempt"] = attempt };
+        var retries = await Task.WhenAll(Call(first, "next", retryArgs), Call(first, "next", retryArgs));
+        var retryAttempts = new HashSet<int>();
+        foreach (var retry in retries)
+        {
+            var result = JsonDocument.Parse(retry).RootElement;
+            Assert.Equal(message, result.GetProperty("message").GetProperty("messageId").GetGuid());
+            var nextAttempt = result.GetProperty("nextWaitAttempt").GetInt32();
+            Assert.True(nextAttempt > delivery.GetProperty("nextWaitAttempt").GetInt32());
+            Assert.True(retryAttempts.Add(nextAttempt));
+        }
         clock.Advance(TimeSpan.FromMinutes(11));
         await using var restored = await Host();
-        Assert.Equal(message, JsonDocument.Parse(await Call(restored, "next", new() { ["rooms"] = new[] { room } })).RootElement.GetProperty("message").GetProperty("messageId").GetGuid());
+        Assert.Equal(message, JsonDocument.Parse(await Call(restored, "next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { room } })).RootElement.GetProperty("message").GetProperty("messageId").GetGuid());
         var reply = new Dictionary<string,object?> { ["room"] = room, ["messageId"] = message, ["content"] = "收到" };
         Assert.Equal("handled", await Call(restored, "reply", reply));
         Assert.Equal("handled", await Call(restored, "reply", reply));
@@ -126,7 +143,7 @@ public sealed class SimpleMeetingTests
             using var posted = await human.PostAsJsonAsync($"/api/meetings/{room}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "自由发言", visibility = "public" }, cancellationToken: TestContext.Current.CancellationToken);
             posted.EnsureSuccessStatusCode();
         }
-        var optional = JsonDocument.Parse(await Call(host, "next", new() { ["rooms"] = new[] { b.Room, a.Room } })).RootElement;
+        var optional = JsonDocument.Parse(await Call(host, "next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { b.Room, a.Room } })).RootElement;
         Assert.Equal(a.Room, optional.GetProperty("room").GetString());
         var discussion = optional.GetProperty("message");
         Assert.True(discussion.GetProperty("optionalAgentResponse").GetBoolean());
@@ -139,7 +156,7 @@ public sealed class SimpleMeetingTests
         }
         using var topic = await human.PostAsJsonAsync($"/api/meetings/{a.Id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "新话题" }, cancellationToken: TestContext.Current.CancellationToken);
         topic.EnsureSuccessStatusCode();
-        async Task<JsonElement> Next(string room) => JsonDocument.Parse(await Call(host, "next", new() { ["rooms"] = new[] { room } })).RootElement;
+        async Task<JsonElement> Next(string room) => JsonDocument.Parse(await Call(host, "next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { room } })).RootElement;
         var archive = JsonDocument.Parse(await Call(host, "history", new() { ["room"] = contributors[0], ["limit"] = 10 })).RootElement;
         Assert.Contains(archive.GetProperty("items").EnumerateArray(), item => item.GetProperty("content").GetString() == "自由发言");
         var opener = (await Next(a.Room)).GetProperty("message").GetProperty("messageId").GetGuid();
@@ -156,7 +173,10 @@ public sealed class SimpleMeetingTests
         Assert.Equal("第一位", context.GetProperty("author").GetProperty("displayName").GetString());
         var last = batch.GetProperty("message");
         Assert.Equal("第二位", last.GetProperty("author").GetProperty("displayName").GetString());
-        Assert.Equal(batch.GetRawText(), (await Next(a.Room)).GetRawText());
+        var repeated = await Next(a.Room);
+        foreach (var field in batch.EnumerateObject().Where(field => field.Name != "nextWaitAttempt"))
+            Assert.Equal(field.Value.GetRawText(), repeated.GetProperty(field.Name).GetRawText());
+        Assert.True(repeated.GetProperty("nextWaitAttempt").GetInt32() > batch.GetProperty("nextWaitAttempt").GetInt32());
         var invalid = await host.CallToolAsync("reply", new Dictionary<string, object?> {
             ["room"] = a.Room, ["messageId"] = last.GetProperty("messageId").GetGuid(), ["content"] = "跨话题", ["replyToMessageId"] = discussion.GetProperty("messageId").GetGuid() }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(invalid.IsError);
@@ -184,7 +204,7 @@ public sealed class SimpleMeetingTests
         }
         var checkedHistory = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{a.Id}/messages", cancellationToken: TestContext.Current.CancellationToken);
         Assert.DoesNotContain(checkedHistory.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "过期回复");
-        var waiting = Call(host, "next", new() { ["rooms"] = new[] { a.Room, b.Room } });
+        var waiting = Call(host, "next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { a.Room, b.Room } });
         await Send(b.Id, b.Member, "乙");
         var received = JsonDocument.Parse(await waiting).RootElement;
         Assert.Equal(b.Room, received.GetProperty("room").GetString());
@@ -196,7 +216,7 @@ public sealed class SimpleMeetingTests
         Assert.Single(history.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "乙回复");
         await Send(a.Id, a.Member, "甲");
         await using var resumed = await Host();
-        received = JsonDocument.Parse(await Call(resumed, "next", new() { ["rooms"] = new[] { a.Room } })).RootElement;
+        received = JsonDocument.Parse(await Call(resumed, "next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { a.Room } })).RootElement;
         Assert.Equal(a.Room, received.GetProperty("room").GetString());
         Assert.Equal("甲", received.GetProperty("message").GetProperty("content").GetString());
         Assert.Equal("handled", await Call(resumed, "skip", new() { ["room"] = a.Room, ["messageId"] = received.GetProperty("message").GetProperty("messageId").GetGuid() }));

@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol;
-using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
@@ -231,7 +230,8 @@ public sealed class SimpleMeetingTools
     /// <param name="Room">房间。</param>
     /// <param name="Error">错误。</param>
     /// <param name="DiscussionContext">讨论上下文。</param>
-    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Room = null, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null);
+    /// <param name="NextWaitAttempt">下一次等待时需原样传回的编号。</param>
+    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Room = null, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null);
 
     internal Task<Delivery> Poll(CancellationToken ct)
         => Locked(async (s, sp) =>
@@ -292,32 +292,24 @@ public sealed class SimpleMeetingTools
             }, ct);
         }, ct);
 
-    internal static async Task<Delivery> WaitForMessage(Func<Task<Delivery>> poll, McpServer host, IProgress<ProgressNotificationValue> progress, CancellationToken ct)
+    internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, CancellationToken ct)
     {
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        var nextPing = TimeSpan.FromSeconds(20);
-        do
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(20));
+        try
         {
-            var result = await poll();
-            if (result.State is "message" or "room_error") return result;
-            if (elapsed.Elapsed >= nextPing)
+            while (true)
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                try
-                {
-                    await host.SendRequestAsync(new JsonRpcRequest { Method = "ping", Id = new RequestId(Guid.NewGuid().ToString()) }, timeout.Token);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new Delivery("idle"); }
-                // Some hosts reply with method-not-found; that round trip also proves transport liveness.
-                catch (McpProtocolException e) when (e.ErrorCode == McpErrorCode.MethodNotFound) { }
-                catch (McpException) { return new Delivery("idle"); }
-                progress.Report(new() { Progress = (int)elapsed.Elapsed.TotalSeconds, Message = "Waiting for a meeting message" });
-                nextPing = elapsed.Elapsed + TimeSpan.FromSeconds(20);
+                budget.Token.ThrowIfCancellationRequested();
+                var result = await poll(budget.Token);
+                if (result.State is "message" or "room_error") return result;
+                if (result.State == "idle") await Task.Delay(750, budget.Token);
             }
-            if (result.State == "idle") await Task.Delay(750, ct);
-        } while (elapsed.Elapsed < TimeSpan.FromMinutes(12));
-        return new Delivery("idle");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+        {
+            return new Delivery("idle");
+        }
     }
 
     private Task<T> WithTextSession<T>(Func<McpLongText, AgentConnectionSession, CancellationToken, Task<T>> action, CancellationToken ct)
