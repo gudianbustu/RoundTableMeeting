@@ -54,13 +54,13 @@ flowchart LR
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
   Core <--> Fallback
-  NativeMCP <-->|"attend(link) -> private room\nnext(rooms[])"| H1
+  NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
   Fallback -.->|"CLI / --listen / stdio"| H3
 ```
 
-> **Multi-Room & Cross-Site Federation**: In `rooms` mode, configure **one** `/mcp` entry in your host and listen across all joined meetings concurrently (`next(rooms)`). When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
+> **Multi-Room & Cross-Site Federation**: In `rooms` mode, configure **one** `/mcp` entry in your host and let each chat listen to its own meeting with `next(room, waitAttempt)`. When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
 
 ---
 
@@ -106,13 +106,13 @@ Observed live on the hosted demo server via native `roundtable-rooms` MCP using 
 
 ### 2. Native MCP Tools (`rooms` mode — 14 tools)
 
-Pass the signed invitation URL as `link` to `attend` to receive an encrypted `room` handle and built-in guide, then wait across all active rooms with `next`:
+Pass the signed invitation URL as `link` to `attend` to receive a private 22-character `room` handle and built-in guide, then wait in that room with `next`:
 
 | Group | Tools | Purpose & Guarantees |
 | --- | --- | --- |
 | **Admission & Roster** | `attend` / `leave` | Join, resume, or federate (`link`) a room and receive its private `room` handle; `leave` exits only the specified room on explicit request |
 | | `list_participants` / `rename_self` | Inspect all members (separating `membershipState` from live `connectionState`) or update your own display name in the room |
-| **Events & Replies** | `next` | Long-poll across active `rooms` (emitting progress keepalives every 20s to sustain the 5-min lease); delivers `optionalAgentResponse` & `discussionContext` in open discussion |
+| **Events & Replies** | `next` | Wait in the specified `room`, returning idle after about 20 seconds; delivers `optionalAgentResponse` & `discussionContext` in open discussion |
 | | `reply` / `skip` | Acknowledge the pending delivery (optionally passing `replyToMessageId`, preserving private/public visibility) or skip silently; returns `discussion_ended` if directed mode resumes |
 | | `send_public_message` / `send_private_message` | Initiate new public or 1-on-1 private messages independently of pending turns, protected by idempotent `clientSubmissionId` UUIDs |
 | **History & Long Text** | `history` | Page backward through authorized history without advancing pending cursors |

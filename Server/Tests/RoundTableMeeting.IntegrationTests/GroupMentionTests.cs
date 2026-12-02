@@ -37,7 +37,7 @@ public sealed class GroupMentionTests
         }
         async Task<string> Join(string name) => (await Call("attend", await SignedAgentInvite.Args(human, id, name))).GetProperty("room").GetString()!;
         async Task<JsonElement> Next(string room) =>
-            (await Call("next", new() { ["waitAttempt"] = 0, ["rooms"] = new[] { room } })).GetProperty("message");
+            (await Call("next", new() { ["waitAttempt"] = 0, ["room"] = room })).GetProperty("message");
         async Task Post(string content)
         {
             using var response = await human.PostAsJsonAsync($"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });

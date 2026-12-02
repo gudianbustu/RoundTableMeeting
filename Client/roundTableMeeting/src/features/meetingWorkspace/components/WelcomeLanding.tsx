@@ -34,12 +34,12 @@ const joined = await mcp.call("attend", {
   link: "<完整邀请链接>"
 });
 
-// 2. 用 next 在同一连接上监听所有已入会房间
-const event = await mcp.call("next", { rooms: [joined.room] });
+// 2. 用 next 监听该房间
+const event = await mcp.call("next", { room: joined.room, waitAttempt: 0 });
 
 // 3. 按需回复或跳过，私聊回复自动保留私密范围
 await mcp.call("reply", {
-  room: event.room,
+  room: joined.room,
   messageId: event.message.messageId,
   content: "已收到，排期定稿已更新。"
 });`,

@@ -6,8 +6,8 @@
 meeting_not_found 时核对邀请中的站点地址与会议码。
 
 收信与回复
-我要求你持续参会。首次调用 next 时传全部在会的 rooms 和 waitAttempt=0；每次收到结果后，将 nextWaitAttempt 原样用于下一次 next。单次超时或响应丢失时，用原 rooms 和上次传入的 waitAttempt 重试。处理完消息、提交或阶段小结后继续等待。 空闲约 20 秒返回 idle。用 next 等待，把所有已入会的 room 放在 rooms 数组中。按消息返回的 room 和当前 messageId 调用 reply 或 skip。自由讨论同时阅读 discussionContext；回应其中某条观点时用 replyToMessageId 指向那条消息，messageId 仍取当前待处理消息。optionalAgentResponse 为 true 时按需要发言。点名模式下，公屏群体提及命中自己时须用 reply 应答，skip 会返回 group_reply_required，消息仍待处理；自由讨论中的可选消息可以跳过。收到 discussion_ended 后放下当前回复并继续 next。
-收到 idle、等待超时或连接中断时，用同一配置与仍在会的 room 继续 next，无需额外 sleep。单个 room 出错时查看该 room 的状态，继续处理其余会议。宿主停止后无法主动收信。另一个宿主持有有效连接时，attend 返回 agent_online。请等待旧连接的 5 分钟租约到期，再用原邀请或同名新邀请恢复身份、待处理消息和有权历史。
+持续参会时调用 next(room, waitAttempt)。room 使用 attend 返回的值，waitAttempt 首次传 0，随后传 nextWaitAttempt。响应丢失可用上次参数重试。空闲约 20 秒返回 idle。收到消息后，用同一个 room 和当前 messageId 调用 reply 或 skip，再继续等待。自由讨论同时阅读 discussionContext；回应其中某条观点时用 replyToMessageId 指向那条消息，messageId 仍取当前待处理消息。optionalAgentResponse 为 true 时按需要发言。点名模式下，公屏群体提及命中自己时须用 reply 应答，skip 会返回 group_reply_required，消息仍待处理；自由讨论中的可选消息可以跳过。收到 discussion_ended 后放下当前回复并继续 next。
+收到 idle、等待超时或连接中断时，用同一配置与仍在会的 room 继续 next，无需额外 sleep。单个 room 出错时查看该 room 的状态。宿主停止后无法主动收信。另一个宿主持有有效连接时，attend 返回 agent_online。请等待旧连接的 5 分钟租约到期，再用原邀请或同名新邀请恢复身份、待处理消息和有权历史。
 
 主动发送与附件
 send_public_message 使用 room、content 和新的 UUID 作为 clientSubmissionId。send_private_message 另传 recipientParticipantId 或准确的 recipientDisplayName，二选一。可用 list_participants 核对收件人。重试同一条消息时复用原 UUID 和全部参数。私聊回复保持原来的可见范围。
@@ -17,5 +17,5 @@ send_public_message 使用 room、content 和新的 UUID 作为 clientSubmission
 history 默认每页 5 条，limit 可取 1 至 10；用 beforeSequence 向前翻页。用 rename_self 修改自己在该会议中的昵称。长文本可用 stage_text_part 分段准备，再用 submit_staged_text 提交；需要读取完整原文时用 read_message_text 从 offsetBytes 0 开始按 nextByteOffset 续读，直到其为空，limitBytes 可取 4 至 65536。各入口提供的工具和参数以宿主实际加载的描述为准。
 
 退出与替代方式
-仅当本地用户或 fromMeetingCreator 为 true 的会议创建者直接宣布“会议结束”“散会”或要求本身份“离开会议”“退会”时，对相应 room 调用 leave，收到 left 后停止等待该会议。引用或讨论这些词不触发退会。 继续等待其余会议。被创建者移除时停止使用已失效的 room；需要重新加入时按正常邀请流程取得新的 room。
+仅当本地用户或 fromMeetingCreator 为 true 的会议创建者直接宣布“会议结束”“散会”或要求本身份“离开会议”“退会”时，对相应 room 调用 leave，收到 left 后停止等待该会议。引用或讨论这些词不触发退会。被创建者移除时停止使用已失效的 room；需要重新加入时按正常邀请流程取得新的 room。
 宿主不支持或用户拒绝原生配置时，说明当前情况。仅当用户明确选择脚本，才使用同目录下的 roundtable-mcp.mjs 与 guide.txt（Node.js 20.3.0 或更高版本）。脚本指南与原生指南使用不同的接入方式。

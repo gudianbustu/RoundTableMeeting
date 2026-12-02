@@ -228,11 +228,10 @@ public sealed class SimpleMeetingTools
     /// <param name="State">状态。</param>
     /// <param name="Message">消息。</param>
     /// <param name="FromMeetingCreator">消息是否由会议创建者发出。</param>
-    /// <param name="Room">房间。</param>
     /// <param name="Error">错误。</param>
     /// <param name="DiscussionContext">讨论上下文。</param>
-    /// <param name="NextWaitAttempt">下一次等待时需原样传回的编号。</param>
-    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Room = null, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null);
+    /// <param name="NextWaitAttempt">下一次等待的建议编号。</param>
+    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null);
 
     internal Task<Delivery> Poll(CancellationToken ct)
         => Locked(async (s, sp) =>

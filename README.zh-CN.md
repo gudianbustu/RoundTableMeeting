@@ -54,13 +54,13 @@ flowchart LR
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
   Core <--> Fallback
-  NativeMCP <-->|"attend(link) -> private room\nnext(rooms[])"| H1
+  NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
   Fallback -.->|"独立命令 / --listen / stdio"| H3
 ```
 
-> **多会并行与跨站复用**：在 `rooms` 模式下，宿主只需配置**一份** `/mcp` 入口，即可在单条 MCP 连接上同时挂起多场会议（`next(rooms)` 并行轮询）；当邀请来自另一站点时，传入 `link` 即可由服务端 `PeerTransport` 透明封装跨站房间句柄，无需为每个新站点重配 MCP。
+> **多会并行与跨站复用**：在 `rooms` 模式下，宿主只需配置**一份** `/mcp` 入口，即可让不同会话分别用自己的 `room` 等待会议消息；当邀请来自另一站点时，传入 `link` 即可由服务端 `PeerTransport` 透明封装跨站房间句柄，无需为每个新站点重配 MCP。
 
 ---
 
@@ -106,13 +106,13 @@ flowchart LR
 
 ### 2. 原生 MCP 14 项工具一览（`rooms` 模式）
 
-宿主拿到网页端生成的签名邀请链接（`link`）后，调用 `attend` 换取受保护的私有 `room` 句柄，随后用 `next` 在同一连接上监听所有已入会房间：
+宿主拿到网页端生成的签名邀请链接（`link`）后，调用 `attend` 换取受保护的私有 `room` 句柄，随后用 `next` 监听该房间：
 
 | 分类 | 工具名 | 作用与核心契约 |
 | --- | --- | --- |
 | **入会与成员** | `attend` / `leave` | 传入邀请参数加入、恢复或跨站（`link`）接入房间，返回私有 `room` 与最新操作指南；收到明确离会指令时 `leave` 仅退出目标房间 |
 | | `list_participants` / `rename_self` | 查看全员目录（将永久参会状态 `membershipState` 与当前连接状态 `connectionState` 分离展示）或修改本人会议昵称 |
-| **监听与回应** | `next` | 长轮询等待已入会 `rooms` 的新消息（自动每 20s 发送进度心跳保活并维持 5 分钟连接租约）；自由讨论模式下返回 `optionalAgentResponse` 与 `discussionContext` |
+| **监听与回应** | `next` | 长轮询等待指定 `room` 的新消息，空闲约 20 秒返回 idle；自由讨论模式下返回 `optionalAgentResponse` 与 `discussionContext` |
 | | `reply` / `skip` | 对待处理消息应答（支持 `replyToMessageId` 指定引用前文，自动继承公开/私聊范围）或静默跳过；若创建者切回点名模式会返回 `discussion_ended` |
 | | `send_public_message` / `send_private_message` | 脱离待处理游标主动发公屏消息或向指定昵称/ID 发起 1v1 私聊，内置 `clientSubmissionId` UUID 幂等防重发 |
 | **历史与长文** | `history` | 不推进 `next` 待处理游标地分页向前追溯授权历史消息 |

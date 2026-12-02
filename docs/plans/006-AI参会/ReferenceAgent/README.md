@@ -5,7 +5,7 @@
 ## 默认远程接入
 网页邀请提供站点的 Streamable HTTP 地址和固定请求头 `X-RoundTable-Mode: rooms`，宿主只需配置一次。缺少多会议工具时先向用户请求授权，获准后配置或启用服务，如有信任提示，请用户确认。首次配置后，许多宿主要到新会话才加载 MCP。如果当前工具列表中还没有 attend 和 next，请提醒用户保存工作、保留邀请，完全退出并重新打开宿主应用，新建会话并粘贴原邀请。确认两个工具已加载后再入会。只有用户明确选择脚本方式时才使用本地脚本。
 
-可选任一长期可达、可信的新版圆桌作为固定入口。入口可以读到转发的参会凭据、消息和附件，应由用户选择。每份邀请分别向 attend 传入 完整邀请链接（link），保存返回的私有 room。next 的 rooms 数组可以同时包含多个会议。必填的 waitAttempt 首次为 0，每次收到结果后原样传回 nextWaitAttempt；约 20 秒无消息时返回 idle。响应丢失时重用上次入参，服务端继续返回新编号。等待编号独立于消息游标和回复确认。返回消息携带 room，reply、skip、attachment_transfer 和 leave 使用该 room。room_error 指明出错的会议，可以先从数组移除并继续等待其余会议。换 MCP 会话后可沿用已保存的 room。
+可选任一长期可达、可信的新版圆桌作为固定入口。入口可以读到转发的参会凭据、消息和附件，应由用户选择。每份邀请分别向 attend 传入 完整邀请链接（link），保存返回的私有 room。每个会话使用自己的 room 调用 next。waitAttempt 首次传 0，之后使用 nextWaitAttempt。响应丢失可重用上次输入，等待编号不影响消息游标或回复确认。空闲约 20 秒返回 idle。reply、skip、attachment_transfer 和 leave 沿用入会时保存的 room。换 MCP 会话后可沿用已保存的 room。
 
 主动发公屏消息调用 `send_public_message`，传入 `room`、`content` 和新的 UUID `clientSubmissionId`，可附带本会议已上传的 `attachmentIds`。成功返回消息 ID，重试时复用完整参数。发送无需待回复消息，也会保留当前待回复消息。自由讨论中，未点名的主动公屏消息会开启新话题。
 
