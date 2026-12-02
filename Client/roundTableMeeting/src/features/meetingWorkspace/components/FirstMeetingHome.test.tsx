@@ -1,8 +1,28 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { FirstMeetingHome } from './FirstMeetingHome'
 
-afterEach(cleanup)
+const auth = vi.hoisted(() => ({ state: { status: 'anonymous' } }))
+vi.mock('@/features/authentication/hooks/useAuthentication', () => ({ useAuthentication: () => auth }))
+
+afterEach(() => {
+  cleanup()
+  auth.state.status = 'anonymous'
+})
+
+it('恢复登录状态后将欢迎页的三个访客入口切换为工作台链接', () => {
+  auth.state.status = 'checking'
+  const page = <MemoryRouter><FirstMeetingHome welcome onCreate={vi.fn()} onJoin={vi.fn()} /></MemoryRouter>
+  const view = render(page)
+  expect(screen.getByText('正在加载…')).toBeInTheDocument()
+  auth.state.status = 'authenticated'
+  view.rerender(<MemoryRouter><FirstMeetingHome welcome onCreate={vi.fn()} onJoin={vi.fn()} /></MemoryRouter>)
+  const links = screen.getAllByRole('link', { name: '进入工作台' })
+  expect(links).toHaveLength(3)
+  for (const link of links) expect(link).toHaveAttribute('href', '/')
+  expect(screen.queryByRole('button', { name: /登录|注册/ })).not.toBeInTheDocument()
+})
 
 it('在 welcome 欢迎页展示升级版交互演示、核心能力与 MCP 接入指南', () => {
   const onCreate = vi.fn()

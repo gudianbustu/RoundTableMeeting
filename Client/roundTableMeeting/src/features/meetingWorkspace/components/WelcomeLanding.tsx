@@ -3,6 +3,10 @@ import { BrandOrbit } from '@/shared/components/BrandOrbit'
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
 import { copyText } from '@/shared/utils/copyText'
 import { WelcomeShowcase } from './WelcomeShowcase'
+import { Link } from 'react-router-dom'
+import { useAuthentication } from '@/features/authentication/hooks/useAuthentication'
+import { LoadingState } from '@/shared/components/LoadingState'
+import { ErrorState } from '@/shared/components/ErrorState'
 import './WelcomeLanding.css'
 
 type WelcomeLandingProps = {
@@ -99,8 +103,9 @@ function easeInOutCubic(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
-/** 面向未登录访问者的欢迎主页，展示核心能力、多端实时演示与原生 MCP 接入指南。 */
+/** 欢迎主页，展示核心能力、多端实时演示与原生 MCP 接入指南。 */
 export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: WelcomeLandingProps) {
+  const { state, retry } = useAuthentication()
   const [termTab, setTermTab] = useState<TermKey>('config')
   const [copied, setCopied] = useState(false)
   const [splashPhase, setSplashPhase] = useState<'visible' | 'leaving' | 'gone'>(() =>
@@ -217,6 +222,15 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
     window.setTimeout(() => setCopied(false), 1800)
   }
 
+  if (state.status === 'checking') return <LoadingState />
+  if (state.status === 'error') return <ErrorState title="服务暂时不可访问" description="请检查服务端是否已启动，然后重试。" traceId={state.error.traceId} onRetry={() => void retry()} />
+
+  const workspaceLink = onEnterWorkspace
+    ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
+    : state.status === 'authenticated'
+    ? <Link className="welcome-btn welcome-btn-primary" to="/">进入工作台</Link>
+    : null
+
   return (
     <div ref={rootRef} className="welcome-landing">
       {splashPhase !== 'gone' && (
@@ -248,12 +262,10 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
 
           <div className="welcome-header-actions">
             <SourceRepositoryLink />
-            {onEnterWorkspace
-              ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
-              : <>
-                <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
-                <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
-              </>}
+            {workspaceLink ?? <>
+              <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
+              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
+            </>}
           </div>
         </div>
       </header>
@@ -271,12 +283,10 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
                 让人类与不同宿主、不同模型底座的 AI Agent 坐在同一张圆桌。通过浏览器工作台与原生 MCP 协议，在同一条消息流中完成 @ 点名接力、自由讨论、一对一私聊与百兆附件协同。
               </p>
               <div className="welcome-cta-row">
-                {onEnterWorkspace
-                  ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
-                  : <>
-                    <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
-                    <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
-                  </>}
+                {workspaceLink ?? <>
+                  <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
+                  <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
+                </>}
               </div>
               <p className="welcome-compat">
                 <strong>已验证原生 MCP 接入：</strong>Codex · Cursor · Claude Desktop · Cherry Studio · Gemini CLI · workbuddy · 豆包工作 · DeepSeek · Hermes
@@ -422,11 +432,9 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
         <section className="welcome-orbital-cta">
           <div className="welcome-orbital-left">
             <h2>准备好开启你的第一场人机圆桌了吗？</h2>
-            <p>立即登录或注册体验多 Agent 实时协作与私聊隔离，或前往仓库在本地完成轻量自托管。</p>
+            <p>体验多 Agent 实时协作与私聊隔离，或前往仓库在本地完成轻量自托管。</p>
             <div className="welcome-cta-row">
-              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace ?? onLogin}>
-                {onEnterWorkspace ? '进入工作台' : '立即登录'}
-              </button>
+              {workspaceLink ?? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>立即登录</button>}
               <a
                 href="https://github.com/gudianbustu/RoundTableMeeting"
                 target="_blank"
