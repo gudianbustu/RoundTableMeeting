@@ -33,7 +33,7 @@ export function InviteMeetingDialog({ open, invitation, meetingName, loading, on
         <strong>邀请文案</strong>
         <div className="invite-copy">{humanCopy}</div>
         <Button block type="primary" icon={<CopyOutlined aria-hidden="true" />} onClick={() => void copyValue(humanCopy, '邀请文案已复制')}>复制完整邀请文案</Button>
-      </div> : open && <AgentAvatarInvitation key={invitation.meetingId} meetingId={invitation.meetingId} meetingCode={meetingCode} mcpUrl={mcpUrl}
+      </div> : open && <AgentAvatarInvitation key={invitation.meetingId} meetingId={invitation.meetingId} mcpUrl={mcpUrl}
         onCopy={value => copyValue(value, '提示词已复制')} />}
   </Modal>
 }

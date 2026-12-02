@@ -19,8 +19,11 @@ public sealed class SimpleMeetingTools
     private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 128).Select(_ => new SemaphoreSlim(1)).ToArray();
     private readonly IServiceScopeFactory scopes;
     private readonly string code, name, owner;
-    private readonly string memberDirectory, invitationAlias;
+    private readonly string memberDirectory;
+    private readonly string avatarUrl;
     private readonly string? address;
+    private readonly Guid? roomParticipantId;
+    internal Guid? AdmittedParticipantId { get; private set; }
     private readonly long? roomEpoch;
     internal long AdmissionEpoch { get; private set; }
     private readonly SemaphoreSlim gate;
@@ -28,8 +31,6 @@ public sealed class SimpleMeetingTools
     private sealed class State
     {
         public string? Owner { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore]
-        public string? PreviousInvitationBinding { get; set; }
         public Guid? PinnedParticipantId { get; set; }
         public Guid Binding { get; set; }
         public Guid Connection { get; set; }
@@ -48,20 +49,20 @@ public sealed class SimpleMeetingTools
         public bool Left { get; set; }
     }
 
-    internal SimpleMeetingTools(IServiceScopeFactory scopes, string databaseDirectory, string? address, string code, string name, Guid invitationKey, long? roomEpoch = null)
+    internal SimpleMeetingTools(IServiceScopeFactory scopes, string databaseDirectory, string? address, string code, string name, Guid sessionId, long? roomEpoch, string avatarUrl, Guid? roomParticipantId = null)
     {
         this.roomEpoch = roomEpoch;
+        this.avatarUrl = avatarUrl;
+        this.roomParticipantId = roomParticipantId;
         this.scopes = scopes;
         this.address = address;
-        owner = Convert.ToHexString(SHA256.HashData(invitationKey.ToByteArray()));
+        owner = Convert.ToHexString(SHA256.HashData(sessionId.ToByteArray()));
         this.code = code;
         this.name = name;
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes(code + "/" + name.ToUpperInvariant()));
         // Renames can join two nickname paths to one checkpoint. Serialize checkpoint resolution per meeting.
         gate = Gates[SHA256.HashData(Encoding.UTF8.GetBytes(code))[0] % Gates.Length];
         var inbox = Path.Combine(databaseDirectory, "mcp-inbox");
-        memberDirectory = Path.Combine(inbox, "members");
-        invitationAlias = Path.Combine(memberDirectory, Convert.ToHexString(key) + "." + owner + ".member");
+        memberDirectory = Path.Combine(inbox, "signed-members");
     }
 
     /// <summary>配置会话使用的 MCP 工具与序列化选项。</summary>
@@ -90,12 +91,11 @@ public sealed class SimpleMeetingTools
     private void Save(State state) => WriteAtomically(MemberCheckpoint(state.PinnedParticipantId ?? throw new InvalidOperationException("Missing participant identity.")),
         JsonSerializer.SerializeToUtf8Bytes(state));
 
-    private void RememberInvitation(Guid id) => WriteAtomically(invitationAlias, id.ToByteArray());
 
     private async Task<string?> ResolveCheckpoint(IServiceProvider services, CancellationToken ct)
     {
         if (!Directory.Exists(memberDirectory)) return null;
-        if (File.Exists(invitationAlias)) return MemberCheckpoint(new Guid(await File.ReadAllBytesAsync(invitationAlias, ct)));
+        if (roomParticipantId is Guid memberId) return MemberCheckpoint(memberId);
         var meeting = await services.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
         if (meeting is null) return null;
         var participant = await services.GetRequiredService<IMeetingParticipantRepository>()
@@ -139,11 +139,12 @@ public sealed class SimpleMeetingTools
                 }
                 AdmissionEpoch = epoch;
             }
-            // Only a checkpoint written for this invitation can identify its previous database connection.
-            state.PreviousInvitationBinding = state.Owner == owner && state.Binding != Guid.Empty ? Key(state).ToStorageBinding() : null;
             state.Owner = owner;
             var result = await work(state, scope.ServiceProvider);
-            if (invited && state.PinnedParticipantId is Guid id) RememberInvitation(id);
+            if (invited && state.PinnedParticipantId is Guid id)
+            {
+                AdmittedParticipantId = id;
+            }
             return result;
         }
         catch (McpOperationException e) { throw new ModelContextProtocol.McpException(e.Message); }
@@ -196,9 +197,9 @@ public sealed class SimpleMeetingTools
                 s.Cursor = await sp.GetRequiredService<IMessageVisibilityRepository>().HighWatermarkAsync(meeting!.ID, participant.ID, ct);
         }
         McpConnection joined;
-        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, resumeOnly ? s.Connection : null, s.RemovalEpoch, owner, s.PreviousInvitationBinding); }
+        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, avatarUrl, resumeOnly ? s.Connection : null, s.RemovalEpoch); }
         catch (McpOperationException e) when (!resumeOnly && e.Message == "participant_not_found" && !s.PinnedParticipantId.HasValue)
-        { joined = await service.JoinAsync(key, code, name, "create", address, ct, expectedRemovalEpoch: s.RemovalEpoch, invitationDigest: owner); }
+        { joined = await service.JoinAsync(key, code, name, "create", address, ct, expectedRemovalEpoch: s.RemovalEpoch, signedAvatarUrl: avatarUrl); }
         if (s.Binding != Guid.Empty) sp.GetRequiredService<IAgentConnectionRegistry>().RemoveRegistrations(Key(s));
         s.Binding = binding;
         s.Connection = joined.ConnectionSessionId;

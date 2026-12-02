@@ -19,12 +19,13 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="pathBase">路径基础。</param>
 public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase)
 {
-    private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.MultiMeeting.Room.v1");
+    private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.MultiMeeting.Room.v2");
+    private readonly byte[] admissionSecret = RandomNumberGenerator.GetBytes(32);
     private int rotation;
     private readonly object waitAttemptLock = new();
     private int lastWaitAttempt;
     private sealed record RemoteRoom(string Site, string Handle);
-    private readonly IDataProtector routes = protection.CreateProtector("RoundTableMeeting.PeerRoom.v1", directory);
+    private readonly IDataProtector routes = protection.CreateProtector("RoundTableMeeting.PeerRoom.v2", directory);
 
     internal static MultiMeetingTools ForRequest(HttpContext http)
     {
@@ -41,7 +42,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     private RemoteRoom? Remote(string room)
     {
         if (string.IsNullOrEmpty(room)) throw new McpException("invalid_room");
-        if (!room.StartsWith("f1.", StringComparison.Ordinal)) return null;
+        if (!room.StartsWith("f2.", StringComparison.Ordinal)) return null;
         try { return JsonSerializer.Deserialize<RemoteRoom>(routes.Unprotect(room[3..])) ?? throw new JsonException(); }
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
         { throw new McpException("invalid_room"); }
@@ -53,9 +54,9 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             : local(Resolve(room));
 
 
-    private sealed record Identity(Guid Code, string Name, Guid Key, long RemovalEpoch = 0);
+    private sealed record Identity(Guid Code, string Name, Guid Key, string AvatarUrl, long RemovalEpoch = 0, Guid? ParticipantId = null);
 
-    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch);
+    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch, id.AvatarUrl, id.ParticipantId);
 
     private SimpleMeetingTools Resolve(string room)
     {
@@ -70,7 +71,6 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         }
     }
 
-    internal string LocalSiteUrl => localSite.AbsoluteUri;
 
     internal SimpleMeetingTools Local(string room) => Resolve(room);
 
@@ -81,32 +81,34 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     public sealed record Admission(string State, string Room, string? Guide = null);
 
     /// <summary>根据邀请进入会议并绑定房间。</summary>
-    /// <param name="meetingCode">入会码。</param>
-    /// <param name="displayName">显示名。</param>
-    /// <param name="invitationKey">邀请密钥。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <param name="siteUrl">站点地址。</param>
     /// <returns>准入结果。</returns>
+    /// <param name="link">完整签名邀请链接。</param>
     [McpServerTool(Name = "attend")]
-    [Description("Pass the invited siteUrl to join or resume on that site using this MCP connection. Keep its private room handle for next, reply, skip, transfers and leave. Other meetings stay joined.")]
-    public async Task<Admission> Attend(Guid meetingCode, string displayName, string invitationKey, CancellationToken ct, string siteUrl)
+    [Description("Join using the complete private invitation link. Keep the returned room and follow its guide.")]
+    public async Task<Admission> AttendLink(string link, CancellationToken ct)
     {
-        if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
-        var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
-        var site = PeerTransport.Normalize(siteUrl);
-        if (site != localSite && site != peers.PublicSite)
-        {
-            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey), ct);
-            return new("joined", "f1." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide ?? NativeMeetingGuide.Text);
-        }
-        return await AttendLocal(id, ct);
+        var (site, ticket) = AgentInvitationLinks.Parse(link);
+        // Retries on this MCP session reuse the connection. A new host must pass the offline check.
+        var sessionHash = HMACSHA256.HashData(admissionSecret, System.Text.Encoding.UTF8.GetBytes(ticket));
+        var sessionId = new Guid(sessionHash.AsSpan(0, 16));
+        if (site == localSite || site == peers.PublicSite) return await AttendSigned(ticket, sessionId, ct);
+        var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId), ct);
+        return new("joined", "f2." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide);
+    }
+
+    internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var invite = scope.ServiceProvider.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
+        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl), ct);
     }
 
     private async Task<Admission> AttendLocal(Identity id, CancellationToken ct)
     {
         var session = Bind(id);
         await session.Attend(ct);
-        return new("joined", handles.Protect(JsonSerializer.Serialize(id with { RemovalEpoch = session.AdmissionEpoch })), NativeMeetingGuide.Text);
+        return new("joined", handles.Protect(JsonSerializer.Serialize(id with { RemovalEpoch = session.AdmissionEpoch, ParticipantId = session.AdmittedParticipantId })), NativeMeetingGuide.Text);
     }
 
     /// <summary>返回当前房间的下一次可处理投递。</summary>

@@ -92,11 +92,13 @@ export class Transport {
 const zero = () => ({ afterSequence: 0, contentOffset: 0 });
 export class MeetingClient {
   constructor(config) {
-    const url = new URL(config.url);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new ClientError('invalid_server_url');
-    if (!config.meetingCode || !config.displayName) throw new ClientError('missing_meeting_code_or_name');
-    this.config = config; this.url = url.href;
-    const key = createHash('sha256').update(JSON.stringify([this.url, config.meetingCode, config.displayName])).digest('hex').slice(0, 24);
+    const link = new URL(config.link);
+    if (!['http:', 'https:'].includes(link.protocol) || link.username || link.password ||
+        !link.pathname.endsWith('/agent/invite') || !link.searchParams.get('t')) throw new ClientError('invalid_invitation');
+    this.config = config;
+    this.url = new URL('../mcp', link).href;
+    this.invitationHash = createHash('sha256').update(link.href).digest('hex');
+    const key = this.invitationHash.slice(0, 24);
     this.directory = config.stateDirectory ?? path.join(os.homedir(), '.roundtable-meeting', key);
     this.file = path.join(this.directory, 'state.json');
     this.transport = new Transport(this.url, config.fetchImpl);
@@ -121,21 +123,25 @@ export class MeetingClient {
     try {
       try { this.state = JSON.parse(await fs.readFile(this.file, 'utf8')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
-      this.state ??= { version: 1, url: this.url, displayName: this.config.displayName,
-        meetingKey: createHash('sha256').update(this.config.meetingCode).digest('hex'),
+      this.state ??= { version: 2, url: this.url,
+        meetingKey: this.invitationHash,
         readCursor: zero(), waitCursor: zero(), fragments: {}, inbox: {}, outbox: {} };
-      if (this.state.version !== 1 || this.state.url !== this.url || this.state.displayName !== this.config.displayName ||
-          this.state.meetingKey !== createHash('sha256').update(this.config.meetingCode).digest('hex')) throw new ClientError('state_identity_mismatch');
+      if (this.state.version !== 2 || this.state.url !== this.url ||
+          this.state.meetingKey !== this.invitationHash) throw new ClientError('state_identity_mismatch');
       if (protectMembership || joinMode === 'auto') {
         if (this.state.membershipLeft) throw new ClientError('explicit_rejoin_required');
         if (this.state.leaveOperationId) throw new ClientError('leave_outcome_unknown');
       }
+      const freshInvitation = !this.state.identity && (!joinMode || joinMode === 'auto');
       if (joinMode === 'auto') joinMode = this.state.identity ? 'reconnect' : 'create';
       if (this.state.identity && !joinMode) throw new ClientError('explicit_reconnect_required');
       await this.transport.initialize();
-      this.state.identity = await this.transport.call('join_meeting', {
-        meetingCode: this.config.meetingCode, displayName: this.config.displayName, joinMode: joinMode ?? 'create',
-      });
+      const join = mode => this.transport.call('join_meeting', { link: this.config.link, joinMode: mode });
+      try { this.state.identity = await join(joinMode ?? 'create'); }
+      catch (error) {
+        if (!freshInvitation || error.code !== 'display_name_taken') throw error;
+        this.state.identity = await join('reconnect');
+      }
       joined = true;
       delete this.state.membershipLeft;
       delete this.state.leaveOperationId;
@@ -328,7 +334,7 @@ async function withRecovery(client, action, signal) {
         const transport = new Transport(client.url, client.config.fetchImpl);
         await transport.initialize();
         const identity = await transport.call('join_meeting', {
-          meetingCode: client.config.meetingCode, displayName: client.config.displayName, joinMode: 'reconnect',
+          link: client.config.link, joinMode: 'reconnect',
         });
         client.transport = transport;
         client.state.identity = identity;
@@ -571,7 +577,7 @@ async function serveCommands(client, rejoin) {
 }
 
 function commandIdentity(client) {
-  return createHash('sha256').update(JSON.stringify([client.url, client.config.meetingCode, client.config.displayName])).digest('hex');
+  return client.invitationHash;
 }
 
 async function commandEndpoint(client, canStart) {
@@ -620,8 +626,8 @@ async function runCommand(client, args) {
     let state;
     try { state = JSON.parse(await fs.readFile(client.file, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') throw new ClientError('not_joined'); throw error; }
-    if (state.url !== client.url || state.displayName !== client.config.displayName ||
-        state.meetingKey !== createHash('sha256').update(client.config.meetingCode).digest('hex')) throw new ClientError('state_identity_mismatch');
+    if (state.url !== client.url || state.version !== 2 ||
+        state.meetingKey !== client.invitationHash) throw new ClientError('state_identity_mismatch');
     if (state.membershipLeft) {
       process.stdout.write(JSON.stringify({ event: 'left', ...state.membershipLeft }) + '\n'); return;
     }

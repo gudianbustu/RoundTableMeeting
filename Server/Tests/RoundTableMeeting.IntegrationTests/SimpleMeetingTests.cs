@@ -28,7 +28,6 @@ public sealed class SimpleMeetingTests
         var meeting = await create.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var id = meeting.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var code = meeting.GetProperty("invitation").GetProperty("meetingCode").GetString()!;
-        var invitationKey = Guid.NewGuid().ToString("N");
         Task<McpClient> Host() => McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(human.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
@@ -44,12 +43,16 @@ public sealed class SimpleMeetingTests
         }
 
         await using var first = await Host();
-        var invite = new Dictionary<string,object?> { ["meetingCode"] = code, ["displayName"] = "访客", ["invitationKey"] = invitationKey };
-        Assert.True((await first.CallToolAsync("attend", invite, cancellationToken: TestContext.Current.CancellationToken)).IsError);
-        invite["siteUrl"] = human.BaseAddress!.AbsoluteUri;
+        var legacy = new Dictionary<string, object?> {
+            ["meetingCode"] = code, ["displayName"] = "访客", ["invitationKey"] = Guid.NewGuid(), ["siteUrl"] = human.BaseAddress!.AbsoluteUri
+        };
+        Assert.True((await first.CallToolAsync("attend", legacy, cancellationToken: TestContext.Current.CancellationToken)).IsError);
+        var schema = (await first.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken)).Single(x => x.Name == "attend").JsonSchema;
+        Assert.Equal("link", Assert.Single(schema.GetProperty("properties").EnumerateObject()).Name);
+        Assert.Equal("link", Assert.Single(schema.GetProperty("required").EnumerateArray()).GetString());
+        var invite = await SignedAgentInvite.Args(human, id, "访客");
         var room = JsonDocument.Parse(await Call(first, "attend", invite)).RootElement.GetProperty("room").GetString()!;
         await using var other = await Host();
-        invite["invitationKey"] = Guid.NewGuid().ToString("N");
         Assert.True((await other.CallToolAsync("attend", invite, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         var workspace = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}", cancellationToken: TestContext.Current.CancellationToken);
         var agent = workspace.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "访客");
@@ -120,11 +123,7 @@ public sealed class SimpleMeetingTests
             using var create = await human.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name });
             var created = await create.Content.ReadFromJsonAsync<JsonElement>();
             var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-            var joined = JsonDocument.Parse(await Call(host, "attend", new()
-            {
-                ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = created.GetProperty("invitation").GetProperty("meetingCode").GetString(),
-                ["displayName"] = "同一个助手", ["invitationKey"] = Guid.NewGuid().ToString("N")
-            })).RootElement;
+            var joined = JsonDocument.Parse(await Call(host, "attend", await SignedAgentInvite.Args(human, id, "同一个助手"))).RootElement;
             var details = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}");
             var member = Assert.Single(details.GetProperty("participants").EnumerateArray(), x => x.GetProperty("displayName").GetString() == "同一个助手");
             return (id, joined.GetProperty("room").GetString()!, member.GetProperty("participantId").GetGuid(), created.GetProperty("invitation").GetProperty("meetingCode").GetString()!);
@@ -151,7 +150,7 @@ public sealed class SimpleMeetingTests
         var contributors = new List<string>();
         foreach (var name in new[] { "第一位", "第二位" })
         {
-            var admitted = JsonDocument.Parse(await Call(host, "attend", new() { ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = a.Code, ["displayName"] = name, ["invitationKey"] = Guid.NewGuid().ToString("N") })).RootElement;
+            var admitted = JsonDocument.Parse(await Call(host, "attend", await SignedAgentInvite.Args(human, a.Id, name))).RootElement;
             contributors.Add(admitted.GetProperty("room").GetString()!);
         }
         using var topic = await human.PostAsJsonAsync($"/api/meetings/{a.Id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "新话题" }, cancellationToken: TestContext.Current.CancellationToken);

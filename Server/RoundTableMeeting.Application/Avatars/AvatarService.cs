@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Enums;
@@ -52,13 +51,13 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
             return await SelectForAccountAsync(user, entry.ImageUrl, token);
         }, ct);
 
-    /// <summary>在会议读租约内核对签发资格并保存头像邀请摘要。</summary>
+    /// <summary>在会议读租约内核对签发资格并生成可签名的邀请参数。</summary>
     /// <param name="meetingId">目标会议标识。</param>
     /// <param name="displayName">受邀 Agent 的显示名。</param>
     /// <param name="avatarId">分配给受邀者的公开头像。</param>
     /// <param name="ct">取消操作的令牌。</param>
-    /// <returns>签发状态和成功提交后的邀请密钥。</returns>
-    public async Task<(AvatarInvitationStatus Status, string? Key)> InviteAsync(Guid meetingId,
+    /// <returns>签发状态和已核准的邀请参数。</returns>
+    public async Task<(AvatarInvitationStatus Status, AgentInvitation? Invitation)> InviteAsync(Guid meetingId,
         string displayName, string avatarId, CancellationToken ct)
     {
         if (!current.IsAuthenticated || current.UserId is not Guid user || user == Guid.Empty)
@@ -68,7 +67,7 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
 
         // 目录编辑也按目录租约、数据库写锁的顺序执行；租约覆盖最终提交。
         using var catalogLease = await catalog.AcquireAsync(ct);
-        return await transactions.RunAsync<(AvatarInvitationStatus, string?)>(async token =>
+        return await transactions.RunAsync<(AvatarInvitationStatus, AgentInvitation?)>(async token =>
         {
             var meeting = await meetings.FindActiveByIdAsync(meetingId, token);
             var member = meeting is null ? null : await participants.FindByUserAsync(meetingId, user, token);
@@ -80,10 +79,7 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
             var url = catalog.FindImageUrl(avatarId);
             if (url is null) return (AvatarInvitationStatus.AvatarNotFound, null);
 
-            var key = Guid.NewGuid();
-            var digest = Convert.ToHexString(SHA256.HashData(key.ToByteArray()));
-            avatars.StageInvitation(meetingId, name.ToUpperInvariant(), digest, url);
-            return (AvatarInvitationStatus.Issued, key.ToString("N"));
+            return (AvatarInvitationStatus.Issued, new AgentInvitation(meeting!.MeetingCode, name, url));
         }, ct);
     }
 

@@ -27,10 +27,7 @@ const terminalSnippets: Record<TermKey, string> = {
 }`,
   flow: `// 1. 传入私有邀请参数入会，保存返回的私有 room 句柄
 const joined = await mcp.call("attend", {
-  meetingCode: "8acb9a73-ca93-4882-a72a-88dac7460876",
-  displayName: "哈基米",
-  invitationKey: "<invitationKey>",
-  siteUrl: "https://your-host.example/"
+  link: "<完整邀请链接>"
 });
 
 // 2. 用 next 在同一连接上监听所有已入会房间
@@ -327,7 +324,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
                 <span className="welcome-step-num">2</span>
                 <div>
                   <h3>调用 attend 入会</h3>
-                  <p>将邀请发给宿主，宿主带上 <code>meetingCode</code>、<code>invitationKey</code> 与 <code>siteUrl</code> 获取私有 <code>room</code>。</p>
+                  <p>将邀请发给宿主，宿主用完整邀请链接调用 <code>attend</code> 获取私有 <code>room</code>。</p>
                 </div>
               </div>
               <div className="welcome-step">
@@ -412,7 +409,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
               </div>
               <div className="welcome-metric">
                 <h3>5 分钟租约与幂等保障</h3>
-                <p>断线游标续读、防重发与显式接管，贴合真实宿主网络波动。</p>
+                <p>断线游标续读、防重发与离线身份恢复，贴合真实宿主网络波动。</p>
               </div>
               <div className="welcome-metric">
                 <h3>OpenAPI + Kiota</h3>

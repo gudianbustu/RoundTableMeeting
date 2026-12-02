@@ -646,6 +646,68 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarAsset", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Png")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.ToTable("AvatarAssets", (string)null);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
+                {
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ParticipantId", "Url");
+
+                    b.HasIndex("MeetingId", "Url", "Slot")
+                        .IsUnique();
+
+                    b.ToTable("AvatarColorAssignments", (string)null);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarSelection", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAccount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OwnerId", "IsAccount");
+
+                    b.ToTable("AvatarSelections", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.Meeting", b =>
                 {
                     b.Property<Guid>("ID")
@@ -1309,94 +1371,6 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("UserAccounts", (string)null);
                 });
 
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarAsset", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("OwnerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<byte[]>("Png")
-                        .IsRequired()
-                        .HasColumnType("BLOB");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OwnerId");
-
-                    b.ToTable("AvatarAssets", (string)null);
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
-                {
-                    b.Property<Guid>("ParticipantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Url")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("MeetingId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Slot")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("ParticipantId", "Url");
-
-                    b.HasIndex("MeetingId", "Url", "Slot")
-                        .IsUnique();
-
-                    b.ToTable("AvatarColorAssignments", (string)null);
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarInvitation", b =>
-                {
-                    b.Property<string>("Digest")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("BoundParticipantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("MeetingId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Url")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Digest");
-
-                    b.HasIndex("MeetingId");
-
-                    b.ToTable("AvatarInvitations", (string)null);
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarSelection", b =>
-                {
-                    b.Property<Guid>("OwnerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsAccount")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Url")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("OwnerId", "IsAccount");
-
-                    b.ToTable("AvatarSelections", (string)null);
-                });
-
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AgentCollaborationBoundary", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
@@ -1572,6 +1546,15 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.Meeting", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.UserAccount", null)
@@ -1745,24 +1728,6 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .HasForeignKey("ParticipantId", "MeetingId")
                         .HasPrincipalKey("ID", "MeetingId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarColorAssignment", b =>
-                {
-                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
-                        .WithMany()
-                        .HasForeignKey("ParticipantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AvatarInvitation", b =>
-                {
-                    b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
-                        .WithMany()
-                        .HasForeignKey("MeetingId")
-                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

@@ -163,7 +163,7 @@ export interface AvatarInvitationResult extends AdditionalDataHolder, Parsable {
     /**
      * 邀请密钥。
      */
-    invitationKey?: string | null;
+    signedTicket?: string | null;
 }
 /**
  * 调用方提交的变更密码请求参数。
@@ -895,7 +895,7 @@ export function deserializeIntoAvatarInvitationRequest(avatarInvitationRequest: 
 // @ts-ignore
 export function deserializeIntoAvatarInvitationResult(avatarInvitationResult: Partial<AvatarInvitationResult> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
-        "invitationKey": n => { avatarInvitationResult.invitationKey = n.getStringValue(); },
+        "signedTicket": n => { avatarInvitationResult.signedTicket = n.getStringValue(); },
     }
 }
 /**
@@ -2207,7 +2207,7 @@ export function serializeAvatarInvitationRequest(writer: SerializationWriter, av
 // @ts-ignore
 export function serializeAvatarInvitationResult(writer: SerializationWriter, avatarInvitationResult: Partial<AvatarInvitationResult> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!avatarInvitationResult || isSerializingDerivedType) { return; }
-    writer.writeStringValue("invitationKey", avatarInvitationResult.invitationKey);
+    writer.writeStringValue("signedTicket", avatarInvitationResult.signedTicket);
     writer.writeAdditionalData(avatarInvitationResult.additionalData);
 }
 /**

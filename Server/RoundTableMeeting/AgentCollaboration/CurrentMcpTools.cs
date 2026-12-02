@@ -43,16 +43,28 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
         ? result.Data! : throw new McpOperationException(System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(result.Status.ToString()));
 
     /// <summary>将参会身份加入会议。</summary>
-    /// <param name="meetingCode">入会码。</param>
-    /// <param name="displayName">显示名。</param>
+    /// <param name="link">本站签名邀请链接。</param>
     /// <param name="server">服务端。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <param name="joinMode">加入模式。</param>
     /// <returns>操作状态及成功时的MCP连接。</returns>
     [McpServerTool(Name = "join_meeting", UseStructuredContent = true)]
-    [Description("Join using the meeting invitation code. create rejects existing names; reconnect restores an offline identity; takeover explicitly replaces an online connection. Save returned IDs and lifecycleProof. Start read_messages at afterSequence=0. No task/ACK protocol.")]
-    public Task<McpResult<McpConnection>> Join(string meetingCode, string displayName, McpServer server, CancellationToken cancellationToken, string joinMode = "create")
-        => Safe(() => sessions.JoinAsync(Transport(server), meetingCode, displayName, joinMode, http.HttpContext?.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+    [Description("Join with the signed invitation link. Use create for a new member and reconnect for an offline member.")]
+    public Task<McpResult<McpConnection>> Join(string link, McpServer server, CancellationToken cancellationToken, string joinMode = "create")
+        => Safe(async () =>
+        {
+            if (joinMode is not ("create" or "reconnect")) throw new McpOperationException("validation_failed");
+            var services = http.HttpContext!.RequestServices;
+            Application.Avatars.AgentInvitation invite;
+            try
+            {
+                var (_, ticket) = AgentInvitationLinks.Parse(link);
+                invite = services.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
+            }
+            catch (ModelContextProtocol.McpException) { throw new McpOperationException("invalid_invitation"); }
+            return await sessions.JoinAsync(Transport(server), invite.MeetingCode.ToString(), invite.DisplayName, joinMode,
+                http.HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, invite.AvatarUrl);
+        });
 
     /// <summary>读取当前会议的信息和参会成员。</summary>
     /// <param name="connectionSessionId">连接会话标识。</param>
@@ -204,7 +216,7 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <returns>操作状态及成功时的MCP连接。</returns>
     [McpServerTool(Name = "renew_agent_lease", UseStructuredContent = true)]
-    [Description("Renew the connection for five minutes. Expired/retired connections require a NEW MCP transport and explicit reconnect or takeover.")]
+    [Description("Renew the connection for five minutes. Expired/retired connections require a NEW MCP transport and explicit reconnect.")]
     public Task<McpResult<McpConnection>> Renew(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken)
         => Run(connectionSessionId, server, cancellationToken, sessions.RenewAsync);
 

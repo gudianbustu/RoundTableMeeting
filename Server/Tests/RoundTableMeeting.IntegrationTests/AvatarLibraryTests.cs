@@ -41,10 +41,9 @@ public sealed class AvatarLibraryTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task FreshRoomsTransportRetainsParticipantAndAvatarAfterLeaseExpiry(bool useAvatarInvitation, bool simulateMissingBinding)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreshRoomsTransportRetainsParticipantAndAvatarAfterLeaseExpiry(bool useNewInvitation)
     {
         using var original = new TestApplicationFactory();
         var clock = new ManualTimeProvider();
@@ -60,18 +59,25 @@ public sealed class AvatarLibraryTests
         created.EnsureSuccessStatusCode();
         var creation = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var meetingPath = "/api/meetings/" + creation.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        var key = Guid.NewGuid().ToString("N");
-        if (useAvatarInvitation)
+        const string originalAvatar = "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png";
+        const string newAvatar = "/Avatars/%E6%A8%A1%E5%9E%8B/GPT.png";
+        async Task<string> Issue(string avatar)
         {
-            var invitation = await owner.PostAsJsonAsync(meetingPath + "/agent-invitations", new { displayName = "Returning", avatarId = "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png" }, cancellationToken: TestContext.Current.CancellationToken);
-            invitation.EnsureSuccessStatusCode();
-            key = (await invitation.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("invitationKey").GetString()!;
+            var response = await owner.PostAsJsonAsync(meetingPath + "/agent-invitations", new { displayName = "Returning", avatarId = avatar }, cancellationToken: TestContext.Current.CancellationToken);
+            response.EnsureSuccessStatusCode();
+            var ticket = (await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("signedTicket").GetString();
+            return new Uri(owner.BaseAddress!, "/agent/invite?t=" + ticket).AbsoluteUri;
         }
-        var arguments = new Dictionary<string, object?> {
-            ["siteUrl"] = owner.BaseAddress!.AbsoluteUri, ["meetingCode"] = creation.GetProperty("invitation").GetProperty("meetingCode").GetString(),
-            ["displayName"] = "Returning", ["invitationKey"] = key
-        };
-        async Task<JsonElement> AttendOnNewTransport()
+        var link = await Issue(originalAvatar);
+        var arguments = new Dictionary<string, object?> { ["link"] = link };
+        var page = await owner.GetStringAsync(link, TestContext.Current.CancellationToken);
+        Assert.Contains(link, page);
+        var signatureStart = link.LastIndexOf('.') + 1;
+        var altered = link[..signatureStart] + (link[signatureStart] == 'A' ? 'B' : 'A') + link[(signatureStart + 1)..];
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(altered, TestContext.Current.CancellationToken)).StatusCode);
+        var initialRoster = await owner.GetFromJsonAsync<JsonElement>(meetingPath, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(initialRoster.GetProperty("participants").EnumerateArray(), p => p.GetProperty("displayName").GetString() == "Returning");
+        async Task<JsonElement> AttendOnNewTransport(bool expectOnline = false, bool leave = false)
         {
             await using var client = await McpClient.CreateAsync(new HttpClientTransport(new()
             {
@@ -79,28 +85,43 @@ public sealed class AvatarLibraryTests
                 AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
             }, factory.CreateClient()));
             var result = await client.CallToolAsync("attend", arguments);
+            if (expectOnline)
+            {
+                Assert.True(result.IsError);
+                Assert.Contains("agent_online", Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
+                return default;
+            }
             Assert.NotEqual(true, result.IsError);
+            var retry = await client.CallToolAsync("attend", arguments);
+            Assert.NotEqual(true, retry.IsError);
             var room = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room");
             Assert.False(string.IsNullOrEmpty(room.GetString()));
+            if (leave)
+            {
+                var departed = await client.CallToolAsync("leave", new Dictionary<string, object?> { ["room"] = room.GetString() });
+                Assert.NotEqual(true, departed.IsError);
+            }
             var roster = await owner.GetFromJsonAsync<JsonElement>(meetingPath);
             return Assert.Single(roster.GetProperty("participants").EnumerateArray(), x => x.GetProperty("displayName").GetString() == "Returning");
         }
         var first = await AttendOnNewTransport();
-        if (simulateMissingBinding)
+        if (useNewInvitation) arguments["link"] = await Issue(newAvatar);
+        await AttendOnNewTransport(expectOnline: true);
+        clock.Advance(TimeSpan.FromDays(2));
+        var recovered = await AttendOnNewTransport(leave: useNewInvitation);
+        if (useNewInvitation)
         {
-            using var scope = factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE AvatarInvitations SET BoundParticipantId = NULL", cancellationToken: TestContext.Current.CancellationToken));
+            arguments["link"] = await Issue(originalAvatar);
+            var rejoined = await AttendOnNewTransport();
+            Assert.Equal(first.GetProperty("participantId").GetGuid(), rejoined.GetProperty("participantId").GetGuid());
+            Assert.Equal(originalAvatar, rejoined.GetProperty("avatarUrl").GetString());
         }
-        clock.Advance(TimeSpan.FromMinutes(6));
-        var recovered = await AttendOnNewTransport();
         Assert.Equal(first.GetProperty("participantId").GetGuid(), recovered.GetProperty("participantId").GetGuid());
-        foreach (var seat in new[] { first, recovered })
+        foreach (var (seat, expectedAvatar) in new[] { (first, originalAvatar), (recovered, useNewInvitation ? newAvatar : originalAvatar) })
         {
-            Assert.Equal(useAvatarInvitation ? "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png" : null,
+            Assert.Equal(expectedAvatar,
                 seat.TryGetProperty("avatarUrl", out var url) ? url.GetString() : null);
-            Assert.Equal(useAvatarInvitation ? 0 : (int?)null,
-                seat.TryGetProperty("avatarColorSlot", out var color) && color.ValueKind == JsonValueKind.Number ? color.GetInt32() : null);
+            Assert.Equal(0, seat.GetProperty("avatarColorSlot").GetInt32());
         }
     }
 
@@ -169,14 +190,14 @@ public sealed class AvatarLibraryTests
         var id = entry.GetProperty("id").GetString();
         using var invitation = await owner.PostAsJsonAsync(path + "/agent-invitations", new { displayName = "AgentA", avatarId = id }, cancellationToken: TestContext.Current.CancellationToken);
         invitation.EnsureSuccessStatusCode();
-        var key = (await invitation.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("invitationKey").GetString();
+        var key = (await invitation.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("signedTicket").GetString();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, factory.CreateClient()), cancellationToken: TestContext.Current.CancellationToken);
         var attended = await mcp.CallToolAsync("attend", new Dictionary<string, object?> {
-            ["siteUrl"] = owner.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = "AgentA", ["invitationKey"] = key
+            ["link"] = new Uri(owner.BaseAddress!, "/agent/invite?t=" + key).AbsoluteUri
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotEqual(true, attended.IsError);
         var room = JsonDocument.Parse(Assert.Single(attended.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room").GetString();

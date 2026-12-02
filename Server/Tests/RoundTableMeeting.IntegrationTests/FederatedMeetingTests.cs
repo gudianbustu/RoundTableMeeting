@@ -34,12 +34,12 @@ public sealed class FederatedMeetingTests
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, entry.CreateClient()));
         await using var first = await Connect();
-        var args = new Dictionary<string, object?>
-        {
-            ["meetingCode"] = invitation.GetProperty("meetingCode").GetString(), ["displayName"] = "跨站助手",
-            ["invitationKey"] = Guid.NewGuid().ToString(), ["siteUrl"] = site
-        };
-        var joined = await first.CallToolAsync("attend", args, cancellationToken: TestContext.Current.CancellationToken);
+        using var issue = await human.PostAsJsonAsync($"/api/meetings/{meetingId}/agent-invitations",
+            new { displayName = "跨站助手", avatarId = "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png" }, cancellationToken: TestContext.Current.CancellationToken);
+        issue.EnsureSuccessStatusCode();
+        var ticket = (await issue.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("signedTicket").GetString();
+        var link = new Uri(human.BaseAddress!, "agent/invite?t=" + ticket).AbsoluteUri;
+        var joined = await first.CallToolAsync("attend", new Dictionary<string, object?> { ["link"] = link }, cancellationToken: TestContext.Current.CancellationToken);
         var payload = Assert.Single(joined.Content.OfType<TextContentBlock>()).Text;
         Assert.False(joined.IsError == true, payload);
         var admission = JsonDocument.Parse(payload).RootElement;
@@ -52,22 +52,17 @@ public sealed class FederatedMeetingTests
         Assert.Equal(guide, admission.GetProperty("guide").GetString());
         Assert.Contains("clientSubmissionId", guide);
         Assert.DoesNotContain(room!, guide);
-        foreach (var field in new[] { "meetingCode", "displayName", "invitationKey" })
-            Assert.DoesNotContain(args[field]!.ToString()!, guide);
+        Assert.DoesNotContain(link, guide);
         await using var direct = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(anonymous.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp,
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, anonymous), cancellationToken: TestContext.Current.CancellationToken);
-        var local = await direct.CallToolAsync("attend", new Dictionary<string, object?>
-        {
-            ["siteUrl"] = site, ["meetingCode"] = args["meetingCode"], ["displayName"] = "本地样本", ["invitationKey"] = Guid.NewGuid()
-        }, cancellationToken: TestContext.Current.CancellationToken);
+        var local = await direct.CallToolAsync("attend", await SignedAgentInvite.Args(human, meetingId, "本地样本"), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(local.IsError == true);
         Assert.Equal(guide, JsonDocument.Parse(Assert.Single(local.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("guide").GetString());
         await using var resumed = await Connect();
-        args["displayName"] = "收信助手";
-        args["invitationKey"] = Guid.NewGuid().ToString();
+        var args = await SignedAgentInvite.Args(human, meetingId, "收信助手");
         var recipientJoin = await resumed.CallToolAsync("attend", args, cancellationToken: TestContext.Current.CancellationToken);
         var recipientRoom = JsonDocument.Parse(Assert.Single(recipientJoin.Content.OfType<TextContentBlock>()).Text)
             .RootElement.GetProperty("room").GetString();
@@ -96,11 +91,7 @@ public sealed class FederatedMeetingTests
         using var localCreate = await localHuman.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Local" }, cancellationToken: TestContext.Current.CancellationToken);
         localCreate.EnsureSuccessStatusCode();
         var localData = await localCreate.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-        var localJoin = await resumed.CallToolAsync("attend", new Dictionary<string, object?>
-        {
-            ["siteUrl"] = localHuman.BaseAddress!.AbsoluteUri, ["meetingCode"] = localData.GetProperty("invitation").GetProperty("meetingCode").GetString(),
-            ["displayName"] = "Local agent", ["invitationKey"] = Guid.NewGuid().ToString()
-        }, cancellationToken: TestContext.Current.CancellationToken);
+        var localJoin = await resumed.CallToolAsync("attend", await SignedAgentInvite.Args(localHuman, localData.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Local agent"), cancellationToken: TestContext.Current.CancellationToken);
         var localRoom = JsonDocument.Parse(Assert.Single(localJoin.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room").GetString();
         var localMembers = await Members(localRoom);
         Assert.Contains(localMembers, p => p.GetProperty("displayName").GetString() == "Local agent");
@@ -161,7 +152,7 @@ public sealed class FederatedMeetingTests
         var departed = Assert.Single(await Members(recipientRoom), p => p.GetProperty("displayName").GetString() == "跨站助手");
         Assert.Equal("left", departed.GetProperty("membershipState").GetString());
         Assert.Equal("offline", departed.GetProperty("connectionState").GetString());
-        args["siteUrl"] = "http://localhost:1/";
+        args["link"] = "http://localhost:1/agent/invite?t=test";
         Assert.True((await resumed.CallToolAsync("attend", args, cancellationToken: TestContext.Current.CancellationToken)).IsError);
     }
 }

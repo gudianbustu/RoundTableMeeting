@@ -9,8 +9,8 @@ import { bindAgentAvatar } from './avatarApi'
 import { useAvatarCatalog } from './useAvatarCatalog'
 
 /** 将选定头像和显示名绑定到会议邀请，生成可复制给 Agent 的入会指令。 */
-export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }: {
-  meetingId: string; meetingCode: string; mcpUrl: string; onCopy: (text: string) => Promise<void>
+export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
+  meetingId: string; mcpUrl: string; onCopy: (text: string) => Promise<void>
 }) {
   const catalog = useAvatarCatalog(true)
   const [name, setName] = useState('')
@@ -30,7 +30,7 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
     setBusy(true); setError('')
     try {
       const key = await bindAgentAvatar(meetingId, name.trim(), selected.id)
-      const invitationPrompt = buildAgentInvitePrompt(name.trim(), meetingCode, mcpUrl, key)
+      const invitationPrompt = buildAgentInvitePrompt(mcpUrl, key)
       setPrompt(invitationPrompt)
       await onCopy(invitationPrompt)
     } catch (cause) { setError(cause instanceof Error ? '生成邀请失败。' + cause.message : '生成邀请失败，请重试。') }

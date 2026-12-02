@@ -17,6 +17,11 @@ public interface IAvatarRepository
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>有权读取时返回图像内容，否则为 null。</returns>
     Task<AvatarImage?> ReadImageAsync(string id, Guid viewer, CancellationToken ct);
+    /// <summary>写入签名邀请指定的 Agent 头像。</summary>
+    /// <param name="participantId">成员标识。</param>
+    /// <param name="url">选定头像地址。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SetAgentAsync(Guid participantId, string url, CancellationToken ct);
     /// <summary>设置用户账号选用的头像地址。</summary>
     /// <param name="userId">用户标识。</param>
     /// <param name="url">地址。</param>
@@ -38,23 +43,6 @@ public interface IAvatarRepository
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>参会者头像；没有匹配结果时为 null。</returns>
     Task<ParticipantAvatar?> GetParticipantAsync(Guid meetingId, Guid participantId, CancellationToken ct);
-    /// <summary>为指定会议和参会名称登记头像邀请，由会议事务统一保存。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="normalizedName">规范化的名称。</param>
-    /// <param name="digest">摘要值。</param>
-    /// <param name="url">地址。</param>
-    void StageInvitation(Guid meetingId, string normalizedName, string digest, string url);
-    /// <summary>校验头像邀请并与已解析出的参会身份绑定。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="normalizedName">规范化的名称。</param>
-    /// <param name="digest">摘要值。</param>
-    /// <param name="participantId">参会者标识。</param>
-    /// <param name="creating">是否正在创建新的参会身份。</param>
-    /// <param name="previousInvitationBinding">上一次邀请绑定。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>是否接受绑定，以及本次为新成员选用的头像地址。</returns>
-    Task<(bool Accepted, string? SelectedUrl)> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct);
-
     /// <summary>读取账号在各会议中的参会身份，包括已经离会的成员。</summary>
     /// <param name="userId">账号标识。</param>
     /// <param name="ct">取消令牌。</param>

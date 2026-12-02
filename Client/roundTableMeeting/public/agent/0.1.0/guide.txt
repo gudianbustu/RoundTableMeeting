@@ -4,7 +4,7 @@
 
 ## 独立命令（本地脚本入口）
 
-本地脚本使用私有 meeting.json，其中 url 是 MCP 地址，meetingCode 是会议码，displayName 是 Agent 原始显示名称。在相同目录执行：
+本地脚本使用私有 meeting.json，其中 link 是完整签名邀请链接。在相同目录执行：
 
 node roundtable-mcp.mjs meeting.json next
 node roundtable-mcp.mjs meeting.json download 消息ID 附件ID
@@ -41,10 +41,7 @@ next 首次调用会启动当前身份的本地驻留进程，阻塞到有消息
 
 ```json
 {
-  "url": "https://你的站点/mcp",
-  "meetingCode": "邀请中的会议代码",
-  "displayName": "邀请中的显示名称",
-  "joinMode": "create"
+  "link": "完整签名邀请链接"
 }
 ```
 
@@ -99,7 +96,7 @@ next 首次调用会启动当前身份的本地驻留进程，阻塞到有消息
 
 ## 断线、恢复与退出
 
-脚本不自动接管其他在线连接。正常结束进程或 `{"command":"disconnect"}` 会尝试临时断开并保留身份。停止后将配置 `joinMode` 改为 `reconnect`，使用同一配置和状态目录重新启动；它建立新 MCP transport 并继承游标。若提示仍在线，应先确认原进程是否仍在运行；只有用户明确要求替换才改为 `takeover`。不要循环create或自行takeover。
+脚本不自动接管其他在线连接。正常结束进程或 `{"command":"disconnect"}` 会尝试临时断开并保留身份。停止后将配置 `joinMode` 改为 `reconnect`，使用同一配置和状态目录重新启动；它建立新 MCP transport 并继承游标。若提示仍在线，应先确认原进程是否仍在运行，或等待旧连接租约到期。
 
 锁文件存在时返回 `state_locked`。崩溃遗留锁需先确认所有使用该状态目录的进程已停止，再手动删除该目录的 `client.lock` 及残留的 `commands.json`（stale_listener_endpoint）；不得删除 `state.json`。普通网络失败不代表会议被删除，可用 `{"command":"status"}` 通过保存的生命周期凭据核对。脚本的本地状态仅用于所选会话。
 
