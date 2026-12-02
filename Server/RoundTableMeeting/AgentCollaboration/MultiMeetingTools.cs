@@ -91,7 +91,12 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <param name="State">状态。</param>
     /// <param name="Room">房间。</param>
     /// <param name="Guide">使用说明。</param>
-    public sealed record Admission(string State, string Room, string? Guide = null);
+    public sealed record Admission(string State, string Room, string? Guide = null)
+    {
+        /// <summary>钩子模式下签发私有 room 的 MCP 入口站点，供监听器核对已配置的地址。</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? WakeSite { get; init; }
+    }
 
     /// <summary>根据邀请进入会议并绑定房间。</summary>
     /// <param name="ct">用于取消本次操作的令牌。</param>
@@ -102,12 +107,28 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     public async Task<Admission> AttendLink(string link, CancellationToken ct)
     {
         var (site, ticket) = AgentInvitationLinks.Parse(link);
+        var step = QueryHelpers.ParseQuery(new Uri(link).Query).GetValueOrDefault("step").ToString();
+        if (step is not ("" or "next" or "hook")) throw new McpException("invalid_invitation_step");
         // Retries on this MCP session reuse the connection. A new host must pass the offline check.
         var sessionHash = HMACSHA256.HashData(admissionSecret, System.Text.Encoding.UTF8.GetBytes(ticket));
         var sessionId = new Guid(sessionHash.AsSpan(0, 16));
-        if (site == localSite || site == peers.PublicSite) return await AttendSigned(ticket, sessionId, ct);
-        var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId), ct);
-        return new("joined", IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId), admitted.Guide);
+        Admission admission;
+        if (site == localSite || site == peers.PublicSite) admission = await AttendSigned(ticket, sessionId, ct);
+        else
+        {
+            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId), ct);
+            admission = new("joined", IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId), admitted.Guide);
+        }
+        return step == "hook" ? admission with { Guide = CodexWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
+    }
+
+    internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct)
+    {
+        var binding = ReadBinding(room);
+        Func<CancellationToken, Task<SimpleMeetingTools.Delivery>> poll = binding.Remote is { } remote
+            ? token => peers.Call<SimpleMeetingTools.Delivery>(remote.Site, "poll", new(Room: remote.Handle), token)
+            : Bind(binding.Member!).Poll;
+        return wait ? SimpleMeetingTools.WaitForMessage(poll, ct) : poll(ct);
     }
 
     internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct)
@@ -136,11 +157,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         SimpleMeetingTools.Delivery delivery;
         try
         {
-            var binding = ReadBinding(room);
-            Func<CancellationToken, Task<SimpleMeetingTools.Delivery>> poll = binding.Remote is { } remote
-                ? token => peers.Call<SimpleMeetingTools.Delivery>(remote.Site, "poll", new(Room: remote.Handle), token)
-                : Bind(binding.Member!).Poll;
-            delivery = await SimpleMeetingTools.WaitForMessage(poll, ct);
+            delivery = await ReadInbox(room, true, ct);
         }
         catch (McpException e) { delivery = new("room_error", Error: e.Message); }
         // DSH 和 ZCode 可能把参数相同的连续 next 调用判为重复循环。递增建议编号，让宿主下次调用时能改变参数。

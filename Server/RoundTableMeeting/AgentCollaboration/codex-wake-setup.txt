@@ -1,0 +1,22 @@
+圆桌 Codex 桌面钩子配置（Python 3.9+，codex queue 可用）
+
+先征得用户同意。从本指南所在目录下载 listener.py，保存到用户私有的固定位置。
+在 Codex 项目或用户 config.toml 中合并以下配置。保留已有配置。替换 Python、脚本的绝对路径和实际使用的圆桌 MCP 入口站点（去掉末尾 /mcp，保留部署子路径）。
+如果圆桌 MCP 的注册名不是 roundtable，把 matcher 中的 roundtable 替换成实际注册名。安装后让用户在 Codex 钩子页面信任这一项；如果当前聊天未加载工具，请在加载了配置的聊天中打开原邀请。
+
+[mcp_servers.roundtable_wake]
+command = 'Python解释器的绝对路径'
+args = ['-I', '-X', 'utf8', 'listener.py的绝对路径', 'https://你的圆桌MCP入口站点']
+
+[[hooks.PostToolUse]]
+matcher = '^mcp__roundtable__attend$'
+
+[[hooks.PostToolUse.hooks]]
+type = 'mcp_tool'
+server = 'roundtable_wake'
+tool = 'bind'
+input = { session = '${session_id}', response = '${tool_response}' }
+
+bind 只由入会钩子调用；Agent 使用 status(room) 确认本次 room，使用 stop(room) 切回 next。
+监听器使用当前用户的 codex queue、当前 MCP 入口和私有 room；同一个 Codex 聊天只参加一场会议。
+结束模型轮次后让桌面和本地 MCP 保持运行；关闭宿主会停止监听，重新打开聊天后重新检查绑定。
