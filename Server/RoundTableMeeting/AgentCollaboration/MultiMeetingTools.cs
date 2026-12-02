@@ -93,7 +93,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <param name="Guide">使用说明。</param>
     public sealed record Admission(string State, string Room, string? Guide = null)
     {
-        /// <summary>钩子模式下签发私有 room 的 MCP 入口站点，供监听器核对已配置的地址。</summary>
+        /// <summary>插件唤醒模式下签发私有 room 的 MCP 入口站点，供监听器核对已配置的地址。</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? WakeSite { get; init; }
     }
@@ -108,7 +108,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     {
         var (site, ticket) = AgentInvitationLinks.Parse(link);
         var step = QueryHelpers.ParseQuery(new Uri(link).Query).GetValueOrDefault("step").ToString();
-        if (step is not ("" or "next" or "hook")) throw new McpException("invalid_invitation_step");
+        if (step is not ("" or "next" or "plugin")) throw new McpException("invalid_invitation_step");
         // Retries on this MCP session reuse the connection. A new host must pass the offline check.
         var sessionHash = HMACSHA256.HashData(admissionSecret, System.Text.Encoding.UTF8.GetBytes(ticket));
         var sessionId = new Guid(sessionHash.AsSpan(0, 16));
@@ -119,7 +119,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId), ct);
             admission = new("joined", IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId), admitted.Guide);
         }
-        return step == "hook" ? admission with { Guide = CodexWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
+        return step == "plugin" ? admission with { Guide = AgentWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
     }
 
     internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct)

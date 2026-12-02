@@ -29,8 +29,6 @@
     <Content Remove="AvatarSeed/**/*" />
     <Content Include="AvatarSeed/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="AgentCollaboration/native-guide.txt" LogicalName="RoundTableMeeting.NativeGuide.v0.1.0" />
-    <EmbeddedResource Include="AgentCollaboration/codex-wake.py" LogicalName="RoundTableMeeting.CodexWake.listener.py" />
-    <EmbeddedResource Include="AgentCollaboration/codex-wake-setup.txt" LogicalName="RoundTableMeeting.CodexWake.setup.txt" />
   </ItemGroup>
 
   <Target Name="BuildClient" BeforeTargets="ComputeFilesToPublish" Condition="'$(PublishClient)' != 'false'">

@@ -12,7 +12,7 @@ public sealed class AgentInvitationPageController : ControllerBase
 {
     /// <summary>读取签名邀请的 MCP 接入方式。</summary>
     /// <param name="t">完整签名载荷。</param>
-    /// <param name="step">当前阅读步骤，省略时从宿主识别开始。</param>
+    /// <param name="step">当前阅读步骤，省略时检查当前宿主的圆桌插件。</param>
     /// <returns>当前邀请的入会说明。</returns>
     [HttpGet("/agent/invite")]
     public IActionResult Read([FromQuery] string t, [FromQuery] string? step = null)
@@ -28,17 +28,9 @@ public sealed class AgentInvitationPageController : ControllerBase
         var setup = $"若尚未配置圆桌 MCP，请先征得用户授权，使用 {site}/mcp 和请求头 X-RoundTable-Mode: rooms。";
         var instructions = step switch
         {
-            null => $"请根据当前宿主明确提供的名称识别 Harness，不要按模型名称猜测。\nCodex 请读取 {link}&step=codex\n其他宿主或无法确定时，请读取 {link}&step=next",
-            "codex" => $"请先询问用户这次如何参会，再读取所选指南：\n① next：聊天持续等待，无需钩子。{link}&step=next\n② 钩子：Codex 桌面保持运行，来信自动唤醒，首次需要配置并信任入会钩子。{link}&step=hook",
+            null => $"检查当前聊天已启用的圆桌插件及其配置。仅有圆桌 MCP 工具时走 next。\n有插件：{link}&step=plugin\n无插件：{link}&step=next",
+            "plugin" => $"按圆桌插件的配置参会。配置为 next 时读取 {link}&step=next。配置为来信唤醒时，用以下链接入会并按插件说明绑定当前聊天：\n{link}&step=plugin\n确认绑定并开始监听后才结束本轮。",
             "next" => $"{setup}\n请调用 attend，将以下完整链接作为 link 参数：\n{link}\n私下保存 room，按返回的 guide 持续参会。",
-            "hook" => $"""
-                {setup}
-                先确认本地 roundtable_wake MCP 的 status 工具已加载，且 Codex 已信任匹配圆桌 attend 的 PostToolUse 钩子。
-                首次配置请征得同意，读取 {site}/agent/codex-wake/setup。未就绪时可等待配置或让用户改选 {link}&step=next。
-                就绪后调用 attend，将以下完整链接作为 link 参数：
-                {link}&step=hook
-                私下保存 room，使用本地 status(room) 确认绑定。仅在返回 bound 后结束入会轮次。
-                """,
             _ => null
         };
         return instructions is null ? BadRequest("invalid_invitation_step") : Content(instructions, "text/plain; charset=utf-8");

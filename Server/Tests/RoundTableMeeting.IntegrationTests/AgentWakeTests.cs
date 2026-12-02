@@ -6,7 +6,7 @@ using ModelContextProtocol.Protocol;
 
 namespace RoundTableMeeting.IntegrationTests;
 
-public sealed class CodexWakeTests
+public sealed class AgentWakeTests
 {
     [Fact]
     public async Task SignedGuidesAndBoundRoomWakeUseTheNativeInbox()
@@ -19,14 +19,14 @@ public sealed class CodexWakeTests
         var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "唤醒" }, ct);
         var meeting = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var link = await SignedAgentInvite.Link(owner, meeting, "唤醒助手");
-        Assert.Contains(link + "&step=codex", await owner.GetStringAsync(link, ct));
-        Assert.Contains(link + "&step=next", await owner.GetStringAsync(link + "&step=codex", ct));
-        Assert.Contains("status", await owner.GetStringAsync("/agent/codex-wake/setup", ct));
-        Assert.Contains("codex", await owner.GetStringAsync("/agent/codex-wake/listener.py", ct));
-        Assert.Contains("确认绑定", await owner.GetStringAsync(link + "&step=hook", ct));
+        var entry = await owner.GetStringAsync(link, ct);
+        Assert.Contains(link + "&step=plugin", entry);
+        Assert.Contains(link + "&step=next", entry);
+        Assert.Contains("确认绑定", await owner.GetStringAsync(link + "&step=plugin", ct));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=hook", ct)).StatusCode);
         Assert.Contains("调用 attend", await owner.GetStringAsync(link + "&step=next", ct));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=unknown", ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/agent/invite?t=invalid&step=hook", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/agent/invite?t=invalid&step=plugin", ct)).StatusCode);
 
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
@@ -40,16 +40,16 @@ public sealed class CodexWakeTests
             return JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text).RootElement;
         }
 
-        var joined = await Call("attend", new() { ["link"] = link + "&step=hook" });
+        var joined = await Call("attend", new() { ["link"] = link + "&step=plugin" });
         var room = joined.GetProperty("room").GetString();
         Assert.Equal(owner.BaseAddress!.GetLeftPart(UriPartial.Authority), joined.GetProperty("wakeSite").GetString()!.TrimEnd('/'));
-        Assert.Contains("state=bound", joined.GetProperty("guide").GetString());
+        Assert.Contains("确认绑定", joined.GetProperty("guide").GetString());
         var standard = await Call("attend", new() { ["link"] = link });
         Assert.Equal(room, standard.GetProperty("room").GetString());
         Assert.False(standard.TryGetProperty("wakeSite", out _));
         async Task<JsonElement> Poll()
         {
-            var response = await owner.PostAsJsonAsync("/api/agent/codex-wake", new { room }, ct);
+            var response = await owner.PostAsJsonAsync("/api/agent/wake", new { room }, ct);
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
@@ -67,6 +67,6 @@ public sealed class CodexWakeTests
         Assert.Equal("idle", (await Poll()).GetProperty("state").GetString());
         var left = await mcp.CallToolAsync("leave", new Dictionary<string, object?> { ["room"] = room }, cancellationToken: ct);
         Assert.NotEqual(true, left.IsError);
-        Assert.Equal(HttpStatusCode.Gone, (await owner.PostAsJsonAsync("/api/agent/codex-wake", new { room }, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await owner.PostAsJsonAsync("/api/agent/wake", new { room }, ct)).StatusCode);
     }
 }
