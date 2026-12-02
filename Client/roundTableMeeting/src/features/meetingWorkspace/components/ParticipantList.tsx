@@ -1,12 +1,27 @@
 import { AvatarImage } from '@/features/avatars/AvatarImage'
-import { Avatar, Button, Collapse, Empty, Tag, Tooltip, Typography } from 'antd'
-import { EditOutlined, UserDeleteOutlined, MessageOutlined, UserAddOutlined } from '@ant-design/icons'
+import { Avatar, Button, Collapse, Empty, Popconfirm, Tag, Tooltip, Typography } from 'antd'
+import { EditOutlined, LogoutOutlined, UserDeleteOutlined, MessageOutlined, UserAddOutlined } from '@ant-design/icons'
 import './ParticipantList.css'
 import type { AgentActivity } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 
+function AgentModeTag({ member, onAction }: { member: Participant; onAction?: (member: Participant, action: string) => void }) {
+  const wake = member.pluginMode === 'wake'
+  const offline = !member.pluginSeenAt || Date.now() - member.pluginSeenAt.getTime() > 75000
+  const mode = wake ? '来信唤醒' : '持续参会'
+  const label = member.agentRequest === 'leave' ? '等待退会' : member.agentRequest ? '切换中' : mode
+  if (!member.pluginMode && !member.agentRequest) return null
+  const appearance = `participant-mode-tag${wake ? ' is-wake' : ''}`
+  if (!onAction || !member.canManageAgent || member.agentRequest || offline) {
+    return <Tag className={appearance} title={offline && member.pluginMode ? '插件离线' : undefined}>{label}{offline && member.pluginMode && !member.agentRequest ? ' · 离线' : ''}</Tag>
+  }
+  const hint = `切换为${wake ? '持续参会' : '来信唤醒'}`
+  return <Tooltip title={hint}><button type="button" className={appearance} aria-label={`${member.displayName}：${mode}，${hint}`}
+    onClick={() => onAction(member, wake ? 'next' : 'wake')}>{mode}</button></Tooltip>
+}
+
 /** 展示成员及其在线状态，并按传入的操作入口提供提及、私聊等成员操作。 */
-export function ParticipantList({ compact = false, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {} }: { compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
+export function ParticipantList({ compact = false, onAgentAction, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {} }: { onAgentAction?: (member: Participant, action: string) => void; compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
   const members = participants.filter(p => p.membershipState !== 'left')
   const online = members.filter(p => presence[p.participantId] === 'online')
   const offline = members.filter(p => presence[p.participantId] !== 'online')
@@ -16,16 +31,26 @@ export function ParticipantList({ compact = false, onRemove, onEditNickname, onI
       : <Avatar size={compact ? 28 : 32} src={participant.avatarUrl}>{Array.from(participant.displayName)[0]}</Avatar>}
     <div className="participant-list-item-content">
       <div className="participant-list-item-name">
-        <Typography.Text strong ellipsis={{ tooltip: participant.displayName }}>{participant.displayName}</Typography.Text>
+        <span className="participant-name-stack">
+          <Typography.Text strong ellipsis={{ tooltip: participant.displayName }}>{participant.displayName}</Typography.Text>
+          {participant.type === 'agent' && <small className="participant-inviter">{participant.inviterDisplayName ? `${participant.inviterDisplayName}邀请` : '邀请人未记录'}</small>}
+        </span>
         {participant.type === 'agent' && <Tag className="participant-role-tag participant-role-agent">AI</Tag>}
+        {participant.type === 'agent' && <AgentModeTag member={participant} onAction={onAgentAction} />}
         {participant.isCurrentUser && <Tag className="participant-role-tag">我</Tag>}
         {participant.isCreator && <Tag className="participant-role-tag" color="gold">创建者</Tag>}
       </div>
-      {!compact && <div>
-        <Typography.Text type="secondary">{participant.type === 'agent' ? 'AI Agent' : '人类参与者'}</Typography.Text>
+      {!compact && participant.type !== 'agent' && <div>
+        <Typography.Text type="secondary">人类参与者</Typography.Text>
       </div>}
     </div>
     <div className="participant-list-item-actions">
+      {participant.type === 'agent' && participant.canManageAgent && onAgentAction && <Popconfirm
+        title={`要求「${participant.displayName}」退出会议？`} okText="确认要求退会" cancelText="取消"
+        disabled={!!participant.agentRequest} onConfirm={() => onAgentAction(participant, 'leave')}>
+        <Button type="text" size="small" disabled={!!participant.agentRequest} aria-label={`要求 ${participant.displayName} 退会`}
+          icon={<LogoutOutlined />} title={`要求 ${participant.displayName} 退会`}>{compact ? null : '要求退会'}</Button>
+      </Popconfirm>}
       {onRemove && !participant.isCurrentUser && !participant.isCreator && <Tooltip placement="topRight" title={`移除 ${participant.displayName}`}><Button type="text" danger size="small" aria-label={`移除 ${participant.displayName}`}
         icon={<UserDeleteOutlined />} onClick={() => onRemove(participant)}>{compact ? null : '移除'}</Button></Tooltip>}
       {participant.isCurrentUser && onEditNickname && <Tooltip placement="topRight" title="修改会议昵称"><Button type="text" aria-label="修改会议昵称" size="small" icon={<EditOutlined />} onClick={onEditNickname}>{compact ? null : '改昵称'}</Button></Tooltip>}

@@ -1087,6 +1087,12 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AgentRequest")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AgentRequestId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1094,6 +1100,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
 
                     b.Property<bool>("HiddenFromHistory")
                         .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("InviterUserId")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("JoinedAtUtc")
                         .HasColumnType("TEXT");
@@ -1124,6 +1133,12 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.Property<string>("ParticipantType")
                         .IsRequired()
                         .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PluginMode")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("PluginSeenAt")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("RemovalEpoch")

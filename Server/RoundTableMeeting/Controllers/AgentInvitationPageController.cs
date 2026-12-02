@@ -28,8 +28,7 @@ public sealed class AgentInvitationPageController : ControllerBase
         var setup = $"若尚未配置圆桌 MCP，请先征得用户授权，使用 {site}/mcp 和请求头 X-RoundTable-Mode: rooms。";
         var instructions = step switch
         {
-            null => $"检查当前聊天已启用的圆桌插件及其配置。仅有圆桌 MCP 工具时走 next。\n有插件：{link}&step=plugin\n无插件：{link}&step=next",
-            "plugin" => $"按圆桌插件的配置参会。配置为 next 时读取 {link}&step=next。配置为来信唤醒时，用以下链接入会并按插件说明绑定当前聊天：\n{link}&step=plugin\n确认绑定并开始监听后才结束本轮。",
+            null or "plugin" => $"检查当前聊天是否已启用「圆桌会议」插件。已启用：将原邀请链接交给插件，按插件设置和指南入会。仅有圆桌 MCP 或没有插件：读取 {link}&step=next。",
             "next" => $"{setup}\n请调用 attend，将以下完整链接作为 link 参数：\n{link}\n私下保存 room，按返回的 guide 持续参会。",
             _ => null
         };

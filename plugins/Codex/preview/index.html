@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆桌插件 · 界面预览</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui;background:#121212;color:#eee}body{margin:0;height:100dvh;display:flex;flex-direction:column}header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #444}select{font:inherit;padding:4px}iframe{display:block;width:min(100%,460px);flex:1;min-height:0;border:0;margin:auto;background:#191919}small{color:#bbb}
+</style>
+<header><strong>圆桌插件预览</strong><select aria-label="预览页面" id="scene">
+<option value="profile">编辑身份</option><option value="settings">设置</option><option value="login">未登录</option><option value="meetings">我的会议</option><option value="joined">已入会</option></select><small>演示数据 · 自动刷新</small></header>
+<iframe title="圆桌插件面板"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'),scene=document.querySelector('#scene');
+const entries=await (await fetch('/catalog')).json();
+const gpt=entries.find(x=>x.name==='GPT')||entries[0];
+const sites=[{url:'https://team.example',name:'团队圆桌',account:'Alice'},{url:'https://personal.example',name:'个人圆桌',account:'Alice'}];
+const profiles=new Map(),meetings=new Map(),defaults=new Map();
+let site=sites[0],meeting=null;
+profiles.set(site.url,[{id:'agent',name:'白龙娘',avatar:gpt.id,image:gpt.imageUrl}]);
+function collection(map){if(!map.has(site.url))map.set(site.url,[]);return map.get(site.url)}
+function meetingList(){if(!meetings.has(site.url))meetings.set(site.url,[{meetingId:'demo',name:'插件测试会议',freeDiscussion:false}]);return meetings.get(site.url)}
+function overview(){return {sites,site:site?.url||'',profiles:site?collection(profiles):[],identity:site?defaults.get(site.url):'',meeting}}
+function join(mid,id){
+  const m=meetingList().find(x=>x.meetingId===mid),p=collection(profiles).find(x=>x.id===id);
+  if(!m||!p)throw Error('请先选择身份与会议');
+  meeting={meetingId:mid,title:m.name,site:site.url,siteName:site.name,name:p.name,image:p.image,free:m.freeDiscussion,wake:false};
+}
+function workspace(op,a){
+  switch(op){
+    case 'open_link':{
+      const url={site:site?.url,github:'https://github.com/gudianbustu/RoundTableMeeting',meeting:meeting && meeting.site+'/meetings/'+meeting.meetingId}[a.destination];
+      if(!url)throw Error('无可用链接');
+      window.open(url,'_blank','noopener,noreferrer');return {};
+    }
+    case 'overview':break;
+    case 'avatars':return {items:entries};
+    case 'avatar_preview':return {image:a.path};
+    case 'meetings':return {items:meetingList()};
+    case 'register':case 'login':site.account=a.username;break;
+    case 'logout':site.account='';break;
+    case 'select_site':site=sites.find(x=>x.url===a.url);break;
+    case 'save_site':{
+      const url=new URL(a.url).origin;
+      const s=sites.find(x=>x.url===a.old||x.url===url)||{account:''};
+      Object.assign(s,{url,name:a.name});if(!sites.includes(s))sites.push(s);site=s;break;
+    }
+    case 'remove_site':{
+      const i=sites.findIndex(x=>x.url===a.url);if(i>=0)sites.splice(i,1);profiles.delete(a.url);site=sites[0];break;
+    }
+    case 'save_profile':{
+      const list=collection(profiles),p=list.find(x=>x.id===a.id)||{id:crypto.randomUUID()};
+      Object.assign(p,{name:a.name,avatar:a.avatar,image:a.avatar});if(!list.includes(p))list.push(p);defaults.set(site.url,p.id);break;
+    }
+    case 'remove_profile':profiles.set(site.url,collection(profiles).filter(x=>x.id!==a.id));break;
+    case 'select_profile':defaults.set(site.url,a.id);break;
+    case 'create':{const id=crypto.randomUUID();meetingList().push({meetingId:id,name:a.name,freeDiscussion:a.mode==='free'});return {meetingId:id}}
+    case 'join':join(a.meetingId,a.identity);break;
+    case 'leave':meeting=null;break;
+    default:throw Error('尚未模拟此操作');
+  }
+  return overview();
+}
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.jsonrpc!=='2.0'||!e.data.id)return;
+  const {id,method,params}=e.data;let result;
+  try{
+    if(method==='ui/initialize')result={hostContext:{theme:'dark'}};
+    else if(method==='tools/call'){
+      const {name,arguments:a}=params;
+      if(name==='set_mode'){meeting.wake=a.enabled;result={structuredContent:{}}}
+      else result={_meta:{workspace:workspace(a.op,a.data)}};
+    }else throw Error('请在 Codex 中验证此宿主操作');
+    e.source.postMessage({jsonrpc:'2.0',id,result},e.origin);
+  }catch(error){e.source.postMessage({jsonrpc:'2.0',id,error:{message:error.message}},e.origin)}
+});
+function reload(){
+  // Only the development host selects an initial editor. The iframe renders the plugin source.
+  frame.src='/panel';
+}
+frame.onload=()=>{
+  const win=frame.contentWindow,main=win.document.querySelector('main');
+  if(!main||!['profile','settings'].includes(scene.value))return;
+  const observer=new MutationObserver(()=>{
+    if(!main.firstElementChild||main.inert)return;
+    observer.disconnect();
+    win.run(async()=>{await win.go('settings');if(scene.value==='profile')await win.profileEditor(site?collection(profiles)[0]||{}:{})});
+  });
+  observer.observe(main,{attributes:true,childList:true});
+};
+function showScene(){
+  site=sites[0];meeting=null;
+  if(site){site.account=scene.value==='login'?'':'Alice';
+    if(scene.value==='joined'&&collection(profiles).length)join(meetingList()[0].meetingId,collection(profiles)[0].id);
+  }
+  reload();
+}
+scene.onchange=showScene;
+let timer;
+new EventSource('/events').onmessage=()=>{clearTimeout(timer);timer=setTimeout(reload,150)};
+showScene();
+</script></html>

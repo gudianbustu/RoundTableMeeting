@@ -605,6 +605,15 @@ export function createRenameMeetingParticipantRequestFromDiscriminatorValue(pars
 /**
  * Creates a new instance of the appropriate class based on discriminator value
  * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {Report}
+ */
+// @ts-ignore
+export function createReportFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoReport;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
  * @returns {SelectAvatarRequest}
  */
 // @ts-ignore
@@ -731,6 +740,15 @@ export interface CreateUserRequest extends AdditionalDataHolder, Parsable {
 // @ts-ignore
 export function createUserSummaryDtoFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
     return deserializeIntoUserSummaryDto;
+}
+/**
+ * Creates a new instance of the appropriate class based on discriminator value
+ * @param parseNode The parse node to use to read the discriminator value and create the object
+ * @returns {WakeRequest}
+ */
+// @ts-ignore
+export function createWakeRequestFromDiscriminatorValue(parseNode: ParseNode | undefined) : ((instance?: Parsable) => Record<string, (node: ParseNode) => void>) {
+    return deserializeIntoWakeRequest;
 }
 /**
  * 表示提供给客户端的当前用户信息
@@ -1291,14 +1309,19 @@ export function deserializeIntoMessageRecipientDto(messageRecipientDto: Partial<
 // @ts-ignore
 export function deserializeIntoParticipantDto(participantDto: Partial<ParticipantDto> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "agentRequest": n => { participantDto.agentRequest = n.getStringValue(); },
         "avatarColorSlot": n => { participantDto.avatarColorSlot = n.getObjectValue<UntypedNode>(createUntypedNodeFromDiscriminatorValue); },
         "avatarUrl": n => { participantDto.avatarUrl = n.getStringValue(); },
+        "canManageAgent": n => { participantDto.canManageAgent = n.getBooleanValue(); },
         "displayName": n => { participantDto.displayName = n.getStringValue(); },
+        "inviterDisplayName": n => { participantDto.inviterDisplayName = n.getStringValue(); },
         "isCreator": n => { participantDto.isCreator = n.getBooleanValue(); },
         "isCurrentUser": n => { participantDto.isCurrentUser = n.getBooleanValue(); },
         "joinedAt": n => { participantDto.joinedAt = n.getDateValue(); },
         "membershipState": n => { participantDto.membershipState = n.getStringValue(); },
         "participantId": n => { participantDto.participantId = n.getGuidValue(); },
+        "pluginMode": n => { participantDto.pluginMode = n.getStringValue(); },
+        "pluginSeenAt": n => { participantDto.pluginSeenAt = n.getDateValue(); },
         "type": n => { participantDto.type = n.getEnumValue<ParticipantKind>(ParticipantKindObject); },
     }
 }
@@ -1346,6 +1369,19 @@ export function deserializeIntoRememberLoginResult(rememberLoginResult: Partial<
 export function deserializeIntoRenameMeetingParticipantRequest(renameMeetingParticipantRequest: Partial<RenameMeetingParticipantRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
         "displayName": n => { renameMeetingParticipantRequest.displayName = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param Report The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoReport(report: Partial<Report> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "acknowledged": n => { report.acknowledged = n.getGuidValue(); },
+        "mode": n => { report.mode = n.getStringValue(); },
+        "room": n => { report.room = n.getStringValue(); },
     }
 }
 /**
@@ -1508,6 +1544,18 @@ export function deserializeIntoUserSummaryDto(userSummaryDto: Partial<UserSummar
         "nickname": n => { userSummaryDto.nickname = n.getStringValue(); },
         "userId": n => { userSummaryDto.userId = n.getGuidValue(); },
         "username": n => { userSummaryDto.username = n.getStringValue(); },
+    }
+}
+/**
+ * The deserialization information for the current model
+ * @param WakeRequest The instance to deserialize into.
+ * @returns {Record<string, (node: ParseNode) => void>}
+ */
+// @ts-ignore
+export function deserializeIntoWakeRequest(wakeRequest: Partial<WakeRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
+    return {
+        "room": n => { wakeRequest.room = n.getStringValue(); },
+        "wait": n => { wakeRequest.wait = n.getBooleanValue() ?? false; },
     }
 }
 /**
@@ -1983,6 +2031,10 @@ export interface MessageRecipientDto extends AdditionalDataHolder, Parsable {
  */
 export interface ParticipantDto extends AdditionalDataHolder, Parsable {
     /**
+     * 等待执行的操作。
+     */
+    agentRequest?: string | null;
+    /**
      * 头像颜色槽位。
      */
     avatarColorSlot?: UntypedNode | null;
@@ -1991,9 +2043,17 @@ export interface ParticipantDto extends AdditionalDataHolder, Parsable {
      */
     avatarUrl?: string | null;
     /**
+     * 判断当前用户能否管理此 Agent。
+     */
+    canManageAgent?: boolean | null;
+    /**
      * 显示名。
      */
     displayName?: string | null;
+    /**
+     * 邀请人在当前会议的昵称。
+     */
+    inviterDisplayName?: string | null;
     /**
      * 是否为创建者。
      */
@@ -2014,6 +2074,14 @@ export interface ParticipantDto extends AdditionalDataHolder, Parsable {
      * 参会者标识。
      */
     participantId?: Guid | null;
+    /**
+     * 插件最近确认的参会模式。
+     */
+    pluginMode?: string | null;
+    /**
+     * 插件上次连接时间，用于判断能否切换模式。
+     */
+    pluginSeenAt?: Date | null;
     /**
      * 参会者类别的取值。
      */
@@ -2063,6 +2131,23 @@ export interface RenameMeetingParticipantRequest extends AdditionalDataHolder, P
      * 显示名。
      */
     displayName?: string | null;
+}
+/**
+ * 插件报告已生效的模式并读取待执行请求。
+ */
+export interface Report extends AdditionalDataHolder, Parsable {
+    /**
+     * 已执行的网页请求标识。
+     */
+    acknowledged?: Guid | null;
+    /**
+     * 本机实际使用的模式。
+     */
+    mode?: string | null;
+    /**
+     * 插件入会取得的私有凭据。
+     */
+    room?: string | null;
 }
 /**
  * 调用方提交的选择头像请求参数。
@@ -2631,14 +2716,19 @@ export function serializeMessageRecipientDto(writer: SerializationWriter, messag
 // @ts-ignore
 export function serializeParticipantDto(writer: SerializationWriter, participantDto: Partial<ParticipantDto> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
     if (!participantDto || isSerializingDerivedType) { return; }
+    writer.writeStringValue("agentRequest", participantDto.agentRequest);
     writer.writeObjectValue("avatarColorSlot", participantDto.avatarColorSlot);
     writer.writeStringValue("avatarUrl", participantDto.avatarUrl);
+    writer.writeBooleanValue("canManageAgent", participantDto.canManageAgent);
     writer.writeStringValue("displayName", participantDto.displayName);
+    writer.writeStringValue("inviterDisplayName", participantDto.inviterDisplayName);
     writer.writeBooleanValue("isCreator", participantDto.isCreator);
     writer.writeBooleanValue("isCurrentUser", participantDto.isCurrentUser);
     writer.writeDateValue("joinedAt", participantDto.joinedAt);
     writer.writeStringValue("membershipState", participantDto.membershipState);
     writer.writeGuidValue("participantId", participantDto.participantId);
+    writer.writeStringValue("pluginMode", participantDto.pluginMode);
+    writer.writeDateValue("pluginSeenAt", participantDto.pluginSeenAt);
     writer.writeEnumValue<ParticipantKind>("type", participantDto.type);
     writer.writeAdditionalData(participantDto.additionalData);
 }
@@ -2691,6 +2781,20 @@ export function serializeRenameMeetingParticipantRequest(writer: SerializationWr
     if (!renameMeetingParticipantRequest || isSerializingDerivedType) { return; }
     writer.writeStringValue("displayName", renameMeetingParticipantRequest.displayName);
     writer.writeAdditionalData(renameMeetingParticipantRequest.additionalData);
+}
+/**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param Report The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeReport(writer: SerializationWriter, report: Partial<Report> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!report || isSerializingDerivedType) { return; }
+    writer.writeGuidValue("acknowledged", report.acknowledged);
+    writer.writeStringValue("mode", report.mode);
+    writer.writeStringValue("room", report.room);
+    writer.writeAdditionalData(report.additionalData);
 }
 /**
  * Serializes information the current object
@@ -2868,6 +2972,19 @@ export function serializeUserSummaryDto(writer: SerializationWriter, userSummary
     writer.writeAdditionalData(userSummaryDto.additionalData);
 }
 /**
+ * Serializes information the current object
+ * @param isSerializingDerivedType A boolean indicating whether the serialization is for a derived type.
+ * @param WakeRequest The instance to serialize from.
+ * @param writer Serialization writer to use to serialize this model
+ */
+// @ts-ignore
+export function serializeWakeRequest(writer: SerializationWriter, wakeRequest: Partial<WakeRequest> | undefined | null = {}, isSerializingDerivedType: boolean = false) : void {
+    if (!wakeRequest || isSerializingDerivedType) { return; }
+    writer.writeStringValue("room", wakeRequest.room);
+    writer.writeBooleanValue("wait", wakeRequest.wait ?? false);
+    writer.writeAdditionalData(wakeRequest.additionalData);
+}
+/**
  * 调用方提交的设置讨论模式请求参数。
  */
 export interface SetDiscussionModeRequest extends AdditionalDataHolder, Parsable {
@@ -3041,6 +3158,19 @@ export interface UserSummaryDto extends AdditionalDataHolder, Parsable {
      * 用户名。
      */
     username?: string | null;
+}
+/**
+ * 发起一次收件检查，可选长等待。
+ */
+export interface WakeRequest extends AdditionalDataHolder, Parsable {
+    /**
+     * 入会时领取的私有句柄。
+     */
+    room?: string | null;
+    /**
+     * 是否等待下一条消息，最长约二十秒。
+     */
+    wait?: boolean | null;
 }
 /**
  * 消息发送者类别的取值。

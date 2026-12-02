@@ -20,9 +20,10 @@ public sealed class AgentWakeTests
         var meeting = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var link = await SignedAgentInvite.Link(owner, meeting, "唤醒助手");
         var entry = await owner.GetStringAsync(link, ct);
-        Assert.Contains(link + "&step=plugin", entry);
+        Assert.Contains("按插件设置和指南入会", entry);
+        Assert.DoesNotContain("&step=plugin", entry);
         Assert.Contains(link + "&step=next", entry);
-        Assert.Contains("确认绑定", await owner.GetStringAsync(link + "&step=plugin", ct));
+        Assert.Equal(entry, await owner.GetStringAsync(link + "&step=plugin", ct));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=hook", ct)).StatusCode);
         Assert.Contains("调用 attend", await owner.GetStringAsync(link + "&step=next", ct));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=unknown", ct)).StatusCode);
@@ -43,7 +44,7 @@ public sealed class AgentWakeTests
         var joined = await Call("attend", new() { ["link"] = link + "&step=plugin" });
         var room = joined.GetProperty("room").GetString();
         Assert.Equal(owner.BaseAddress!.GetLeftPart(UriPartial.Authority), joined.GetProperty("wakeSite").GetString()!.TrimEnd('/'));
-        Assert.Contains("确认绑定", joined.GetProperty("guide").GetString());
+        Assert.Contains("插件的来信唤醒指南", joined.GetProperty("guide").GetString());
         var standard = await Call("attend", new() { ["link"] = link });
         Assert.Equal(room, standard.GetProperty("room").GetString());
         Assert.False(standard.TryGetProperty("wakeSite", out _));
@@ -54,6 +55,25 @@ public sealed class AgentWakeTests
             return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
         Assert.Equal("idle", (await Poll()).GetProperty("state").GetString());
+        var detail = await owner.GetFromJsonAsync<JsonElement>($"/api/meetings/{meeting}", ct);
+        var agent = detail.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "唤醒助手");
+        Assert.Equal(detail.GetProperty("currentParticipant").GetProperty("displayName").GetString(), agent.GetProperty("inviterDisplayName").GetString());
+        Assert.True(agent.GetProperty("canManageAgent").GetBoolean());
+        var controlUrl = $"/api/meetings/{meeting}/participants/{agent.GetProperty("participantId").GetGuid()}/control/wake";
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(controlUrl, null, ct)).StatusCode);
+        async Task<JsonElement> Report(string mode, Guid? acknowledged = null)
+        {
+            var response = await owner.PostAsJsonAsync("/api/agent/plugin-control", new { room, mode, acknowledged }, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+        await Report("next");
+        Assert.Equal(HttpStatusCode.Accepted, (await owner.PostAsync(controlUrl, null, ct)).StatusCode);
+        var requested = await Report("next");
+        var requestId = requested.GetProperty("requestId").GetGuid();
+        Assert.Equal("wake", requested.GetProperty("action").GetString());
+        Assert.Equal(requestId, (await Report("wake", Guid.NewGuid())).GetProperty("requestId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, (await Report("wake", requestId)).GetProperty("action").ValueKind);
         var other = await Call("attend", new() { ["link"] = await SignedAgentInvite.Link(owner, meeting, "发信助手") });
         await Call("send_private_message", new() { ["room"] = other.GetProperty("room").GetString(),
             ["recipientDisplayName"] = "唤醒助手", ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "来信" });

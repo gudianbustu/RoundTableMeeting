@@ -71,7 +71,8 @@ internal sealed class AgentInvitationLinks(IOptions<SqliteDatabaseOptions> optio
             var signature = WebEncoders.Base64UrlDecode(parts[1]);
             if (!CryptographicOperations.FixedTimeEquals(signature, HMACSHA256.HashData(key.Value, payload)))
                 throw new McpException("invalid_invitation");
-            return JsonSerializer.Deserialize<AgentInvitation>(payload) ?? throw new JsonException();
+            var invite = JsonSerializer.Deserialize<AgentInvitation>(payload);
+            return invite is not null && invite.InviterUserId != Guid.Empty ? invite : throw new McpException("invalid_invitation");
         }
         catch (Exception e) when (e is FormatException or JsonException)
         { throw new McpException("invalid_invitation"); }

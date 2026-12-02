@@ -81,9 +81,9 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             : local(Bind(binding.Member!));
     }
 
-    private sealed record Identity(Guid Code, string Name, Guid Key, string AvatarUrl, long RemovalEpoch = 0, Guid? ParticipantId = null);
+    private sealed record Identity(Guid Code, string Name, Guid Key, string AvatarUrl, long RemovalEpoch = 0, Guid? ParticipantId = null, Guid? InviterUserId = null);
 
-    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch, id.AvatarUrl, id.ParticipantId);
+    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch, id.AvatarUrl, id.ParticipantId, id.InviterUserId);
 
     internal SimpleMeetingTools Local(string room) => Bind(ReadBinding(room).Member ?? throw new McpException("invalid_room"));
 
@@ -135,7 +135,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     {
         using var scope = scopes.CreateScope();
         var invite = scope.ServiceProvider.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
-        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl), ct);
+        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl, InviterUserId: invite.InviterUserId), ct);
     }
 
     private async Task<Admission> AttendLocal(Identity id, CancellationToken ct)

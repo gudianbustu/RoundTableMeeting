@@ -318,6 +318,28 @@ public sealed class MeetingWorkspaceService(
         return outcome == MeetingOperationStatus.ValidationFailed ? Invalid<object>("confirmationName") : new(outcome);
     }
 
+    /// <inheritdoc/>
+    public async Task<MeetingOperationStatus> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct)
+    {
+        if (action is not ("wake" or "next" or "leave")) return MeetingOperationStatus.ValidationFailed;
+        if (currentUser.UserId is not Guid user) return MeetingOperationStatus.Unauthenticated;
+        return await transactionRunner.RunAsync(async tx =>
+        {
+            var meeting = await meetings.FindActiveByIdAsync(meetingId, tx);
+            if (meeting is null) return MeetingOperationStatus.MeetingNotFound;
+            var members = await participants.ListAsync(meetingId, tx);
+            if (!members.Any(p => p.UserId == user && p.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined)) return MeetingOperationStatus.CreatorRequired;
+            var agent = members.SingleOrDefault(p => p.ID == participantId);
+            if (agent is null || !agent.CanManageAgent(user, meeting.CreatorUserId)) return MeetingOperationStatus.CreatorRequired;
+            if (agent.AgentRequest is not null) return agent.AgentRequest == action ? MeetingOperationStatus.Accepted : MeetingOperationStatus.JoinConflict;
+            if (action != "leave" && (agent.PluginMode is null || agent.PluginSeenAt is null ||
+                agent.PluginSeenAt < DateTimeOffset.UtcNow.AddSeconds(-75))) return MeetingOperationStatus.JoinConflict;
+            agent.RequestAgentAction(action);
+            unitOfWork.RegisterEdit(agent);
+            return MeetingOperationStatus.Accepted;
+        }, ct);
+    }
+
     private static MeetingDeletionStatusDto DeletionDto(MeetingDeletionOperation deletion)
         => new(deletion.MeetingId, deletion.OperationId, deletion.Completed ? "deleted" : "deleting",
             $"/api/meetings/{deletion.MeetingId:D}/deletion/{deletion.OperationId:D}");
@@ -326,8 +348,13 @@ public sealed class MeetingWorkspaceService(
     {
         var all = await participants.ListAsync(meeting.ID, cancellationToken);
         var photos = await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
-        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, ToParticipantKind(p.ParticipantType), p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) { MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
+        var names = all.Where(p => p.UserId.HasValue).ToDictionary(p => p.UserId!.Value, p => p.DisplayName);
         var current = all.Single(p => p.UserId == userId);
+        var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, ToParticipantKind(p.ParticipantType), p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) {
+            InviterDisplayName = p.InviterUserId is Guid inviter ? names.GetValueOrDefault(inviter) : null,
+            CanManageAgent = current.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined && p.CanManageAgent(userId, meeting.CreatorUserId),
+            PluginMode = p.PluginMode, AgentRequest = p.AgentRequest, PluginSeenAt = p.PluginSeenAt,
+            MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var permissions = Permissions(meeting, current);
         return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)
         { FreeDiscussion = await discussion.IsFreeAsync(meeting.ID, long.MaxValue, cancellationToken), MembershipState = MembershipName(current), Permissions = permissions };

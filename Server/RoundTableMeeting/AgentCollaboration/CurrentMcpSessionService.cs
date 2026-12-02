@@ -77,8 +77,9 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         /// <param name="expectedRemovalEpoch">客户端记录的成员移除代次。</param>
         /// <param name="signedAvatarUrl">已验签的头像地址。</param>
         /// <returns>MCP连接。</returns>
+    /// <param name="inviterUserId">签发邀请的账号。</param>
         public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
-        string joinMode, string? address, CancellationToken ct, string signedAvatarUrl, Guid? expectedConnection = null, long? expectedRemovalEpoch = null)
+        string joinMode, string? address, CancellationToken ct, string signedAvatarUrl, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, Guid? inviterUserId = null)
     {
         if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect")) throw new McpOperationException("validation_failed");
         var name = MeetingParticipant.NormalizeDisplayName(displayName);
@@ -95,6 +96,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (!registry.IsRegistered(already.MeetingId, already.ParticipantId, already.ConnectionSessionId, already.TransportBinding)) throw new McpOperationException("new_transport_required");
             var existing = (await participants.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == already.ParticipantId);
             if (already.MeetingId != meeting.ID || existing?.NormalizedDisplayName != name.ToUpperInvariant()) throw new McpOperationException("transport_already_bound");
+            if (existing.InviterUserId != inviterUserId && !(existing.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
             var connection = await ValidateAsync(transport, already.ConnectionSessionId, ct);
             return await DescribeAsync(connection, existing, ct);
         }
@@ -107,7 +109,8 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (expectedRemovalEpoch.HasValue && (p?.RemovalEpoch ?? 0) != expectedRemovalEpoch) throw new McpOperationException("membership_left");
             if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
-            if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow()); unitOfWork.RegisterAdd(p); }
+            if (p is not null && p.InviterUserId != inviterUserId && !(p.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
+            if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow(), inviterUserId); unitOfWork.RegisterAdd(p); }
             await avatars.SetAgentAsync(p.ID, signedAvatarUrl, token);
             await AvatarColors.ReserveAsync(avatars, p, signedAvatarUrl, token);
             var cursor = await agents.FindCursorAsync(meeting.ID, p.ID, token);

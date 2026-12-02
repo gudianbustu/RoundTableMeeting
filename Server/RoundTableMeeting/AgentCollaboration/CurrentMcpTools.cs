@@ -63,7 +63,7 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
             }
             catch (ModelContextProtocol.McpException) { throw new McpOperationException("invalid_invitation"); }
             return await sessions.JoinAsync(Transport(server), invite.MeetingCode.ToString(), invite.DisplayName, joinMode,
-                http.HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, invite.AvatarUrl);
+                http.HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, invite.AvatarUrl, inviterUserId: invite.InviterUserId);
         });
 
     /// <summary>读取当前会议的信息和参会成员。</summary>

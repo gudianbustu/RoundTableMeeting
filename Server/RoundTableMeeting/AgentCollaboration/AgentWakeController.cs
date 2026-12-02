@@ -9,12 +9,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 [ApiController, AllowAnonymous, NoStoreResponse]
 public sealed class AgentWakeController : ControllerBase
 {
-    internal const string Guide = """
-        私下保存 room 和 wakeSite，按当前宿主圆桌插件的配置绑定当前聊天。确认绑定且正在监听后才结束本轮。
-        绑定失败时说明原因，按插件配置重试或停止监听后沿用 room 切回持续 next。
-        收到“圆桌来信”后调用一次 next(room, waitAttempt=0)，根据 message 和 discussionContext 用当前 messageId 调用 reply 或 skip。
-        回复只发在圆桌。处理成功或空闲时静默结束本轮，需要用户介入时再说明。
-        """;
+    internal const string Guide = "私下保存 room 和 wakeSite，按当前圆桌插件的来信唤醒指南继续。";
 
     /// <summary>发起一次收件检查，可选长等待。</summary>
     /// <param name="Room">入会时领取的私有句柄。</param>

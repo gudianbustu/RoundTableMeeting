@@ -332,13 +332,27 @@ export function MeetingWorkspacePage() {
     </div>
   </div>
   const closePanelOnMobile = () => { if (!wideDesktop) setRightPanel(null) }
-  const memberList = workspace.details && <ParticipantList compact onRemove={!historical && workspace.details.currentParticipant?.isCreator ? member => {
+  const [controlError, setControlError] = useState('')
+  useEffect(() => {
+    if (rightPanel !== 'members' || historical) return
+    const timer = window.setInterval(refreshDetails, 5000)
+    return () => window.clearInterval(timer)
+  }, [rightPanel, historical, refreshDetails])
+  const memberList = workspace.details && <>{controlError && <Alert type="error" message={controlError} closable onClose={() => setControlError('')} />}
+    <ParticipantList compact onAgentAction={historical ? undefined : async (member, action) => {
+      setControlError('')
+      try {
+        await getApiClient().api.meetings.byMeetingId(workspace.details!.meetingId as never).participants
+          .byParticipantId(member.participantId as never).control.byActionName(action).post()
+      } catch (error) { setControlError(meetingError(error).message) }
+      refreshDetails()
+    }} onRemove={!historical && workspace.details.currentParticipant?.isCreator ? member => {
     setRemovalError('')
     setRemoval({ member, operationId: createUuid(), meetingId: workspace.details!.meetingId })
   } : undefined} participants={workspace.details.participants} presence={presence} agentActivities={agentActivities}
     onEditNickname={historical ? undefined : () => { closePanelOnMobile(); setNicknameOpen(true) }}
     onPrivateChat={participant => { closePanelOnMobile(); composerRef.current?.privateChat?.(participant.participantId) }}
-    onMention={historical ? undefined : participant => { closePanelOnMobile(); composerRef.current?.mention(participant.displayName) }} />
+    onMention={historical ? undefined : participant => { closePanelOnMobile(); composerRef.current?.mention(participant.displayName) }} /></>
   const currentBaseTab = (): 'info' | 'members' | 'files' | 'images' =>
     rightPanel && rightPanel !== 'reader' ? rightPanel : 'members'
   const openMessageInReader = (message: ChatMessage, expanded = false) => {

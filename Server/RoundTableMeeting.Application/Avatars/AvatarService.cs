@@ -79,7 +79,7 @@ public sealed class AvatarService(IAvatarRepository avatars, IPublicAvatarCatalo
             var url = catalog.FindImageUrl(avatarId);
             if (url is null) return (AvatarInvitationStatus.AvatarNotFound, null);
 
-            return (AvatarInvitationStatus.Issued, new AgentInvitation(meeting!.MeetingCode, name, url));
+            return (AvatarInvitationStatus.Issued, new AgentInvitation(meeting!.MeetingCode, name, url, user));
         }, ct);
     }
 

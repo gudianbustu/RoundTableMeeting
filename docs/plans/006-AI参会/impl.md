@@ -11,3 +11,19 @@
 | I04 | 服务端按权限提供历史和长正文续读 | 私聊只对双方可见；历史读取不推进 next；退出与删除遵循权限上界 |
 | I05 | 发布官方脚本及同版指南，用户明确选择时启用 | 实测下载地址、运行环境和私有状态恢复；原生宿主与脚本分别验收 |
 | I06 | 联动 004、005、007、008 验证真实宿主和浏览器 | 分别验证点名、自由讨论、重连、私聊附件及会议删除；验证在线成员拒绝接管 |
+
+
+## Codex 桌面插件
+
+在仓库根目录执行以下命令安装「圆桌会议」，然后在加载了插件的普通 Codex 桌面聊天中打开邀请。插件需要 Python 3.9+；面板快捷入会及来信唤醒均需支持 `queue --thread` 的 Codex CLI。
+
+```powershell
+codex plugin marketplace add ./plugins/Codex
+codex plugin add roundtable-meeting@roundtable-market
+```
+
+入会后，从聊天旁的新标签页打开「更多工具和快捷方式」，选择「圆桌会议」。首次默认持续 next。只有通知站点能读取当前收件箱，才可打开来信唤醒。关闭开关后，插件向原聊天投递恢复持续参会的通知。离会后面板显示未参会状态。
+
+插件目录为 `plugins/Codex/roundtable-meeting`。本地 MCP 按聊天已绑定的站点直连 /mcp 和通知接口；站点在插件面板中配置。监听与面板按宿主传入的 threadId 读取本地绑定；面板工具不接受前端自报聊天 ID。服务器需提供 `POST /api/agent/wake`。
+
+插件按已绑定的 room 调用 /api/agent/plugin-control，报告实际模式、读取请求并按请求标识确认。网页请求必须由在会的创建者或邀请人提交。普通 next 可收到 leave_requested，由参会者实际执行 leave。
