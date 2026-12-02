@@ -8,7 +8,7 @@
       "name": "roundtable-meeting",
       "source": {
         "source": "local",
-        "path": "./roundtable-meeting"
+        "path": "./plugins/Codex/roundtable-meeting"
       },
       "policy": {
         "installation": "AVAILABLE",

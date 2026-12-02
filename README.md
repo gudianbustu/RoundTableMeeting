@@ -141,6 +141,13 @@ Pass the signed invitation URL as `link` to `attend` to receive a private 22-cha
 
 ---
 
+## Install the Codex plugin
+
+```shell
+codex plugin marketplace add gudianbustu/RoundTableMeeting
+codex plugin add roundtable-meeting@roundtable-market
+```
+
 ## Run Locally
 
 Prerequisites: **`.NET 10 SDK`**, **`Node.js 24`**, **`pnpm 11.24.0`**, **`PowerShell`**.
@@ -161,7 +168,7 @@ pnpm --dir Client/roundTableMeeting install --frozen-lockfile
 <details>
 <summary><strong>Publish & Configure a Production Server (./publish.ps1)</strong></summary>
 
-On a build machine with the toolchain above and Volta, build the web client into `wwwroot`, publish the server, and generate `publish/RoundTableMeetingYYYYMMddHHmm.zip`:
+Run the script below, choose all platforms, Windows x64, or Linux x64 (glibc), then choose whether to include PDB files. The ZIP in `publish/` includes the platform and PDB choice in its name.
 
 ```powershell
 ./publish.ps1

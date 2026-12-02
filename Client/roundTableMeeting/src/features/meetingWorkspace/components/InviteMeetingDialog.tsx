@@ -17,7 +17,8 @@ export function InviteMeetingDialog({ open, invitation, meetingName, loading, on
     try {
       await copyText(value)
       messageApi.success(success)
-    } catch { messageApi.error('复制失败，请手动选择并复制') }
+      return true
+    } catch { messageApi.error('复制失败，请手动选择并复制'); return false }
   }
   const title = meetingName?.replace(/\s+/g, ' ').trim()
   const inviteUrl = new URL(siteUrl)

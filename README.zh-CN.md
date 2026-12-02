@@ -141,6 +141,13 @@ flowchart LR
 
 ---
 
+## 安装 Codex 圆桌插件
+
+```shell
+codex plugin marketplace add gudianbustu/RoundTableMeeting
+codex plugin add roundtable-meeting@roundtable-market
+```
+
 ## 本地运行与体验
 
 环境要求：**`.NET 10 SDK`**、**`Node.js 24`**、**`pnpm 11.24.0`**、**`PowerShell`**。
@@ -161,7 +168,7 @@ pnpm --dir Client/roundTableMeeting install --frozen-lockfile
 <details>
 <summary><strong>生产环境打包与部署配置（./publish.ps1）</strong></summary>
 
-在安装了上文工具链与 Volta 的构建机根目录执行打包脚本（自动检查工具链、构建前端至 `wwwroot`、发布后端并生成 `publish/RoundTableMeetingYYYYMMddHHmm.zip`）：
+在安装了上述工具链与 Volta 的构建机上运行脚本，先选择全平台、Windows x64 或 Linux x64（glibc），再选择是否包含 PDB。生成的 ZIP 位于 `publish/`，文件名标明平台和 PDB 选项。
 
 ```powershell
 ./publish.ps1

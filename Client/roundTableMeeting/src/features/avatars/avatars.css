@@ -69,3 +69,6 @@ label.rt-avatar-cell { cursor: pointer; }
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
 }
+.rt-invite-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.rt-invite-actions .ant-btn-link, .rt-invite-actions .ant-btn-text { padding-inline: 4px; }
+@media(max-width: 600px) { .rt-invite-actions > .ant-btn-primary { width: 100%; } }

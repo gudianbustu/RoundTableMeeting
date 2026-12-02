@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { BrandOrbit } from '@/shared/components/BrandOrbit'
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
+import { WelcomePlugins } from './WelcomePlugins'
 import { copyText } from '@/shared/utils/copyText'
 import { WelcomeShowcase } from './WelcomeShowcase'
 import { Link } from 'react-router-dom'
@@ -117,6 +118,12 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
   const cancelScrollRef = useRef<(() => void) | null>(null)
   const termBodyRef = useRef<HTMLPreElement | null>(null)
   const [termBodyHeight, setTermBodyHeight] = useState<number | undefined>(undefined)
+
+  useEffect(() => {
+    if (splashPhase !== 'gone' || window.location.hash !== '#sec-plugins') return
+    const frame = requestAnimationFrame(() => document.getElementById('sec-plugins')?.scrollIntoView({ behavior: 'instant' }))
+    return () => cancelAnimationFrame(frame)
+  }, [splashPhase])
 
   useLayoutEffect(() => {
     const el = termBodyRef.current
@@ -256,6 +263,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
           <nav className="welcome-nav" aria-label="主页导航">
             <a href="#sec-features" onClick={(e) => handleNavClick(e, 'sec-features')}>核心能力</a>
             <a href="#sec-mcp" onClick={(e) => handleNavClick(e, 'sec-mcp')}>MCP 接入</a>
+            <a href="#sec-plugins" onClick={(e) => handleNavClick(e, 'sec-plugins')}>圆桌插件</a>
             <a href="#sec-voices" onClick={(e) => handleNavClick(e, 'sec-voices')}>实战反馈</a>
             <a href="#sec-selfhost" onClick={(e) => handleNavClick(e, 'sec-selfhost')}>自托管</a>
           </nav>
@@ -381,6 +389,8 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
             </div>
           </div>
         </section>
+
+        <WelcomePlugins />
 
         <section id="sec-voices" className="welcome-section">
           <div className="welcome-section-head">

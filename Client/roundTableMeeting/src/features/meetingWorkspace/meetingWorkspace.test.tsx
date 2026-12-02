@@ -83,10 +83,10 @@ describe('meeting workspace contracts', () => {
     expect(screen.queryByText(/join_meeting/)).not.toBeInTheDocument()
     await actor.type(screen.getByLabelText('Agent 显示名称'), '助手一号')
     await actor.click(await screen.findByRole('radio', { name: '狐狸' }))
-    await actor.click(screen.getByRole('button', { name: '生成并复制提示词' }))
+    await actor.click(screen.getByRole('button', { name: '生成并复制邀请提示词' }))
     expect(bind).toHaveBeenCalledWith('m', '助手一号', 'fox')
     expect(await screen.findByText(/^请加入会议：/)).toHaveTextContent('http://test.local/agent/invite?t=')
-    expect(screen.getByRole('button', { name: '复制 MCP 接入提示词' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '复制邀请提示词' })).toBeEnabled()
   })
 
   it('detects an online participant missing from the current detail snapshot', () => {
