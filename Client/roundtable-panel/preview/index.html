@@ -2,10 +2,10 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>圆桌插件 · 界面预览</title>
 <style>
-:root{color-scheme:dark;font:14px system-ui;background:#121212;color:#eee}body{margin:0;height:100dvh;display:flex;flex-direction:column}header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #444}select{font:inherit;padding:4px}iframe{display:block;width:min(100%,460px);flex:1;min-height:0;border:0;margin:auto;background:#191919}small{color:#bbb}
+:root{color-scheme:dark;font:14px system-ui;background:#121212;color:#eee}body{margin:0;height:100dvh;display:flex;flex-direction:column}header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #444}select{font:inherit;padding:4px}iframe{display:block;width:100%;flex:1;min-height:0;border:0;margin:auto;background:#191919}small{color:#bbb}
 </style>
 <header><strong>圆桌插件预览</strong><select aria-label="预览页面" id="scene">
-<option value="profile">编辑身份</option><option value="settings">设置</option><option value="login">未登录</option><option value="meetings">我的会议</option><option value="joined">已入会</option></select><small>演示数据 · 自动刷新</small></header>
+<option value="create">新建会议</option><option value="site">添加站点</option><option value="profile">编辑身份</option><option value="settings">设置</option><option value="login">未登录</option><option value="meetings">我的会议</option><option value="joined">已入会</option></select><small>演示数据 · 自动刷新</small></header>
 <iframe title="圆桌插件面板"></iframe>
 <script type="module">
 const frame=document.querySelector('iframe'),scene=document.querySelector('#scene');
@@ -75,15 +75,18 @@ function reload(){
   // Only the development host selects an initial editor. The iframe renders the plugin source.
   frame.src='/panel';
 }
-frame.onload=()=>{
-  const win=frame.contentWindow,main=win.document.querySelector('main');
-  if(!main||!['profile','settings'].includes(scene.value))return;
-  const observer=new MutationObserver(()=>{
-    if(!main.firstElementChild||main.inert)return;
-    observer.disconnect();
-    win.run(async()=>{await win.go('settings');if(scene.value==='profile')await win.profileEditor(site?collection(profiles)[0]||{}:{})});
-  });
-  observer.observe(main,{attributes:true,childList:true});
+frame.onload=async()=>{
+  const doc=frame.contentDocument, selected=scene.value;
+  const controls={settings:['设置'],profile:['设置','编辑身份 · 白龙娘'],site:['设置','添加站点'],create:['新建会议并加入']};
+  for(const label of controls[selected]||[]){
+    for(let attempt=0;attempt<120;attempt++){
+      if(frame.contentDocument!==doc)return;
+      const root=doc.querySelector('#panel > div')?.shadowRoot;
+      const button=root?.querySelector('button[aria-label="'+label+'"]');
+      if(button && !root.querySelector('main').inert){button.click();break}
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+  }
 };
 function showScene(){
   site=sites[0];meeting=null;

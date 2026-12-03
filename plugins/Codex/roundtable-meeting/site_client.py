@@ -40,7 +40,7 @@ class MeetingRpc:
         self.headers = {"Accept": "application/json, text/event-stream", "X-RoundTable-Mode": "rooms"}
         self.seq = 0
         result = self.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                          "clientInfo": {"name": "roundtable-meeting", "version": "0.2.12"}})
+                                          "clientInfo": {"name": "roundtable-meeting", "version": "0.2.13"}})
         self.headers["MCP-Protocol-Version"] = result["protocolVersion"]
         self.request("notifications/initialized", {}, True)
 

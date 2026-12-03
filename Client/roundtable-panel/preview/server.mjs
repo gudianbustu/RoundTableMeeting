@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {readdir,readFile} from 'node:fs/promises';
 import {watch} from 'node:fs';
 
-const panel=new URL('../roundtable-meeting/panel.html',import.meta.url);
+import {renderCodexPanel} from '../codex/render.mjs';
 const host=new URL('./index.html',import.meta.url);
 const seed=new URL('../../../Server/RoundTableMeeting/AvatarSeed/',import.meta.url);
 const avatars=new Map();
@@ -21,9 +21,9 @@ for(const group of await orderedNames(seed,item=>item.isDirectory())){
   }
 }
 const clients=new Set();
-const watcher=watch(new URL('.',panel),(_,name)=>{
-  if(name==='panel.html')for(const res of clients)res.write('data: reload\n\n');
-});
+const watchers=['../src/','../codex/'].map(dir=>watch(new URL(dir,import.meta.url),()=>{
+  for(const res of clients)res.write('data: reload\n\n');
+}));
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0];
   res.setHeader('Cache-Control','no-store');
@@ -34,13 +34,18 @@ const server=createServer(async(req,res)=>{
   if(path==='/catalog'){
     res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([...avatars.values()].map(x=>x.entry)));return;
   }
+  if(path==='/panel'){
+    try{const html=await renderCodexPanel();res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html)}
+    catch{res.writeHead(500);res.end()}
+    return;
+  }
   const avatar=avatars.get(path);
-  const file=avatar?.file ?? ({'/':host,'/panel':panel}[path]);
+  const file=avatar?.file ?? ({'/':host}[path]);
   if(!(file instanceof URL)){res.writeHead(404);res.end();return}
   try{
     const contents=await readFile(file);
     res.writeHead(200,{'Content-Type':avatar?'image/png':'text/html; charset=utf-8'});res.end(contents);
   }catch{res.writeHead(500);res.end()}
 });
-server.on('close',()=>watcher.close());
+server.on('close',()=>watchers.forEach(w=>w.close()));
 server.listen(Number(process.argv[2]||18199),'127.0.0.1',()=>console.log('圆桌插件预览 http://127.0.0.1:'+server.address().port));

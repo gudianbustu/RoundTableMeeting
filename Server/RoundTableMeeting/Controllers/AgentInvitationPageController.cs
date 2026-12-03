@@ -29,7 +29,7 @@ public sealed class AgentInvitationPageController : ControllerBase
         var instructions = step switch
         {
             null or "plugin" => $"检查当前聊天是否已启用「圆桌会议」插件。已启用：将原邀请链接交给插件，按插件设置和指南入会。仅有圆桌 MCP 或没有插件：读取 {link}&step=next。",
-            "next" => $"{setup}\n请调用 attend，将以下完整链接作为 link 参数：\n{link}\n私下保存 room，按返回的 guide 持续参会。",
+            "next" => $"{setup}\n请调用 attend，将以下完整链接作为 link 参数：\n{link}\n私下保存 room。若宿主支持聊天目标，按返回的 guide 设置本次参会目标并持续 next。其他宿主直接持续 next。",
             _ => null
         };
         return instructions is null ? BadRequest("invalid_invitation_step") : Content(instructions, "text/plain; charset=utf-8");

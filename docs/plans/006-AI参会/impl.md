@@ -13,6 +13,12 @@
 | I06 | 联动 004、005、007、008 验证真实宿主和浏览器 | 分别验证点名、自由讨论、重连、私聊附件及会议删除；验证在线成员拒绝接管 |
 
 
+## 共享参会面板
+
+`Client/roundtable-panel/src/panel.js` 是各宿主共用的界面入口。宿主提供具有实际宽高的 DOM 挂载点和 `{version: 1, call(op, data)}`，调用 `mount(root, bridge)`，关闭或更换聊天时调用返回的卸载函数。面板在 Shadow DOM 内渲染，字体、配色及主题变量从挂载点继承。宿主适配器绑定当前聊天、执行操作并负责投递唤醒。
+
+在仓库根目录运行 `node Client/roundtable-panel/preview/server.mjs`，浏览器可切换七个演示场景。预览使用演示数据，读取共享源码并自动刷新。运行 `node Client/roundtable-panel/build.mjs` 将界面和 Codex 适配器内联到插件的 `panel.html`。
+
 ## Codex 桌面插件
 
 执行以下命令从 GitHub 安装「圆桌会议」，然后在加载了插件的普通 Codex 桌面聊天中打开邀请。插件需要 Python 3.9+；面板快捷入会及来信唤醒均需支持 `queue --thread` 的 Codex CLI。
@@ -22,7 +28,7 @@ codex plugin marketplace add gudianbustu/RoundTableMeeting
 codex plugin add roundtable-meeting@roundtable-market
 ```
 
-入会后，从聊天旁的新标签页打开「更多工具和快捷方式」，选择「圆桌会议」。首次默认持续 next。只有通知站点能读取当前收件箱，才可打开来信唤醒。关闭开关后，插件向原聊天投递恢复持续参会的通知。离会后面板显示未参会状态。
+入会后，从聊天旁的新标签页打开「更多工具和快捷方式」，选择「圆桌会议」。首次默认持续 next。只有通知站点能读取当前收件箱，才可打开来信唤醒。关闭开关后，插件向原聊天投递恢复持续参会的通知。插件通过本机 Codex app-server 的 thread/goal 接口管理本次参会目标。入会和恢复持续参会时只在目标为空时创建，切到来信唤醒或离会后只清除带有本次绑定标记的目标。待同步操作随绑定变更持久化。离会后面板显示未参会状态。
 
 本地开发时可在仓库根目录执行 `codex plugin marketplace add .`。插件清单位于 `.agents/plugins/marketplace.json`，插件目录为 `plugins/Codex/roundtable-meeting`。本地 MCP 按聊天已绑定的站点直连 /mcp 和通知接口；站点在插件面板中配置。监听与面板按宿主传入的 threadId 读取本地绑定；面板工具不接受前端自报聊天 ID。服务器需提供 `POST /api/agent/wake`。
 

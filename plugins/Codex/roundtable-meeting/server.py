@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspace
+import attendance_goal
 from site_client import MeetingRpc, NoRedirect, site_url
 
 REMOTE_TOOLS = json.loads(Path(__file__).with_name("meeting-tools.json").read_text("utf-8"))
@@ -29,7 +30,7 @@ for entry in REMOTE_TOOLS:
     if "room" in schema["properties"]:
         del schema["properties"]["room"]
         schema["required"].remove("room")
-PANEL = "ui://roundtable-meeting/0.2.12/panel.html"
+PANEL = "ui://roundtable-meeting/0.2.13/panel.html"
 MIME = "text/html;profile=mcp-app"
 INSTANCE = uuid4().hex
 HOME_DIR = Path(os.environ.get("PLUGIN_DATA") or
@@ -52,6 +53,7 @@ def database(write=False):
                     db.execute("""CREATE TABLE IF NOT EXISTS chats (
                         thread TEXT PRIMARY KEY, room TEXT NOT NULL, wake INTEGER DEFAULT 0,
                         site TEXT NOT NULL, details TEXT NOT NULL, last_notice TEXT, notified REAL, start_pending INTEGER DEFAULT 0, owner TEXT, lease REAL DEFAULT 0)""")
+                    attendance_goal.initialize(db)
                     workspace.initialize(db)
                     db.commit()
                     SCHEMA_READY.set()
@@ -90,13 +92,22 @@ def enqueue(thread, message):
 
 
 def listen(thread):
+    retry_goal_at = 0
     while not EXIT.is_set():
+        if time.monotonic() >= retry_goal_at:
+            try:
+                attendance_goal.reconcile(database, thread)
+                retry_goal_at = 0
+            except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
+                print(f"圆桌参会目标同步失败：{error}", file=sys.stderr, flush=True)
+                retry_goal_at = time.monotonic() + 15
         with database(True) as db:
             row = db.execute("SELECT * FROM chats WHERE thread=?", (thread,)).fetchone()
-            if not row:
+            if not row and not db.execute("SELECT 1 FROM attendance_goals WHERE thread=? AND pending IS NOT NULL",
+                                          (thread,)).fetchone():
                 return
             # 桌面可能为不同界面启动不同 MCP 实例；同一时间仅一个实例长等待。
-            owned = row["owner"] in (None, INSTANCE) or row["lease"] < time.time()
+            owned = row and (row["owner"] in (None, INSTANCE) or row["lease"] < time.time())
             if owned:
                 db.execute("UPDATE chats SET owner=?, lease=? WHERE thread=?",
                            (INSTANCE, time.time() + 70, thread))
@@ -150,8 +161,9 @@ def listen(thread):
             error.close()
             if error.code == 410:
                 with database(True) as db:
-                    db.execute("DELETE FROM chats WHERE thread=? AND room=? AND owner=?",
-                               (thread, room, INSTANCE))
+                    if db.execute("DELETE FROM chats WHERE thread=? AND room=? AND owner=?",
+                                  (thread, room, INSTANCE)).rowcount:
+                        attendance_goal.schedule(db, thread, False)
                 continue
             EXIT.wait(5)
         except (OSError, HTTPException, ValueError, KeyError, subprocess.SubprocessError):
@@ -161,9 +173,10 @@ def listen(thread):
 def status(thread):
     with database() as db:
         row = db.execute("SELECT wake FROM chats WHERE thread=?", (thread,)).fetchone()
+        pending = db.execute("SELECT 1 FROM attendance_goals WHERE thread=? AND pending IS NOT NULL", (thread,)).fetchone()
     wake = bool(row and row["wake"])
     with WORKER_LOCK:
-        if row and not (thread in WORKERS and WORKERS[thread].is_alive()):
+        if (row or pending) and not (thread in WORKERS and WORKERS[thread].is_alive()):
             worker = threading.Thread(target=listen, args=(thread,), daemon=True)
             WORKERS[thread] = worker
             worker.start()
@@ -181,6 +194,7 @@ def set_mode(thread, enabled, expected_room=None):
     if expected_room and expected_room != row["room"]:
         raise ValueError("当前聊天已更换会议")
     if bool(row["wake"]) == enabled:
+        attendance_goal.reconcile(database, thread)
         return status(thread)
     if enabled:
         if not shutil.which("codex"):
@@ -191,8 +205,11 @@ def set_mode(thread, enabled, expected_room=None):
             WHERE thread=? AND room=? AND wake<>?""", (enabled, thread, row["room"], enabled))
         if not changed.rowcount and not db.execute("SELECT 1 FROM chats WHERE thread=? AND room=? AND wake=?", (thread,row["room"],enabled)).fetchone():
             raise ValueError("当前聊天已更换会议")
+        if changed.rowcount:
+            attendance_goal.schedule(db, thread, not enabled)
         if not enabled and changed.rowcount:
             enqueue(thread, "圆桌恢复持续参会")
+    attendance_goal.reconcile(database, thread)
     return status(thread)
 
 
@@ -254,6 +271,7 @@ def admit(db, thread, link, details):
             pass
     db.execute("INSERT INTO chats(thread,room,site,details) VALUES (?,?,?,?)",
                (thread,room,site,json.dumps(details)))
+    attendance_goal.schedule(db, thread, True)
     return {"state":"joined","mode":"next"}
 
 
@@ -301,6 +319,7 @@ def call(name, args, meta):
                     db.execute("UPDATE chats SET start_pending=1 WHERE thread=?",(thread,))
                 db.commit()
                 status(thread)
+                attendance_goal.reconcile(database, thread)
                 with database(True) as delivery:
                     pending = delivery.execute("SELECT start_pending FROM chats WHERE thread=?",(thread,)).fetchone()
                     if pending and pending[0]:
@@ -315,10 +334,12 @@ def call(name, args, meta):
     if name == "attend":
         with database(True) as db:
             if db.execute("SELECT 1 FROM chats WHERE thread=?", (thread,)).fetchone():
-                return {"state":"joined"}
-            joined = admit(db,thread,args["link"],{})
+                joined = {"state":"joined"}
+            else:
+                joined = admit(db,thread,args["link"],{})
             db.commit()
         status(thread)
+        attendance_goal.reconcile(database, thread)
         return joined
     raise ValueError("未知工具")
 
@@ -332,18 +353,21 @@ def forward(thread, name, args):
     result = remote_call(row["site"],name,{**args,"room":row["room"]})
     if name == "leave" and not result.get("isError"):
         with database(True) as db:
-            db.execute("DELETE FROM chats WHERE thread=? AND room=?", (thread,row["room"]))
+            if db.execute("DELETE FROM chats WHERE thread=? AND room=?", (thread,row["room"])).rowcount:
+                attendance_goal.schedule(db, thread, False)
+        status(thread)
     return result
 
 
 def dispatch(method, params):
     if method == "initialize":
         with database() as db:
-            active = db.execute("SELECT thread FROM chats").fetchall()
+            active = db.execute("""SELECT thread FROM chats UNION SELECT thread FROM attendance_goals
+                WHERE pending IS NOT NULL""").fetchall()
         for row in active:
             status(row["thread"])
         return {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "roundtable-meeting", "version": "0.2.12"}}
+                "serverInfo": {"name": "roundtable-meeting", "version": "0.2.13"}}
     if method == "tools/list":
         return {"tools": TOOLS + REMOTE_TOOLS}
     resource = {"uri": PANEL, "name": "圆桌会议", "mimeType": MIME}
