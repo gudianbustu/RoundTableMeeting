@@ -492,8 +492,8 @@
   .message-item:focus-within .message-inline-actions { opacity: 1; pointer-events: auto; }
 }
 
-.message-composer .message-reply-context { border-radius: 7px; border-inline-start: 0; padding: 5px 9px; gap: 8px; }
-.message-reply-context .ant-tag { border: 0; border-inline-start: 3px solid var(--rt-accent); border-radius: 0; background: transparent; font-weight: 650; flex: none; }
+.message-composer .message-reply-context { border-radius: 7px; padding: 5px 9px; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--rt-secondary); }
+.message-reply-context .ant-tag { border: 0; padding-inline: 0; margin-inline-end: 0; background: transparent; font-weight: 650; flex: none; }
 .message-reply-context .ant-btn { margin-inline-start: auto; }
 .message-composer .draft-attachment { display: inline-flex; align-items: center; flex: 0 1 auto; width: auto; height: 32px; padding: 2px 5px; border: 0; gap: 4px; }
 .message-composer .draft-attachment-preview { width: auto; gap: 6px; min-width: 0; font: inherit; color: var(--rt-text); }
