@@ -1,0 +1,32 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 私聊事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class PrivateMessagePosted <<sealed record>> {
+  + RecipientId: Guid
+  + Text: string
+}
+class PrivateMessageHandler <<sealed>>
+MeetingEvent <|-- PrivateMessagePosted
+Handler <|.. PrivateMessageHandler : TEvent = PrivateMessagePosted
+PrivateMessageHandler ..> PrivateMessagePosted : 处理
+note bottom of PrivateMessageHandler
+  校验双方在会，回复继承私聊对象；附件和引用沿用双方权限。
+  双方可见；给接收方送达私聊待办，第三人看不到正文、元数据或提示。
+end note
+package "004 · 可复用出站事件" {
+  class AppendPrivateMessage <<出站事件>>
+  class SessionPromptDelivery <<出站事件>>
+}
+PrivateMessageHandler ..> AppendPrivateMessage : 按授权目标派生
+PrivateMessageHandler ..> SessionPromptDelivery : 需要会话行动时
+
+legend bottom
+  Web · 更新双方有权查看的私聊
+  插件 · 仅向被私聊的原聊天投递待办
+  纯 MCP 会话 · next 向接收方返回私聊；回复保留对象和范围
+endlegend
+@enduml

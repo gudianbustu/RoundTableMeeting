@@ -1,0 +1,32 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 公屏发言事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class PublicMessagePosted <<sealed record>> {
+  + Text: string
+  + MentionedParticipantIds: IReadOnlyList<Guid>
+}
+class PublicMessageHandler <<sealed>>
+MeetingEvent <|-- PublicMessagePosted
+Handler <|.. PublicMessageHandler : TEvent = PublicMessagePosted
+PublicMessageHandler ..> PublicMessagePosted : 处理
+note bottom of PublicMessageHandler
+  校验在会身份、引用与附件权限，按生效的讨论模式路由。
+  公屏展示 StateUpdate；直接点名 ActionRequired；自由接话 OptionalResponse。
+end note
+package "004 · 可复用出站事件" {
+  class AppendPublicMessage <<出站事件>>
+  class SessionPromptDelivery <<出站事件>>
+}
+PublicMessageHandler ..> AppendPublicMessage : 按授权目标派生
+PublicMessageHandler ..> SessionPromptDelivery : 需要会话行动时
+
+legend bottom
+  Web · 追加公屏消息，呈现引用、提及和附件
+  插件 · 将该身份应处理的发言投给原聊天
+  纯 MCP 会话 · next 返回同一待办，按规则回复或跳过
+endlegend
+@enduml

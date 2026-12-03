@@ -1,0 +1,31 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 会议信息变更事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class MeetingInformationChanged <<sealed record>> {
+  + Name: string
+  + Topic: string?
+  + Background: string?
+}
+class MeetingInformationChangedHandler <<sealed>>
+MeetingEvent <|-- MeetingInformationChanged
+Handler <|.. MeetingInformationChangedHandler : TEvent = MeetingInformationChanged
+MeetingInformationChangedHandler ..> MeetingInformationChanged : 处理
+note bottom of MeetingInformationChangedHandler
+  创建者成功保存资料后产生；沿用会议标识、会议码和成员身份。
+  StateUpdate 仅供有权读取资料者。重连取最新资料，不生成回复待办。
+end note
+package "004 · 可复用出站事件" {
+  class UpdateMeetingInfo <<出站事件>>
+}
+MeetingInformationChangedHandler ..> UpdateMeetingInfo : 按授权目标派生
+
+legend bottom
+  Web · 更新工作台、列表和浏览器标题
+  插件 · 刷新绑定会议的面板资料
+  纯 MCP 会话 · 后续读取或使用会议上下文时取得新值
+endlegend
+@enduml

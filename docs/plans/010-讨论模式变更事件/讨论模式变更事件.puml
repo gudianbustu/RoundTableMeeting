@@ -1,0 +1,36 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 讨论模式变更事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class DiscussionModeChanged <<sealed record>> {
+  + Mode: DiscussionMode
+  + EffectiveSequence: long
+}
+class DiscussionModeChangedHandler <<sealed>>
+MeetingEvent <|-- DiscussionModeChanged
+Handler <|.. DiscussionModeChangedHandler : TEvent = DiscussionModeChanged
+DiscussionModeChangedHandler ..> DiscussionModeChanged : 处理
+note bottom of DiscussionModeChangedHandler
+  创建者切换模式后记录生效位置；切回点名时撤销旧可选接话。
+  本场可见公开系统通知；受影响会话停止迟到回复，点名与私聊继续。
+end note
+package "004 · 可复用出站事件" {
+  class UpdateDiscussionMode <<出站事件>>
+  class AppendPublicMessage <<出站事件>>
+  class CancelOptionalReplies <<出站事件>>
+  class SessionPromptDelivery <<出站事件>>
+}
+DiscussionModeChangedHandler ..> UpdateDiscussionMode : 按授权目标派生
+DiscussionModeChangedHandler ..> AppendPublicMessage : 按授权目标派生
+DiscussionModeChangedHandler ..> CancelOptionalReplies : 按授权目标派生
+DiscussionModeChangedHandler ..> SessionPromptDelivery : 需要会话行动时
+
+legend bottom
+  Web · 更新模式并展示系统通知
+  插件 · 撤销尚未投递的可选接话，通知受影响的原聊天收尾
+  纯 MCP 会话 · 停止旧的可选回复；按新规则接收后续待办
+endlegend
+@enduml

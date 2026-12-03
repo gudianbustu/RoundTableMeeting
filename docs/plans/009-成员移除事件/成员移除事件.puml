@@ -1,0 +1,31 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 成员移除事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class ParticipantRemoved <<sealed record>> {
+  + TargetParticipantId: Guid
+}
+class ParticipantRemovedHandler <<sealed>>
+MeetingEvent <|-- ParticipantRemoved
+Handler <|.. ParticipantRemovedHandler : TEvent = ParticipantRemoved
+ParticipantRemovedHandler ..> ParticipantRemoved : 处理
+note bottom of ParticipantRemovedHandler
+  创建者移除其他成员后撤销凭据与待办，保留目标已有权历史。
+  目标停止收发，有权成员刷新名单；目标离线也可完成移除。
+end note
+package "004 · 可复用出站事件" {
+  class UpdateParticipant <<出站事件>>
+  class CloseParticipation <<出站事件>>
+}
+ParticipantRemovedHandler ..> UpdateParticipant : 按授权目标派生
+ParticipantRemovedHandler ..> CloseParticipation : 按授权目标派生
+
+legend bottom
+  Web · 目标退出在会视图，其他成员刷新名单
+  插件 · 目标适配器停止投递并清理绑定
+  纯 MCP 会话 · 目标等待结束，后续调用旧 room 返回失效
+endlegend
+@enduml

@@ -1,0 +1,30 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 成员显示名称变更事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class ParticipantRenamed <<sealed record>> {
+  + ParticipantId: Guid
+  + DisplayName: string
+}
+class ParticipantRenamedHandler <<sealed>>
+MeetingEvent <|-- ParticipantRenamed
+Handler <|.. ParticipantRenamedHandler : TEvent = ParticipantRenamed
+ParticipantRenamedHandler ..> ParticipantRenamed : 处理
+note bottom of ParticipantRenamedHandler
+  只允许本人改名；检查规范化后的会议内唯一性，成功后更新。
+  名单和提及候选刷新；引用与已有私聊仍绑定原身份。
+end note
+package "004 · 可复用出站事件" {
+  class UpdateParticipant <<出站事件>>
+}
+ParticipantRenamedHandler ..> UpdateParticipant : 按授权目标派生
+
+legend bottom
+  Web · 更新名单和提及候选项
+  插件 · 更新面板及原聊天后续使用的成员名称
+  纯 MCP 会话 · 后续成员查询和提及使用新名称
+endlegend
+@enduml

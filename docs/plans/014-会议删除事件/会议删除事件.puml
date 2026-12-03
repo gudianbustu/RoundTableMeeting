@@ -1,0 +1,38 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+title 会议删除事件 · C# 类图
+hide empty members
+abstract class MeetingEvent <<abstract record>>
+interface "IEventHandler<TEvent>" as Handler
+class MeetingDeletionStarted <<sealed record>>
+class MeetingDeletionStartedHandler <<sealed>>
+MeetingEvent <|-- MeetingDeletionStarted
+Handler <|.. MeetingDeletionStartedHandler : TEvent = MeetingDeletionStarted
+MeetingDeletionStartedHandler ..> MeetingDeletionStarted : 处理
+note bottom of MeetingDeletionStartedHandler
+  创建者确认会议名称，服务端进入删除中并封闭新加入、读写与下载。
+  当前客户端停止访问并显示删除中；未完成时可查询实际进度。
+end note
+class MeetingDeleted <<sealed record>>
+class MeetingDeletedHandler <<sealed>>
+MeetingEvent <|-- MeetingDeleted
+Handler <|.. MeetingDeletedHandler : TEvent = MeetingDeleted
+MeetingDeletedHandler ..> MeetingDeleted : 处理
+note bottom of MeetingDeletedHandler
+  清理完成后确认终止，会议码、旧 room、历史及附件访问全部失效。
+  受影响客户端清除本场入口；离线端凭恢复结果收尾。
+end note
+MeetingDeletionStarted ..> MeetingDeleted : 清理完成后
+package "004 · 可复用出站事件" {
+  class SetMeetingAvailability <<出站事件>>
+}
+MeetingDeletionStartedHandler ..> SetMeetingAvailability : 按授权目标派生
+MeetingDeletedHandler ..> SetMeetingAvailability : 按授权目标派生
+
+legend bottom
+  Web · 禁用访问，完成后清除列表及历史入口
+  插件 · 停止投递，清除本场绑定
+  纯 MCP 会话 · 挂起等待结束，旧 room 与附件引用失效
+endlegend
+@enduml
