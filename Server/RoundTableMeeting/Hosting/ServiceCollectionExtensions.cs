@@ -54,6 +54,7 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddSingleton<IAgentJoinCoordinator, AgentJoinCoordinator>();
 		builder.Services.AddSingleton<IAgentConnectionCompensator, AgentConnectionCompensator>();
 		builder.Services.AddSingleton<IAgentActivityNotifier, AgentActivityNotifier>();
+		builder.Services.AddSingleton<AgentActivityTracker>();
 		builder.Services.AddScoped<MeetingAgentContext>();
         builder.Services.AddScoped<CurrentMcpSessionService>();
         builder.Services.AddScoped<MeetingNicknameService>();
@@ -91,6 +92,7 @@ public static class ServiceCollectionExtensions
 				var connectionRegistry = context.RequestServices.GetRequiredService<IAgentConnectionRegistry>();
 				var connectionCompensator = context.RequestServices.GetRequiredService<IAgentConnectionCompensator>();
 				var activityNotifier = context.RequestServices.GetRequiredService<IAgentActivityNotifier>();
+				var activityTracker = context.RequestServices.GetRequiredService<AgentActivityTracker>();
 				var scopeFactory = context.RequestServices.GetRequiredService<IServiceScopeFactory>();
 				var timeProvider = context.RequestServices.GetRequiredService<TimeProvider>();
 				var transportSession = McpTransportSessionAccessor.FromSessionId(server.SessionId);
@@ -104,11 +106,13 @@ public static class ServiceCollectionExtensions
 					{
 						foreach (var registration in connectionRegistry.RemoveRegistrations(key))
 						{
-							await connectionCompensator.DisconnectAsync(registration, timeProvider.GetUtcNow(), CancellationToken.None);
+							var disconnected = await connectionCompensator.DisconnectAsync(registration, timeProvider.GetUtcNow(), CancellationToken.None);
 							await using var scope = scopeFactory.CreateAsyncScope();
 							var activity = await scope.ServiceProvider.GetRequiredService<IAgentActivityService>()
 								.FindAsync(registration.MeetingId, registration.ParticipantId, CancellationToken.None);
 							if (activity is not null) await activityNotifier.NotifyAsync(activity, notifyPresence: true, CancellationToken.None);
+							if (!disconnected && !connectionRegistry.ListRegistrations(registration.MeetingId).Any(r => r.ParticipantId == registration.ParticipantId))
+								await activityTracker.MarkOfflineAsync(registration.MeetingId, registration.ParticipantId, onlyIfNoWakeupChannel: false, minimumRevision: activity?.Revision, CancellationToken.None);
 						}
 					}
 				}

@@ -17,7 +17,8 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="peers">用于跨站调用的传输服务。</param>
 /// <param name="localSite">本地站点。</param>
 /// <param name="pathBase">路径基础。</param>
-public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase)
+/// <param name="httpAccessor">HTTP 上下文访问器。</param>
+public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase, IHttpContextAccessor? httpAccessor = null)
 {
     private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.MultiMeeting.Room.v1");
     private int rotation;
@@ -33,8 +34,12 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         var request = http.Request;
         var local = PeerTransport.Normalize($"{request.Scheme}://{request.Host}{request.PathBase}/");
         return new(services.GetRequiredService<IServiceScopeFactory>(), directory, http.Connection.RemoteIpAddress?.ToString(),
-            services.GetRequiredService<IDataProtectionProvider>(), services.GetRequiredService<PeerTransport>(), local, request.PathBase.Value ?? "");
+            services.GetRequiredService<IDataProtectionProvider>(), services.GetRequiredService<PeerTransport>(), local, request.PathBase.Value ?? "",
+            services.GetService<IHttpContextAccessor>());
     }
+
+    private string? CurrentListenMode()
+        => httpAccessor?.HttpContext?.Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
 
     private RemoteRoom? Remote(string room)
     {
@@ -47,7 +52,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
 
     private Task<T> Route<T>(string room, string operation, PeerCommand args, Func<SimpleMeetingTools, Task<T>> local, CancellationToken ct)
         => Remote(room) is { } remote
-            ? peers.Call<T>(remote.Site, operation, args with { Room = remote.Handle }, ct)
+            ? peers.Call<T>(remote.Site, operation, args with { Room = remote.Handle, ListenMode = args.ListenMode ?? CurrentListenMode() }, ct)
             : local(Resolve(room));
 
 
@@ -92,18 +97,26 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
         var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
         var site = PeerTransport.Normalize(siteUrl);
+        var listenMode = CurrentListenMode();
         if (site != localSite && site != peers.PublicSite)
         {
-            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey), ct);
+            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey, ListenMode: listenMode), ct);
             return new("joined", "f1." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide ?? NativeMeetingGuide.Text);
         }
-        return await AttendLocal(id, ct);
+        return await AttendLocal(id, ct, listenMode);
     }
 
-    private async Task<Admission> AttendLocal(Identity id, CancellationToken ct)
+    internal async Task<Admission> AttendPeer(Guid meetingCode, string displayName, string invitationKey, string? listenMode, CancellationToken ct)
+    {
+        if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
+        var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
+        return await AttendLocal(id, ct, listenMode);
+    }
+
+    private async Task<Admission> AttendLocal(Identity id, CancellationToken ct, string? listenMode = null)
     {
         var session = Bind(id);
-        await session.Attend(ct);
+        await session.Attend(ct, listenMode);
         return new("joined", handles.Protect(JsonSerializer.Serialize(id with { RemovalEpoch = session.AdmissionEpoch })), NativeMeetingGuide.Text);
     }
 
@@ -127,7 +140,8 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             await Parallel.ForEachAsync(Enumerable.Range(0, ordered.Length), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, token) =>
             {
                 var room = ordered[i];
-                try { results[i] = (await Route(room, "poll", new(), tools => tools.Poll(token), token)) with { Room = room }; }
+                var listenMode = CurrentListenMode();
+                try { results[i] = (await Route(room, "poll", new(ListenMode: listenMode), tools => tools.Poll(token, listenMode), token)) with { Room = room }; }
                 catch (McpException e) { results[i] = new("room_error", Room: room, Error: e.Message); }
             });
             return results.FirstOrDefault(r => r.State == "message") ?? results.FirstOrDefault(r => r.State == "room_error")

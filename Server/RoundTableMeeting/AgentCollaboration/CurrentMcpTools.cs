@@ -20,12 +20,15 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="http">当前请求的 HTTP 上下文。</param>
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 /// <param name="tickets">票据集合。</param>
+/// <param name="tracker">纯内存 Agent 活动状态跟踪器。</param>
 [McpServerToolType]
 public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionRepository discussion, CurrentMcpSessionService sessions, IMessageHistoryService history,
     IMessageAppendService messages, IMessageLookupService lookup, IAttachmentService attachments,
     IMeetingLifecycleService lifecycle, IServiceScopeFactory scopes,
-    IHttpContextAccessor http, ILogger<CurrentMcpTools> logger, McpTransferTickets tickets)
+    IHttpContextAccessor http, ILogger<CurrentMcpTools> logger, McpTransferTickets tickets, AgentActivityTracker? tracker = null)
 {
+    private string? CurrentListenMode()
+        => http.HttpContext?.Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
     private static McpTransportSessionKey Transport(McpServer server) => McpTransportSessionAccessor.FromSessionId(server.SessionId)
         ?? throw new McpOperationException("transport_required");
     private async Task<McpResult<T>> Safe<T>(Func<Task<T>> action)
@@ -52,7 +55,7 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     [McpServerTool(Name = "join_meeting", UseStructuredContent = true)]
     [Description("Join using the meeting invitation code. create rejects existing names; reconnect restores an offline identity; takeover explicitly replaces an online connection. Save returned IDs and lifecycleProof. Start read_messages at afterSequence=0. No task/ACK protocol.")]
     public Task<McpResult<McpConnection>> Join(string meetingCode, string displayName, McpServer server, CancellationToken cancellationToken, string joinMode = "create")
-        => Safe(() => sessions.JoinAsync(Transport(server), meetingCode, displayName, joinMode, http.HttpContext?.Connection.RemoteIpAddress?.ToString(), cancellationToken));
+        => Safe(() => sessions.JoinAsync(Transport(server), meetingCode, displayName, joinMode, http.HttpContext?.Connection.RemoteIpAddress?.ToString(), cancellationToken, listenMode: CurrentListenMode()));
 
     /// <summary>读取当前会议的信息和参会成员。</summary>
     /// <param name="connectionSessionId">连接会话标识。</param>
@@ -77,7 +80,22 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     [Description("Read only this participant's visible messages. Save nextCursor exactly, including contentOffset for partial messages. Positions are participant-local. Character budget counts Unicode scalars; mention offsets remain UTF-16 positions in the full original message. Never respond before a message is complete.")]
     public Task<McpResult<McpMessages>> Read(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken,
         long afterSequence = 0, int contentOffset = 0, int characterBudget = 100000, bool mentionsOnly = false)
-        => Run(connectionSessionId, server, cancellationToken, (c, ct) => ReadCore(c, afterSequence, contentOffset, characterBudget, mentionsOnly, ct));
+        => ReadAndTrackAsync(connectionSessionId, server, cancellationToken, afterSequence, contentOffset, characterBudget, mentionsOnly);
+
+    private async Task<McpResult<McpMessages>> ReadAndTrackAsync(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken,
+        long afterSequence, int contentOffset, int characterBudget, bool mentionsOnly)
+    {
+        Guid meetingId = default, participantId = default;
+        var result = await Run(connectionSessionId, server, cancellationToken, (c, ct) =>
+        {
+            meetingId = c.MeetingId;
+            participantId = c.ParticipantId;
+            return ReadCore(c, afterSequence, contentOffset, characterBudget, mentionsOnly, ct);
+        });
+        if (result.Succeeded && result.Data is { Items.Count: > 0 } data && tracker is not null)
+            await tracker.OnMessagesDeliveredAsync(meetingId, participantId, data.Items.Select(i => i.Message), CurrentListenMode(), CancellationToken.None);
+        return result;
+    }
 
     internal async Task<McpMessages> ReadCore(AgentConnectionSession c, long after, int offset, int budget, bool mentionsOnly, CancellationToken ct)
     {
@@ -124,7 +142,10 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
         {
             if (timeoutSeconds is < 1 or > 60) throw new McpOperationException("validation_failed");
             var transport = Transport(server); var until = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
-            await sessions.ExecuteAsync(transport, connectionSessionId, sessions.RenewAsync, cancellationToken);
+            var listenMode = CurrentListenMode();
+            var conn = await sessions.ExecuteAsync(transport, connectionSessionId, sessions.RenewAsync, cancellationToken);
+            if (tracker is not null)
+                await tracker.EnterWaitAsync(conn.MeetingId, conn.ParticipantId, listenMode, cancellationToken);
             var cursor = new McpReadCursor(afterSequence, contentOffset);
             while (true)
             {
@@ -142,11 +163,19 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
                     if (delay > TimeSpan.Zero)
                     {
                         await Task.Delay(delay, cancellationToken);
-                        return await service.ExecuteAsync(transport, connectionSessionId,
+                        result = await service.ExecuteAsync(transport, connectionSessionId,
                             (c, ct) => tools.ReadCore(c, cursor.AfterSequence, cursor.ContentOffset, characterBudget, mentionsOnly, ct), cancellationToken);
+                        if (tracker is not null && result.Items.Count > 0)
+                            await tracker.OnMessagesDeliveredAsync(conn.MeetingId, conn.ParticipantId, result.Items.Select(i => i.Message), listenMode, CancellationToken.None);
+                        return result;
                     }
                 }
-                if (result.Items.Count > 0 || DateTimeOffset.UtcNow >= until) return result;
+                if (result.Items.Count > 0 || DateTimeOffset.UtcNow >= until)
+                {
+                    if (tracker is not null && result.Items.Count > 0)
+                        await tracker.OnMessagesDeliveredAsync(conn.MeetingId, conn.ParticipantId, result.Items.Select(i => i.Message), listenMode, CancellationToken.None);
+                    return result;
+                }
                 cursor = result.NextCursor;
                 await Task.Delay(300, cancellationToken);
             }
@@ -161,7 +190,21 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     [McpServerTool(Name = "send_message", Idempotent = true, UseStructuredContent = true)]
     [Description("Send public or private text, attachments, or reply. Persist a new clientSubmissionId BEFORE calling; retry the exact payload with that same UUID after uncertain outcomes. Set replyToMessageId to the message that prompted your reply. After a free discussion is interrupted this is required for ordinary unaddressed public Agent messages. On discussion_ended discard the draft and resume waiting. visibility is public or private; private requires recipientParticipantId. MentionCandidates use explicit participant IDs and UTF-16 text offsets; plain @ text alone is not a mention.")]
     public Task<McpResult<MessageDto>> Send(Guid connectionSessionId, SubmitMessageRequest request, McpServer server, CancellationToken cancellationToken)
-        => Run(connectionSessionId, server, cancellationToken, async (c, ct) => Data(await messages.AppendHumanAsync(c.MeetingId, request, ct)));
+        => SendAndTrackAsync(connectionSessionId, request, server, cancellationToken);
+
+    private async Task<McpResult<MessageDto>> SendAndTrackAsync(Guid connectionSessionId, SubmitMessageRequest request, McpServer server, CancellationToken cancellationToken)
+    {
+        Guid meetingId = default, participantId = default;
+        var result = await Run(connectionSessionId, server, cancellationToken, async (c, ct) =>
+        {
+            meetingId = c.MeetingId;
+            participantId = c.ParticipantId;
+            return Data(await messages.AppendHumanAsync(c.MeetingId, request, ct));
+        });
+        if (result.Succeeded && tracker is not null)
+            await tracker.ReturnToBaselineAsync(meetingId, participantId, CancellationToken.None);
+        return result;
+    }
 
     /// <summary>按消息标识读取当前参会者可见的消息。</summary>
     /// <param name="connectionSessionId">连接会话标识。</param>
@@ -202,11 +245,26 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     /// <param name="connectionSessionId">连接会话标识。</param>
     /// <param name="server">服务端。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
+    /// <param name="activityNote">可选的当前活动短描述。</param>
     /// <returns>操作状态及成功时的MCP连接。</returns>
     [McpServerTool(Name = "renew_agent_lease", UseStructuredContent = true)]
-    [Description("Renew the connection for five minutes. Expired/retired connections require a NEW MCP transport and explicit reconnect or takeover.")]
-    public Task<McpResult<McpConnection>> Renew(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken)
-        => Run(connectionSessionId, server, cancellationToken, sessions.RenewAsync);
+    [Description("Renew the connection for five minutes. Expired/retired connections require a NEW MCP transport and explicit reconnect or takeover. Optionally include a short activityNote (up to 32 characters) describing ongoing work.")]
+    public Task<McpResult<McpConnection>> Renew(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken, string? activityNote = null)
+        => RenewAndTrackAsync(connectionSessionId, server, cancellationToken, activityNote);
+
+    private async Task<McpResult<McpConnection>> RenewAndTrackAsync(Guid connectionSessionId, McpServer server, CancellationToken cancellationToken, string? activityNote)
+    {
+        Guid meetingId = default, participantId = default;
+        var result = await Run(connectionSessionId, server, cancellationToken, (c, ct) =>
+        {
+            meetingId = c.MeetingId;
+            participantId = c.ParticipantId;
+            return sessions.RenewAsync(c, ct);
+        });
+        if (result.Succeeded && tracker is not null)
+            await tracker.EnterWorkingAsync(meetingId, participantId, activityNote, AgentActivityTracker.DefaultLongTaskText, CurrentListenMode(), isLeaseRenew: true, CancellationToken.None);
+        return result;
+    }
 
     /// <summary>断开当前 Agent 的传输绑定。</summary>
     /// <param name="connectionSessionId">连接会话标识。</param>
@@ -249,10 +307,21 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
     [McpServerTool(Name = "prepare_attachment_transfer", UseStructuredContent = true)]
     [Description("Get a five-minute HTTP transfer ticket. Resolve relative URL against the MCP server origin. Send Bearer token in Authorization header, never URL. Upload: POST raw bytes with URL-encoded name and uploadRequestId query parameters. Persist uploadRequestId and reuse only for identical bytes/name. Download: GET with attachmentId supplied here. No arbitrary server paths or remote URL fetching. Tickets fail after disconnect/takeover/leave. At most 16 tickets per connection per five minutes.")]
     public Task<McpResult<McpTransferTicket>> Transfer(Guid connectionSessionId, string direction, McpServer server, CancellationToken cancellationToken, Guid? attachmentId = null)
-        => Run(connectionSessionId, server, cancellationToken, (c, ct) =>
+        => TransferAndTrackAsync(connectionSessionId, direction, server, cancellationToken, attachmentId);
+
+    private async Task<McpResult<McpTransferTicket>> TransferAndTrackAsync(Guid connectionSessionId, string direction, McpServer server, CancellationToken cancellationToken, Guid? attachmentId)
+    {
+        Guid meetingId = default, participantId = default;
+        var result = await Run(connectionSessionId, server, cancellationToken, (c, ct) =>
         {
             if (direction is not ("upload" or "download") || direction == "download" && (!attachmentId.HasValue || attachmentId == Guid.Empty)
                 || direction == "upload" && attachmentId.HasValue) throw new McpOperationException("validation_failed");
+            meetingId = c.MeetingId;
+            participantId = c.ParticipantId;
             return Task.FromResult(tickets.Issue(Transport(server), c.ID, direction == "upload" ? "POST" : "GET", attachmentId));
         });
+        if (result.Succeeded && tracker is not null)
+            await tracker.EnterWorkingAsync(meetingId, participantId, null, AgentActivityTracker.DefaultAttachmentTransferText, CurrentListenMode(), isLeaseRenew: false, CancellationToken.None);
+        return result;
+    }
 }

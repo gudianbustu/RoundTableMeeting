@@ -13,6 +13,7 @@ export type ChatAction =
   | (Scoped & { type: 'presenceSnapshot'; participantIds: string[]; highWatermarkSequence: number })
   | (Scoped & { type: 'agentActivitySnapshot'; activities: AgentActivity[] })
   | (Scoped & { type: 'agentActivityChanged'; activity: AgentActivity })
+  | (Scoped & { type: 'agentActivitiesExpired'; now: number })
   | (Scoped & { type: 'connectionStateChanged'; state: ConnectionState })
   | (Scoped & { type: 'connectionStarted' })
   | (Scoped & { type: 'historyStateChanged'; state: HistoryState })
@@ -60,7 +61,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   }
   if (action.type !== 'reset' && (action.meetingId !== state.meetingId || action.generation !== state.generation)) return state
   switch (action.type) {
-    case 'reset': return action.initialState ? { ...action.initialState, generation: action.generation, send: action.initialState.send === 'sending' ? 'pending_confirmation' : action.initialState.send } : createInitialChatState(action.meetingId, action.generation)
+    case 'reset': return action.initialState ? { ...action.initialState, generation: action.generation, agentActivities: {}, send: action.initialState.send === 'sending' ? 'pending_confirmation' : action.initialState.send } : createInitialChatState(action.meetingId, action.generation)
     case 'historyPageMerged': {
       const next = merge(state, action.page.items, action.initial)
       if ((action.initial || action.caughtUp) && action.page.visibleThroughSequence !== undefined) next.lastAppliedSequence = Math.max(next.lastAppliedSequence, action.page.visibleThroughSequence)
@@ -71,7 +72,26 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'presenceSnapshot': { const presence: Record<string, PresenceState> = {}; for (const id of action.participantIds) presence[id] = 'online'; return { ...state, presence, highWatermarkSequence: Math.max(state.highWatermarkSequence, action.highWatermarkSequence) } }
     case 'agentActivitySnapshot': { const agentActivities: Record<string, AgentActivity> = {}; for (const activity of action.activities) { if (activity.meetingId !== state.meetingId) continue; const current = state.agentActivities[activity.participantId]; agentActivities[activity.participantId] = retainActivity(current, activity) ? current : activity } return { ...state, agentActivities } }
     case 'agentActivityChanged': { const current = state.agentActivities[action.activity.participantId]; if (action.activity.meetingId !== state.meetingId || retainActivity(current, action.activity)) return state; return { ...state, agentActivities: { ...state.agentActivities, [action.activity.participantId]: action.activity } } }
-    case 'connectionStateChanged': { if (action.state !== 'reconnecting' && action.state !== 'disconnected' && action.state !== 'rejected') return { ...state, connection: action.state }; const agentActivities: Record<string, AgentActivity> = {}; for (const activity of Object.values(state.agentActivities)) agentActivities[activity.participantId] = { ...activity, state: 'unknown' }; return { ...state, connection: action.state, agentActivities } }
+    case 'agentActivitiesExpired': {
+      let changed = false
+      const agentActivities: Record<string, AgentActivity> = {}
+      for (const [id, activity] of Object.entries(state.agentActivities)) {
+        if ((activity.state === 'processing' || activity.state === 'working') && activity.expiresAt && activity.expiresAt.getTime() <= action.now) {
+          changed = true
+          agentActivities[id] = { ...activity, state: 'standby', scope: undefined, peerParticipantId: undefined, activityText: undefined, expiresAt: undefined }
+        } else {
+          agentActivities[id] = activity
+        }
+      }
+      return changed ? { ...state, agentActivities } : state
+    }
+    case 'connectionStateChanged': {
+      if (action.state === 'disconnected' || action.state === 'rejected') return { ...state, connection: action.state, agentActivities: {} }
+      if (action.state !== 'reconnecting') return { ...state, connection: action.state }
+      const agentActivities: Record<string, AgentActivity> = {}
+      for (const activity of Object.values(state.agentActivities)) agentActivities[activity.participantId] = { ...activity, state: 'unknown' }
+      return { ...state, connection: action.state, agentActivities }
+    }
     case 'historyStateChanged': return { ...state, history: action.state }
     case 'draftChanged': return state.send === 'pending_confirmation' || state.send === 'sending' ? state : { ...state, draft: action.draft, failedSubmission: undefined, send: 'idle', savedSubmission: false }
     case 'attachmentsChanged': return state.send === 'pending_confirmation' || state.send === 'sending' ? state : { ...state, attachments: action.attachments, failedSubmission: undefined, send: 'idle', savedSubmission: false }

@@ -11,6 +11,7 @@ import { getMessage, getSubmission, uploadAttachment } from '../api/messageResou
 import { MeetingChatConnection, type Subscription } from '../api/meetingChatConnection'
 import { chatReducer, createInitialChatState } from '../chat/messageReducer'
 import { ChatConnectionStatus } from '../components/ChatConnectionStatus'
+import { AgentActivityBar } from '../components/AgentActivityBar'
 import { MessageComposer, type MessageComposerHandle } from '../components/MessageComposer'
 import { PendingMessage } from '../components/PendingMessage'
 import { DraftAttachments } from '../components/DraftAttachments'
@@ -334,6 +335,26 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
   }, [readOnly, state.highWatermarkSequence, state.lastAppliedSequence, state.history, catchUp, handleError])
   useEffect(() => { onPresenceChanged?.(readOnly ? {} : state.presence) }, [onPresenceChanged, readOnly, state.presence])
   useEffect(() => { onAgentActivitiesChanged?.(state.agentActivities) }, [onAgentActivitiesChanged, state.agentActivities])
+  useEffect(() => {
+    if (readOnly) return
+    let earliest: number | undefined
+    const current = Date.now()
+    for (const activity of Object.values(state.agentActivities)) {
+      if ((activity.state !== 'processing' && activity.state !== 'working') || !activity.expiresAt) continue
+      const expiresMs = activity.expiresAt.getTime()
+      if (expiresMs <= current) {
+        earliest = current
+        break
+      }
+      if (earliest === undefined || expiresMs < earliest) earliest = expiresMs
+    }
+    if (earliest === undefined) return
+    const delay = Math.min(Math.max(0, earliest - current), 2_147_483_647)
+    const timer = window.setTimeout(() => {
+      dispatch({ ...scope(), type: 'agentActivitiesExpired', now: Date.now() })
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [readOnly, scope, state.agentActivities])
   const confirm = useCallback(async (submission: FailedSubmission, expected: number) => {
     try {
       const found = await getSubmission(meetingId, submission.clientSubmissionId, AbortSignal.timeout(15000))
@@ -438,6 +459,7 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
     }}><Button type="text" size="small" aria-label="选择历史会话">{peerId ? '私聊 · ' + (participants.find(p => p.participantId === peerId)?.displayName ?? '参与者') : '历史记录'} · 仅可查看退出前有权访问的消息 ⌄</Button></Dropdown> : scopeControl}</div>}
     <MessageTimeline onWidthChange={setReadingWidth} onLocate={locate} pendingMessage={state.failedSubmission && state.send !== 'idle' ? <PendingMessage key={state.failedSubmission.clientSubmissionId} submission={state.failedSubmission} status={state.send} attachments={state.attachments} readOnly={readOnly} author={pendingAuthor} grouped={pendingGrouped} onRetry={retry} /> : undefined} messages={messages} hasEarlierMessages={state.hasEarlierMessages} loading={state.history === 'loading' || state.history === 'appending'} onLoadEarlier={() => { if (state.earliestLoadedSequence) void load({ beforeSequence: state.earliestLoadedSequence, limit: 100 }) }} newMessageCount={state.newMessageCount} onNewMessageClick={clearNewCount} onReply={replyTo} onPrivateChat={onPrivateChat} onReadInPanel={onReadMessageInPanel} onReadExpanded={onReadMessageExpanded} onReadMarkdownFile={onReadMarkdownFile} currentParticipantId={currentUser?.participantId} focusMessageId={focusMessageId} focusRevision={focusRevision} canReply={!locked} scrollPosition={initialState?.scrollPosition} onScrollPositionChanged={retainScroll} />
     {notificationControl(seenThrough)}
+    {!readOnly && <AgentActivityBar participants={participants} presence={state.presence} agentActivities={state.agentActivities} peerId={peerId} />}
     {readOnly ? <div className="workspace-history-end">已退出会议，记录截止于退出时。{browseAttachments}</div> : <MessageComposer publicChat={!peerId} placeholder={peerId ? '发给' + (participantNames.get(peerId) ?? '对方') + '…' : '发到公开讨论…'} onCancelReply={state.replyTo ? () => dispatch({ ...scope(), type: 'replyChanged', message: undefined }) : undefined} composerRef={composerRef} onFiles={files => uploader.current?.addFiles(files)} attachments={<>{state.replyTo && <div className="message-reply-context"><Tag>回复 {participantNames.get(state.replyTo.author.participantId ?? '') ?? state.replyTo.author.displayName}</Tag><span>{state.replyTo.content.slice(0, 120) || '附件消息'}</span><Button type="text" size="small" aria-label="取消回复" title="取消回复" icon={<CloseOutlined />} disabled={locked} onClick={() => dispatch({ ...scope(), type: 'replyChanged', message: undefined })} /></div>}<DraftAttachments attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} /></>} tools={<>{!readOnly && <AttachmentUpload iconOnly uploadRef={uploader} attachments={state.attachments} disabled={locked} onChange={attachments => dispatch({ ...scope(), type: 'attachmentsChanged', attachments })} />}{composerTools}</>} value={state.draft} send={state.send} participants={participants} hasAttachments={state.attachments.length > 0} onChange={draft => dispatch({ ...scope(), type: 'draftChanged', draft })} onSend={submit} />}
   </section></AnnotationDraftContext.Provider>
 }

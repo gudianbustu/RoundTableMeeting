@@ -15,8 +15,9 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 /// <param name="mcp">用于处理当前 MCP 连接的会话服务。</param>
 /// <param name="accounts">账号集合。</param>
+/// <param name="activityTracker">纯内存 Agent 活动状态跟踪器。</param>
 [Authorize]
-public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null) : Hub
+public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null, AgentActivityTracker? activityTracker = null) : Hub
 {
     /// <summary>订阅会议实时事件并取得当前快照。</summary>
     /// <param name="meetingId">会议标识。</param>
@@ -49,7 +50,8 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         var online = presence.GetOnline(meetingId).Concat(accountMembers).Concat(mcp is null ? [] : await mcp.GetOnlineAsync(meetingId, cancellationToken)).Distinct().ToArray();
         if (becameOnline)
             await Clients.Group(Group(meetingId)).SendAsync("participantPresenceChanged", new ParticipantPresenceDto(result.Data.ParticipantId, "online", timeProvider.GetUtcNow()), cancellationToken);
-        return new MeetingChatSubscriptionDto(online, result.Data.HighWatermarkSequence, []);
+        var activities = activityTracker is null ? [] : activityTracker.GetSnapshot(meetingId, result.Data.ParticipantId);
+        return new MeetingChatSubscriptionDto(online, result.Data.HighWatermarkSequence, activities);
         }
         catch (Exception exception) when (exception is not HubException)
         {

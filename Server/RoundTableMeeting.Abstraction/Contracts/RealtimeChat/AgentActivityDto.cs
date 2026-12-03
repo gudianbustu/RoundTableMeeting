@@ -19,4 +19,12 @@ public sealed record AgentActivityDto(Guid MeetingId, Guid ParticipantId, string
     public DateTimeOffset? NextRetryAt { get; init; }
     /// <summary>连接处理方式。</summary>
     public string? ConnectionDisposition { get; init; }
+    /// <summary>活动状态作用域（public 或 private）。</summary>
+    public string? Scope { get; init; }
+    /// <summary>私聊活动对应的对端参会者标识。</summary>
+    public Guid? PeerParticipantId { get; init; }
+    /// <summary>当前活动的可选短描述或默认提示文案。</summary>
+    public string? ActivityText { get; init; }
+    /// <summary>处理或执行状态的自动衰减截止时间。</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }

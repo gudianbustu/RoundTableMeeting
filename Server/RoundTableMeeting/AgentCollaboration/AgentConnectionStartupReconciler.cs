@@ -11,12 +11,14 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="time">提供当前时间的时钟。</param>
 /// <param name="registry">Agent连接登记表。</param>
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
+/// <param name="activityTracker">纯内存 Agent 活动状态跟踪器。</param>
 public sealed class AgentConnectionStartupReconciler(
     IServiceScopeFactory scopes,
     AgentCollaborationOptions options,
     TimeProvider time,
     IAgentConnectionRegistry registry,
-    ILogger<AgentConnectionStartupReconciler> logger) : BackgroundService
+    ILogger<AgentConnectionStartupReconciler> logger,
+    AgentActivityTracker? activityTracker = null) : BackgroundService
 {
     /// <inheritdoc/>
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -63,5 +65,7 @@ public sealed class AgentConnectionStartupReconciler(
             }
             afterId = batch[^1].ID;
         }
+        if (activityTracker is not null)
+            await activityTracker.ExpireAsync(cancellationToken);
     }
 }

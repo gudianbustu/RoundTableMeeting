@@ -311,3 +311,58 @@ it('hides only the visible current-scope reminder while account counts are still
     bounds.mockRestore(); focus.mockRestore(); context.mockRestore(); store.dispose()
   }
 })
+
+it('renders AgentActivityBar between timeline and composer with scope isolation and expiresAt cleanup', async () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const editor = createRef<MessageComposerHandle>()
+  const participants = [
+    { participantId: 'me', displayName: 'Alice', type: 'human' as const, isCurrentUser: true, isCreator: true },
+    { participantId: 'agent-1', displayName: 'AgentOne', type: 'agent' as const, isCurrentUser: false, isCreator: false },
+    { participantId: 'agent-2', displayName: 'AgentTwo', type: 'agent' as const, isCurrentUser: false, isCreator: false },
+  ]
+  mocks.list.mockResolvedValue({ items: [], hasMoreBefore: false, hasMoreAfter: false })
+  render(<RealtimeChatRegion meetingId={id} composerRef={editor} participants={participants} />)
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1))
+  expect(screen.queryByText(/正在处理/)).toBeNull()
+
+  const conn = mocks.callbacks.at(-1)!
+  await act(async () => {
+    conn.onPresence('agent-1', 'online')
+    conn.onPresence('agent-2', 'online')
+    conn.onAgentActivity({
+      meetingId: id,
+      participantId: 'agent-1',
+      state: 'working',
+      scope: 'public',
+      activityText: '正在检索历史记录',
+      revision: 1,
+      changedAt: new Date(),
+    })
+    conn.onAgentActivity({
+      meetingId: id,
+      participantId: 'agent-2',
+      state: 'processing',
+      scope: 'private',
+      peerParticipantId: 'me',
+      revision: 2,
+      changedAt: new Date(),
+    })
+  })
+  expect(screen.getByText('AgentOne')).toBeInTheDocument()
+  expect(screen.getByText('正在检索历史记录')).toBeInTheDocument()
+  expect(screen.queryByText('AgentTwo')).toBeNull()
+
+  await act(async () => {
+    conn.onAgentActivity({
+      meetingId: id,
+      participantId: 'agent-1',
+      state: 'working',
+      scope: 'public',
+      activityText: '已过期的状态',
+      expiresAt: new Date(Date.now() - 1000),
+      revision: 3,
+      changedAt: new Date(),
+    })
+  })
+  await waitFor(() => expect(screen.queryByText('已过期的状态')).toBeNull())
+})

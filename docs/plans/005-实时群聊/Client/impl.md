@@ -31,3 +31,14 @@
 ## 新消息提示实施
 
 依据Client设计第9节实现独立提醒接收位置、按范围标记及本机隔离保存；接入既有SignalR回调和恢复补读，补齐公频/私聊切换提示、隐藏页面及失败重试。已实现并完成38文件195项前端回归、类型检查、生产构建与实际浏览器切换/离线补提醒/第三方隔离检查；测试结论维护于根testPlan。
+
+## Agent 活动状态临时胶囊实施
+
+依据[客户端设计第 10 节](design.md#10-agent-活动状态临时胶囊)与 [006 服务端契约](../../006-AI参会/Server/design.md#5-agent-活动状态推断内存态与推送契约)细化如下：
+
+1. **连接与状态合并**：完善 `meetingChatConnection.ts` 与 `chat/messageReducer.ts`，消费 `SubscribeMeeting` 初始 `agentActivities` 快照及 `"agentActivityChangedV1"` 增量推送；按 `revision` 丢弃乱序旧事件，切会或断开时清空本地活动态，并在前端按 `expiresAt` 做兜底定时清理，防止断网瞬间残留胶囊。
+2. **新增轻量胶囊组件 `AgentActivityBar.tsx`**：
+   - 挂载于 `RealtimeChatRegion.tsx` 中 `MessageTimeline` 下方、`MessageComposer` 正上方，外层标注 `aria-live="polite"`。
+   - **作用域过滤**：公开讨论视图仅筛选 `scope === 'public'` 且状态为 `processing`/`working` 的在线 Agent；私聊视图仅筛选 `scope === 'private' && participantId === peerId` 且处于 `processing`/`working` 的对象。
+   - **单人/多人呈现**：0 人时返回 `null`（高度 0，不占位）；1 人时显示小头像、名称、状态文案与三点呼吸动效；2 人及以上合并为单行胶囊（如前两名头像 + “A、B 等 N 位 Agent 正在处理…”），悬停或键盘聚焦以 `Popover` 展开各 Agent 各自状态。
+3. **视觉与回归验证**：保证胶囊出现/收起不遮挡消息流、不破坏 48px 底部跟随与阅读锚点；新增 `AgentActivityBar.test.tsx` 并更新 `messageReducer.test.ts` 与 `RealtimeChatRegion.test.tsx`，覆盖单人直显、多人折叠展开、公私聊隔离、`revision` 防倒退、TTL 兜底过期及窄屏无横向溢出。

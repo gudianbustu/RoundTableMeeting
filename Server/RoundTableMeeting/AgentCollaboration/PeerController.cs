@@ -21,20 +21,21 @@ public sealed class PeerController(PeerTransport peers) : ControllerBase
     {
         Response.Headers.CacheControl = "no-store";
         var local = MultiMeetingTools.ForRequest(HttpContext);
+        var listenMode = command.ListenMode ?? Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
         try
         {
             if (operation == "attend")
             {
                 if (string.IsNullOrWhiteSpace(command.DisplayName) || string.IsNullOrWhiteSpace(command.InvitationKey))
                     return BadRequest(new PeerTransport.PeerError("invalid_invitation"));
-                return new JsonResult(await local.Attend(command.MeetingCode, command.DisplayName, command.InvitationKey, ct, local.LocalSiteUrl), PeerJson.Options);
+                return new JsonResult(await local.AttendPeer(command.MeetingCode, command.DisplayName, command.InvitationKey, listenMode, ct), PeerJson.Options);
             }
             if (string.IsNullOrEmpty(command.Room)) return BadRequest(new PeerTransport.PeerError("invalid_room"));
             // Only a handle issued locally can be opened. This endpoint never forwards to a third site.
             var room = local.Local(command.Room);
             object value = operation switch
             {
-                "poll" => await room.Poll(ct),
+                "poll" => await room.Poll(ct, listenMode),
                 "stage_text_part" when command.Content is not null => await room.StageTextPart(command.DraftId, command.PartIndex, command.PartCount, command.TotalBytes, command.Content, ct),
                 "read_message_text" => await room.ReadMessageText(command.MessageId, command.OffsetBytes, command.LimitBytes, ct),
                 "submit_staged_text" when command.Destination is not null => await room.SubmitStagedText(command.DraftId, command.Destination,

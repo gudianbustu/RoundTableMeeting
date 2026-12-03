@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
 import { Avatar, Button, Collapse, Empty, Tag, Tooltip, Typography } from 'antd'
 import { EditOutlined, UserDeleteOutlined, MessageOutlined, UserAddOutlined } from '@ant-design/icons'
@@ -5,11 +6,82 @@ import './ParticipantList.css'
 import type { AgentActivity } from '../types/realtimeChat'
 import type { Participant } from '../types/meetingWorkspace'
 
+type ResolvedAgentStatus = {
+  kind: 'standby' | 'awaiting_wakeup' | 'processing' | 'working'
+  text: string
+}
+
+const MAX_TIMEOUT_MS = 2_147_483_647
+
+function resolveOnlineAgentStatus(
+  activity: AgentActivity | undefined,
+  currentUserId: string | undefined,
+  now: number,
+): ResolvedAgentStatus {
+  if (!activity) return { kind: 'standby', text: '正在待命' }
+  if (activity.scope === 'private' && activity.peerParticipantId !== currentUserId) {
+    return { kind: 'standby', text: '正在待命' }
+  }
+  const expired = Boolean(activity.expiresAt && activity.expiresAt.getTime() <= now)
+  if ((activity.state === 'processing' || activity.state === 'working') && expired) {
+    return { kind: 'standby', text: '正在待命' }
+  }
+  switch (activity.state) {
+    case 'awaiting_wakeup':
+      return { kind: 'awaiting_wakeup', text: '等待唤醒' }
+    case 'processing':
+      return { kind: 'processing', text: '正在处理…' }
+    case 'working':
+      return { kind: 'working', text: activity.activityText?.trim() || '正在处理长任务…' }
+    default:
+      return { kind: 'standby', text: '正在待命' }
+  }
+}
+
 /** 展示成员及其在线状态，并按传入的操作入口提供提及、私聊等成员操作。 */
-export function ParticipantList({ compact = false, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {} }: { compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
+export function ParticipantList({ compact = false, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {}, agentActivities = {} }: { compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    let earliest: number | undefined
+    const current = Date.now()
+    for (const participant of participants) {
+      if (participant.membershipState === 'left' || participant.type !== 'agent') continue
+      if (presence[participant.participantId] !== 'online') continue
+      const activity = agentActivities[participant.participantId]
+      if (!activity || (activity.state !== 'processing' && activity.state !== 'working') || !activity.expiresAt) continue
+      const expiresMs = activity.expiresAt.getTime()
+      if (expiresMs <= current) continue
+      if (earliest === undefined || expiresMs < earliest) earliest = expiresMs
+    }
+    if (earliest === undefined) return
+    const delay = Math.min(Math.max(0, earliest - current), MAX_TIMEOUT_MS)
+    const timer = window.setTimeout(() => setNow(Date.now()), delay)
+    return () => window.clearTimeout(timer)
+  }, [agentActivities, participants, presence, now])
+
   const members = participants.filter(p => p.membershipState !== 'left')
   const online = members.filter(p => presence[p.participantId] === 'online')
   const offline = members.filter(p => presence[p.participantId] !== 'online')
+  const currentUserId = members.find(p => p.isCurrentUser)?.participantId
+  const renderSubtitle = (participant: Participant) => {
+    const isOnline = presence[participant.participantId] === 'online'
+    if (participant.type === 'agent' && isOnline) {
+      const status = resolveOnlineAgentStatus(agentActivities[participant.participantId], currentUserId, now)
+      const label = <Typography.Text
+        type="secondary"
+        className="participant-activity-text"
+        tabIndex={status.kind === 'working' ? 0 : undefined}
+      >{status.text}</Typography.Text>
+      return <div className="participant-list-activity">
+        <span className={`participant-activity-dot is-${status.kind}`} aria-hidden="true" />
+        {status.kind === 'working' ? <Tooltip title={status.text}>{label}</Tooltip> : label}
+      </div>
+    }
+    if (compact) return null
+    return <div>
+      <Typography.Text type="secondary">{participant.type === 'agent' ? 'AI Agent' : '人类参与者'}</Typography.Text>
+    </div>
+  }
   const rows = (items: Participant[]) => <div className="participant-list-items">{items.map(participant => <div key={participant.participantId} className="participant-list-item">
     {participant.avatarUrl && participant.avatarColorSlot !== undefined
       ? <span className="rt-member-avatar"><AvatarImage src={participant.avatarUrl} colorSlot={participant.avatarColorSlot} fallback={Array.from(participant.displayName)[0]} /></span>
@@ -21,9 +93,7 @@ export function ParticipantList({ compact = false, onRemove, onEditNickname, onI
         {participant.isCurrentUser && <Tag className="participant-role-tag">我</Tag>}
         {participant.isCreator && <Tag className="participant-role-tag" color="gold">创建者</Tag>}
       </div>
-      {!compact && <div>
-        <Typography.Text type="secondary">{participant.type === 'agent' ? 'AI Agent' : '人类参与者'}</Typography.Text>
-      </div>}
+      {renderSubtitle(participant)}
     </div>
     <div className="participant-list-item-actions">
       {onRemove && !participant.isCurrentUser && !participant.isCreator && <Tooltip placement="topRight" title={`移除 ${participant.displayName}`}><Button type="text" danger size="small" aria-label={`移除 ${participant.displayName}`}

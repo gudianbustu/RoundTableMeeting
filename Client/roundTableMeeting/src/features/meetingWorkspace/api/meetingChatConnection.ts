@@ -6,14 +6,29 @@ export type Subscription = { onlineParticipantIds: string[]; highWatermarkSequen
 const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const isGuid = (value: unknown): value is string => typeof value === 'string' && guidPattern.test(value)
 
+const validActivityStates = new Set<AgentActivityState>([
+  'standby',
+  'awaiting_wakeup',
+  'processing',
+  'working',
+  'offline',
+  'waiting',
+  'blocked',
+  'disconnected',
+])
+
 /** 校验活动事件所属会议、参与者和时间，将未识别的状态映射为 unknown。 */
 export function mapAgentActivity(value: any): AgentActivity {
   const changedAt = new Date(value?.changedAt)
-  const state: AgentActivityState = ['waiting', 'processing', 'blocked', 'disconnected'].includes(value?.state) ? value.state : 'unknown'
+  const state: AgentActivityState = validActivityStates.has(value?.state) ? value.state : 'unknown'
   if (!isGuid(value?.meetingId) || !isGuid(value?.participantId) || Number.isNaN(changedAt.getTime())) throw new Error('invalid_agent_activity')
   if (!Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('invalid_agent_activity_revision')
   const nextRetryAt = value.nextRetryAt == null ? undefined : new Date(value.nextRetryAt)
   if (nextRetryAt && Number.isNaN(nextRetryAt.getTime())) throw new Error('invalid_agent_activity_retry_time')
+  const expiresAt = value?.expiresAt == null ? undefined : new Date(value.expiresAt)
+  if (expiresAt && Number.isNaN(expiresAt.getTime())) throw new Error('invalid_agent_activity_expires_at')
+  const scope = value?.scope === 'public' || value?.scope === 'private' ? value.scope : undefined
+  const activityText = typeof value?.activityText === 'string' ? value.activityText.trim() || undefined : undefined
   return {
     meetingId: value.meetingId, participantId: value.participantId, state,
     activeTaskId: isGuid(value?.activeTaskId) ? value.activeTaskId : undefined,
@@ -21,6 +36,10 @@ export function mapAgentActivity(value: any): AgentActivity {
     revision: value.revision, reason: typeof value.reason === 'string' ? value.reason : undefined,
     retryExhausted: typeof value.retryExhausted === 'boolean' ? value.retryExhausted : undefined,
     nextRetryAt, connectionDisposition: typeof value.connectionDisposition === 'string' ? value.connectionDisposition : undefined,
+    scope,
+    peerParticipantId: isGuid(value?.peerParticipantId) ? value.peerParticipantId : undefined,
+    activityText,
+    expiresAt,
   }
 }
 

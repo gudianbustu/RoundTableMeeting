@@ -3,7 +3,7 @@ export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnectin
 export type HistoryState = 'idle' | 'loading' | 'appending' | 'caughtUp' | 'error'
 export type SendState = 'idle' | 'sending' | 'failed' | 'pending_confirmation'
 export type PresenceState = 'online' | 'offline'
-export type AgentActivityState = 'waiting' | 'processing' | 'blocked' | 'disconnected' | 'unknown'
+export type AgentActivityState = 'standby' | 'awaiting_wakeup' | 'processing' | 'working' | 'offline' | 'waiting' | 'blocked' | 'disconnected' | 'unknown'
 
 export type MessageMention = { participantId: string; displayName: string; startOffset: number; length: number }
 export type MessageAuthor = { avatarUrl?: string; avatarColorSlot?: number; participantId?: string; kind: MessageAuthorKind; displayName: string }
@@ -18,6 +18,7 @@ export type PresenceSnapshot = { onlineParticipantIds: string[]; highWatermarkSe
 export type AgentActivity = {
   meetingId: string; participantId: string; state: AgentActivityState; activeTaskId?: string; failureCode?: string; changedAt: Date
   revision: number; reason?: string; retryExhausted?: boolean; nextRetryAt?: Date; connectionDisposition?: string
+  scope?: 'public' | 'private'; peerParticipantId?: string; activityText?: string; expiresAt?: Date
 }
 
 export type ChatScrollPosition = { atBottom: boolean; messageId?: string; offset?: number }

@@ -35,6 +35,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="accounts">账号集合。</param>
 /// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
 /// <param name="avatars">头像仓储。</param>
+/// <param name="tracker">纯内存 Agent 活动状态跟踪器。</param>
 public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IAgentCollaborationRepository agents, IUnitOfWork unitOfWork, AgentActivityTransactions transactions,
     IAgentConnectionRegistry registry, IAgentJoinCoordinator joins, IMeetingRealtimeGate gate,
@@ -42,7 +43,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     IAgentActivityService activity, TimeProvider time, IAgentJoinRateLimiter rateLimiter,
     IAgentRecoveryRepository recovery, IMeetingLifecycleRepository membershipLifecycle, IMessageVisibilityRepository visibility, IMeetingRealtimeTermination termination, RoundTableMeeting.RealtimeChat.MeetingPresenceRegistry presence,
     RoundTableMeeting.RealtimeChat.HumanAccountPresence accounts,
-    Microsoft.AspNetCore.SignalR.IHubContext<RoundTableMeeting.RealtimeChat.MeetingChatHub> hub, IAvatarRepository avatars)
+    Microsoft.AspNetCore.SignalR.IHubContext<RoundTableMeeting.RealtimeChat.MeetingChatHub> hub, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
 {
     /// <summary>租约秒数。</summary>
     public const int LeaseSeconds = 300;
@@ -77,9 +78,10 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         /// <param name="expectedRemovalEpoch">客户端记录的成员移除代次。</param>
         /// <param name="invitationDigest">邀请摘要值。</param>
         /// <param name="previousInvitationBinding">上一次邀请绑定。</param>
+        /// <param name="listenMode">可选监听模式（如 wakeup）。</param>
         /// <returns>MCP连接。</returns>
         public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
-        string joinMode, string? address, CancellationToken ct, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, string? invitationDigest = null, string? previousInvitationBinding = null)
+        string joinMode, string? address, CancellationToken ct, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, string? invitationDigest = null, string? previousInvitationBinding = null, string? listenMode = null)
     {
         if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect" or "takeover")) throw new McpOperationException("validation_failed");
         var name = MeetingParticipant.NormalizeDisplayName(displayName);
@@ -97,6 +99,8 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             var existing = (await participants.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == already.ParticipantId);
             if (already.MeetingId != meeting.ID || existing?.NormalizedDisplayName != name.ToUpperInvariant()) throw new McpOperationException("transport_already_bound");
             var connection = await ValidateAsync(transport, already.ConnectionSessionId, ct);
+            if (tracker is not null)
+                await tracker.EnterBaselineAsync(already.MeetingId, already.ParticipantId, listenMode, cancellationToken: CancellationToken.None);
             return await DescribeAsync(connection, existing, ct);
         }
         if (registry.ContainsTransport(transport)) throw new McpOperationException("new_transport_required");
@@ -139,7 +143,9 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         var registration = Registration(joined.Connection);
         if (!registry.TryActivate(transport, registration, previous)) throw new McpOperationException("new_transport_required");
         await participantLock.DisposeAsync(); shared.Dispose();
-        await NotifyAsync(meeting.ID, joined.Participant.ID);
+        var revision = await NotifyAsync(meeting.ID, joined.Participant.ID);
+        if (tracker is not null)
+            await tracker.EnterBaselineAsync(meeting.ID, joined.Participant.ID, listenMode, revision, CancellationToken.None);
         await hub.Clients.Group(RoundTableMeeting.RealtimeChat.MeetingChatHub.Group(meeting.ID)).SendAsync("membershipChanged", ct);
         return await DescribeAsync(joined.Connection, joined.Participant, ct);
     }
@@ -168,7 +174,13 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         using var identity = actor.Enter(r.MeetingId, r.ParticipantId);
         var result = await operation(connection, linked.Token);
         identity.Dispose(); await participantLock.DisposeAsync(); shared.Dispose();
-        if (notifyAfterOperation) { notifyAfterOperation = false; await NotifyAsync(r.MeetingId, r.ParticipantId); }
+        if (notifyAfterOperation)
+        {
+            notifyAfterOperation = false;
+            var revision = await NotifyAsync(r.MeetingId, r.ParticipantId);
+            if (tracker is not null)
+                await tracker.MarkOfflineAsync(r.MeetingId, r.ParticipantId, onlyIfNoWakeupChannel: false, minimumRevision: revision, CancellationToken.None);
+        }
         return result;
     }
 
@@ -234,6 +246,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             .SingleOrDefault(item => item.ID == expected.ParticipantId);
         if (participant is null) return false;
         await using var lease = await joins.AcquireAsync(expected.MeetingId, participant.NormalizedDisplayName, cancellationToken);
+        string? disconnectReason = null;
         var changed = await transactions.RunAsync(expected.MeetingId, async token =>
         {
             if (await meetings.FindActiveByIdAsync(expected.MeetingId, token) is null) return false;
@@ -250,6 +263,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (reason is null && connection.State == AgentConnectionState.Connected && connection.LeaseExpiresAtUtc <= now)
                 reason = "connection_lease_expired";
             if (reason is null) return false;
+            disconnectReason = reason;
             var fence = new AgentConnectionFence(expected.MeetingId, expected.ParticipantId, connection.ID,
                 connection.ConnectionGeneration, connection.BindingVersion, connection.McpTransportBinding);
             if (!await recovery.DisconnectAsync(fence, reason, now, token)) return false;
@@ -260,7 +274,12 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         registry.Retire(expected);
         await lease.DisposeAsync();
         shared.Dispose();
-        await NotifyAsync(expected.MeetingId, expected.ParticipantId);
+        var revision = await NotifyAsync(expected.MeetingId, expected.ParticipantId);
+        if (tracker is not null)
+        {
+            var onlyIfNoWakeup = string.Equals(disconnectReason, "connection_lease_expired", StringComparison.Ordinal);
+            await tracker.MarkOfflineAsync(expected.MeetingId, expected.ParticipantId, onlyIfNoWakeupChannel: onlyIfNoWakeup, minimumRevision: revision, CancellationToken.None);
+        }
         return true;
     }
 
@@ -299,17 +318,21 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             unitOfWork.RegisterEdit(c); unitOfWork.RegisterEdit(p); unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(p, operationId));
             return new MeetingMembershipDto(p.ID, "left", p.LeftThroughSequence, p.MembershipRevision);
         }, ct);
-        await termination.TerminateParticipantAsync(r.MeetingId, p.ID, CancellationToken.None);
+        using (tracker?.SuppressTerminationOffline(r.MeetingId, p.ID))
+            await termination.TerminateParticipantAsync(r.MeetingId, p.ID, CancellationToken.None);
         await participantLock.DisposeAsync(); exclusive.Dispose();
-        await NotifyAsync(r.MeetingId, p.ID);
+        var revision = await NotifyAsync(r.MeetingId, p.ID);
+        if (tracker is not null)
+            await tracker.MarkOfflineAsync(r.MeetingId, p.ID, onlyIfNoWakeupChannel: false, minimumRevision: revision, CancellationToken.None);
         return result;
     }
     private async Task<McpConnection> DescribeAsync(AgentConnectionSession c, MeetingParticipant p, CancellationToken ct, bool issueProof = true)
         => new(c.ID, c.MeetingId, p.ID, p.DisplayName, c.ConnectionGeneration, c.LeaseExpiresAtUtc, issueProof ? await lifecycle.IssueProofAsync(c.MeetingId, p.ID, ct) : null);
-    private async Task NotifyAsync(Guid meetingId, Guid participantId)
+    private async Task<long?> NotifyAsync(Guid meetingId, Guid participantId)
     {
         var snapshot = await activity.FindAsync(meetingId, participantId, CancellationToken.None);
         if (snapshot is not null) await notifier.NotifyAsync(snapshot, true, CancellationToken.None);
+        return snapshot?.Revision;
     }
     /// <summary>根据连接的当前代次和版本生成绑定登记。</summary>
     /// <param name="c">当前连接。</param>

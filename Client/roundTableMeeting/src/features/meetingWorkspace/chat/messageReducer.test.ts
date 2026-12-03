@@ -86,6 +86,51 @@ describe('chatReducer', () => {
     state = chatReducer(state, { ...scope, type: 'connectionStateChanged', state: 'reconnecting' })
     expect(state.agentActivities['33333333-3333-4333-8333-333333333333'].state).toBe('unknown')
   })
+
+  it('clears Agent activities on disconnect, rejection or meeting reset and expires stale processing states', () => {
+    const scope = { meetingId: '11111111-1111-4111-8111-111111111111', generation: 1 }
+    const agentId = '33333333-3333-4333-8333-333333333333'
+    const expiresAt = new Date('2026-09-05T01:03:00Z')
+    let state = createInitialChatState(scope.meetingId, scope.generation)
+    state = chatReducer(state, {
+      ...scope,
+      type: 'agentActivityChanged',
+      activity: {
+        meetingId: scope.meetingId,
+        participantId: agentId,
+        state: 'working',
+        scope: 'public',
+        activityText: '正在整理对比',
+        expiresAt,
+        revision: 5,
+        changedAt: new Date('2026-09-05T01:00:00Z'),
+      },
+    })
+    state = chatReducer(state, {
+      ...scope,
+      type: 'agentActivityChanged',
+      activity: {
+        meetingId: scope.meetingId,
+        participantId: agentId,
+        state: 'standby',
+        revision: 4,
+        changedAt: new Date('2026-09-05T01:01:00Z'),
+      },
+    })
+    expect(state.agentActivities[agentId]).toMatchObject({ state: 'working', activityText: '正在整理对比', revision: 5 })
+
+    state = chatReducer(state, { ...scope, type: 'agentActivitiesExpired', now: Date.parse('2026-09-05T01:02:59Z') })
+    expect(state.agentActivities[agentId].state).toBe('working')
+
+    state = chatReducer(state, { ...scope, type: 'agentActivitiesExpired', now: Date.parse('2026-09-05T01:03:00Z') })
+    expect(state.agentActivities[agentId]).toMatchObject({ state: 'standby', revision: 5, activityText: undefined, expiresAt: undefined })
+
+    const disconnected = chatReducer(state, { ...scope, type: 'connectionStateChanged', state: 'disconnected' })
+    expect(disconnected.agentActivities).toEqual({})
+
+    const reset = chatReducer(state, { type: 'reset', meetingId: scope.meetingId, generation: 2, initialState: state })
+    expect(reset.agentActivities).toEqual({})
+  })
 })
 
 it('locks reply, attachments and text while a submission is in flight', () => {

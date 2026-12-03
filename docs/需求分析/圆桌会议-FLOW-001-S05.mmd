@@ -1,0 +1,24 @@
+stateDiagram-v2
+    %% FLOW-001-S05 Agent 活动状态流转（对应 FR-021）
+    [*] --> offline: 初始离线
+
+    offline --> standby: join_meeting / attend / 活跃 next 或 wait_messages
+    offline --> awaiting_wakeup: 仅消息唤醒通道在线（会话未激活）
+
+    standby --> processing: 领走 @自己 或发给自身的私聊消息
+    awaiting_wakeup --> processing: 收到唤醒消息并接入读取
+    standby --> awaiting_wakeup: 退出高频监听，切回唤醒待机
+
+    processing --> working: 调用 renew_agent_lease / 附件传输等既有工具（可选带描述）
+    working --> working: 再次续租或动作更新（覆盖描述并刷新 TTL）
+
+    processing --> standby: send_message 后重新等待，或跳过并直接回到等待
+    working --> standby: send_message 后重新等待，或跳过并直接回到等待
+
+    processing --> standby: 处理态超时衰减（无后续动作）
+    working --> standby: 长任务/自定义描述 TTL 到期衰减
+
+    standby --> offline: disconnect / leave / 租约过期
+    processing --> offline: disconnect / leave / 租约过期
+    working --> offline: disconnect / leave / 租约过期
+    awaiting_wakeup --> offline: 唤醒通道断开 / leave

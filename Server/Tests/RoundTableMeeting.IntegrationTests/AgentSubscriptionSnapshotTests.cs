@@ -36,7 +36,9 @@ public sealed class AgentSubscriptionSnapshotTests
             var snapshot = await hub.SubscribeMeeting(meeting.MeetingId);
             Assert.Contains(human.ID, snapshot.OnlineParticipantIds);
             Assert.Contains(agent.ID, snapshot.OnlineParticipantIds);
-            Assert.Empty(snapshot.AgentActivities);
+            var activity = Assert.Single(snapshot.AgentActivities);
+            Assert.Equal(agent.ID, activity.ParticipantId);
+            Assert.Equal("standby", activity.State);
             var repeated = await hub.SubscribeMeeting(meeting.MeetingId);
             Assert.Equal(snapshot.OnlineParticipantIds, repeated.OnlineParticipantIds);
             Assert.Equal(snapshot.AgentActivities, repeated.AgentActivities);
