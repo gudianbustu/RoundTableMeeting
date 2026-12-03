@@ -12,10 +12,13 @@
 
 所有命令从仓库根目录 `E:\Project\GDB\RoundTableMeeting` 执行，服务端代码位于 `Server/`，客户端代码位于 `Client/roundTableMeeting/`，文档位于 `docs/`。源码不得放入 `docs/plans/`。
 
+插件框架的构建、只读状态往返与桌面验收见[插件实现方案](Plugin/impl.md)。
+
 本主题只交付：
 
 - 可启动的 ASP.NET Core 服务端。
 - 可启动的 Vite/React 客户端。
+- 共享插件面板、Codex 桌面入口和只读工作区工具。
 - SQLite 自动迁移和真实系统状态检查。
 - OpenAPI 3.0 HTTP 文档和可重复的 Kiota 生成链路。
 - ProblemDetails、Serilog、统一配置和基础日志关联。

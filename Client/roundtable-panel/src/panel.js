@@ -428,7 +428,16 @@ export function mount(root,bridge){
     footer.append(button('退出会议',async()=>{await action('leave');await go('home')}));main.append(footer);
   }
   async function draw(){
-    view=await action('state');main.replaceChildren();const site=view.sites.find(x=>x.url===view.site);
+    const snapshot=await action('state');
+    if(disposed)return;
+    view=snapshot;
+    main.replaceChildren();
+    if(view.readOnly){
+      main.append(el('h2','圆桌会议'),el('p','当前聊天 · '+view.thread),
+        el('p','读取时间 · '+new Date(view.readAt).toLocaleTimeString()),button('刷新状态',draw));
+      return;
+    }
+    const site=view.sites.find(x=>x.url===view.site);
     if(page==='settings')return settings(site);
     if(page==='site'){header('添加站点');return siteForm({})}
     if(view.meeting)return joined(view.meeting);
@@ -446,6 +455,7 @@ export function mount(root,bridge){
   },5000);
   const refresh=()=>{if(!document.hidden && page==='home' && !shadow.querySelector('dialog[open]'))run(draw)};
   document.addEventListener('visibilitychange',refresh);
+  main.append(button('重新读取状态',draw));
   run(draw);
   return ()=>{
     disposed=true;

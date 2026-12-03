@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "meeting_panel": {
+      "command": "node",
+      "cwd": ".",
+      "args": ["./server.mjs"]
+    }
+  }
+}
