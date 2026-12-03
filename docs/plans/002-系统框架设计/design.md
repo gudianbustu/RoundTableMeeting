@@ -18,13 +18,15 @@
 
 ## 2. 文档组成
 
-本主题按职责拆分为三份设计文档：
+本主题按职责拆分为四份设计文档：
 
 - 本文：保存系统框架的总体方向、跨端契约、运行方式、主题边界和可见验收结果。
 - [服务端设计](Server/design.md)：保存 .NET 解决方案、项目分层、依赖方向、领域持久化抽象、SQLite Repository、依赖注入、OpenAPI、错误响应、数据库迁移和服务端测试设计。
 - [客户端设计](Client/design.md)：保存 React/Vite 工程、feature 目录、共享组件、路由、Kiota Client、错误适配、系统状态页面、前端测试和构建设计。
 
-三份文档共同构成本主题的有效设计。具体实现步骤和验收用例后续分别写入 `impl.md` 和 `testPlan.md`，不在设计文档中保存实施日志。
+- [插件设计](Plugin/design.md)：五个宿主的 WebUI 承载证据、面板桥、安装包边界及接入判定。
+
+四份文档共同构成本主题的有效设计。具体实现步骤和验收用例后续分别写入 `impl.md` 和 `testPlan.md`，不在设计文档中保存实施日志。
 
 ## 3. 总体技术基线
 
@@ -69,11 +71,38 @@ RoundTableMeeting/
     Tests/
   Client/
     roundTableMeeting/
+    roundtable-panel/
+  plugins/
+    Codex/
+    DSH/
+    ZCode/
+    Antigravity/
+    WorkBuddy/
 ```
 
 服务端项目使用 C# 常见的帕斯卡命名。客户端项目和业务目录使用 JavaScript/TypeScript 常见的小驼峰命名。
 
 首版不创建没有明确职责的 `RoundTableMeeting.Infrastructure`。数据库技术实现归属具体数据库 Repository，ASP.NET Core 宿主技术归属启动项目；只有后续出现文件系统、外部服务、系统时钟、后台调度等具有独立适配边界的能力时，才新增 Infrastructure 或按能力命名的项目。
+
+### 4.1 宿主插件架构
+
+宿主能力与适配方案见[插件框架详细设计](Plugin/design.md)。
+
+五个 Harness 按宿主分别构建和安装插件。每个插件在自己的面板容器内挂载同一份圆桌 WebUI；会议网站工作台位于 `Client/roundTableMeeting/`，与嵌入宿主的插件面板是两个入口。
+
+| 目标目录 | 职责 |
+| --- | --- |
+| `Client/roundtable-panel/src/` | 共享 WebUI 的唯一源码。维护站点与身份选择、会议列表、入会与退会操作、连接状态和错误展示。通过面板桥读取状态和提交操作。 |
+| `plugins/Codex/`、`plugins/DSH/` | 分别维护 Codex 和 DeepSeek Harness 的插件清单、面板挂载与桥接、宿主运行期、原聊天投递及打包入口。 |
+| `plugins/ZCode/`、`plugins/Antigravity/`、`plugins/WorkBuddy/` | 按相同边界接入其他宿主。各宿主自行选择受支持的面板容器、后台生命周期和聊天接口。 |
+
+现有共享面板入口是 [panel.js](../../../Client/roundtable-panel/src/panel.js)，使用 `mount(root, bridge)` 挂载并返回视图清理函数。当前 [Codex 面板桥](../../../Client/roundtable-panel/codex/adapter.js) 和 [构建入口](../../../Client/roundtable-panel/build.mjs) 仍在面板工程内，构建目标是 `plugins/Codex/roundtable-meeting/panel.html`。上表规定后续宿主专属源码的归属。插件包可以内联或复制构建出的面板资源；面板业务修改回到共享源码，再构建各宿主产物。
+
+#### 框架验收与 EventBus 接入
+
+首期在 Codex 桌面打开共享 WebUI，通过面板桥读取当前聊天的工作区快照，验证主题、错误反馈、卸载与重开。预览使用共享源码；宿主桥在无活动会议时也能完成往返。其他宿主的能力调研作为后续设计依据。
+
+004 在这个基础上分别为[服务端](../004-EventBus事件总线/Server/design.md)、[会议 Web](../004-EventBus事件总线/Client/design.md)和[插件](../004-EventBus事件总线/Plugin/design.md)接入 EventBus。后台连接、事件路由和会话唤醒在 004 验收。
 
 ## 5. 跨端契约
 
