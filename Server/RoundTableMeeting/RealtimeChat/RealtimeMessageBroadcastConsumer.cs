@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Repositories;
@@ -15,7 +16,8 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="participants">会议中的参会身份及成员状态仓储。</param>
 /// <param name="presence">在线状态。</param>
 /// <param name="visibility">消息可见范围仓储。</param>
-/// <param name="mapper">映射器。</param>
+/// <param name="mapper">映射可见范围内的消息内容。</param>
+/// <param name="bus">根据已授权身份生成网页事件。</param>
 public sealed class RealtimeMessageBroadcastConsumer(
     IMessageRepository messages,
     IHubContext<MeetingChatHub> hub,
@@ -23,7 +25,7 @@ public sealed class RealtimeMessageBroadcastConsumer(
     IMeetingRealtimeGate realtimeGate,
     IMeetingRepository meetings,
     IMeetingParticipantRepository participants,
-    MeetingPresenceRegistry presence, IMessageVisibilityRepository visibility, VisibleMessageMapper mapper) : IMessageEventConsumer
+    MeetingPresenceRegistry presence, IMessageVisibilityRepository visibility, VisibleMessageMapper mapper, IEventBus bus) : IMessageEventConsumer
 {
     /// <inheritdoc/>
     public async Task ConsumeAsync(MessageAppendedEnvelope envelope, CancellationToken cancellationToken = default)
@@ -52,7 +54,8 @@ public sealed class RealtimeMessageBroadcastConsumer(
             var connections = presence.GetConnections(envelope.MeetingId, new HashSet<Guid> { projection.ParticipantId });
             if (connections.Count == 0) continue;
             var dto = await mapper.MapAsync(new(message, projection.Sequence), cancellationToken);
-            await hub.Clients.Clients(connections).SendAsync("messageAppended", dto, cancellationToken);
+            var delivery = bus.ProjectWebMessage(participant.ID, dto);
+            await hub.Clients.Clients(connections).SendAsync("meetingEvent", delivery, cancellationToken);
         }
         if (activityGroups.Count > 0)
             await notificationHub.Clients.Groups(activityGroups.ToArray()).SendAsync("meetingActivityChanged", new { message.MeetingId }, cancellationToken);

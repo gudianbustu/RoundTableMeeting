@@ -1,3 +1,4 @@
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -105,7 +106,7 @@ public sealed class SimpleMeetingTools
         return participant is not null && File.Exists(MemberCheckpoint(participant.ID)) ? MemberCheckpoint(participant.ID) : null;
     }
 
-    private async Task<T> Locked<T>(Func<State, IServiceProvider, Task<T>> work, CancellationToken ct, bool invited = false)
+    private async Task<T> Locked<T>(Func<State, IServiceProvider, Task<T>> work, CancellationToken ct, bool invited = false, bool confirmingLeave = false)
     {
         await gate.WaitAsync(ct);
         try
@@ -131,7 +132,10 @@ public sealed class SimpleMeetingTools
                     && !(participant.InviterUserId is null && inviterUserId == meeting.CreatorUserId))
                     throw new McpOperationException("inviter_mismatch");
                 var epoch = participant?.RemovalEpoch ?? 0;
-                if (!invited && (state.RemovalEpoch != epoch || roomEpoch.HasValue && roomEpoch != epoch))
+                // 只有执行过本次退会的旧句柄能重取回执；再次入会后所有旧句柄失效。
+                var retryingLeave = confirmingLeave && participant?.MembershipState == MeetingMembershipState.Left
+                    && (state.Left || state.Leaving.HasValue) && roomEpoch == state.RemovalEpoch && epoch == state.RemovalEpoch + 1;
+                if (!invited && !retryingLeave && (state.RemovalEpoch != epoch || roomEpoch.HasValue && roomEpoch != epoch))
                     throw new McpOperationException("membership_left");
                 if (invited && participant is not null && state.RemovalEpoch != epoch)
                 {
@@ -245,7 +249,10 @@ public sealed class SimpleMeetingTools
     /// <param name="DiscussionContext">讨论上下文。</param>
     /// <param name="NextWaitAttempt">下一次等待的建议编号。</param>
     /// <param name="Guide">需要宿主处理的参会指令。</param>
-    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null, string? Guide = null);
+    /// <param name="EventId">此接收身份的派生投递标识，供重试去重。</param>
+    /// <param name="Type">接收端事件类型。</param>
+    /// <param name="Purpose">接收端需要执行的处理。</param>
+    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null, string? Guide = null, Guid? EventId = null, string? Type = null, string? Purpose = null);
 
     internal Task<AgentControlReply> SyncPlugin(string mode, Guid? acknowledged, CancellationToken ct) =>
         Locked(async (state, services) =>
@@ -279,7 +286,11 @@ public sealed class SimpleMeetingTools
                 meetingId = c.MeetingId;
                 participantId = c.ParticipantId;
                 var participant = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token)).Single(p => p.ID == c.ParticipantId);
-                if (participant.AgentRequest == "leave") return new Delivery("leave_requested", Guide: "请调用 leave 退出当前会议。");
+                if (participant.AgentRequest == "leave" && participant.AgentRequestId is Guid requestId)
+                {
+                    var instruction = sp.GetRequiredService<IEventBus>().Project<LeaveRequested, LeaveInstruction>(new(c.MeetingId, requestId, c.ParticipantId), c.ParticipantId);
+                    return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
+                }
                 if (!s.Pending.HasValue) s.Cursor = Math.Max(s.Cursor, await sp.GetRequiredService<IMeetingDiscussionRepository>().InboxStartAsync(c.MeetingId, c.ParticipantId, token));
                 var page = await sp.GetRequiredService<IMessageHistoryService>().GetPageAsync(c.MeetingId, new(AfterSequence: s.Cursor, Limit: 25), token);
                 if (page.Data is null) throw new McpOperationException("history_unavailable");
@@ -325,7 +336,9 @@ public sealed class SimpleMeetingTools
                     var creator = meeting is not null && (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token))
                         .Any(p => p.ID == found.Author.ParticipantId && p.UserId == meeting.CreatorUserId);
                     delivered = found;
-                    return new Delivery("message", found, creator, DiscussionContext: context.Length > 0 ? context : null);
+                    var outbound = sp.GetRequiredService<IEventBus>().ProjectSessionMessage(c.ParticipantId, found);
+                    return new Delivery("message", outbound.Payload.Message, creator, DiscussionContext: context.Length > 0 ? context : null,
+                        Guide: outbound.Payload.Guide, EventId: outbound.EventId, Type: outbound.Type, Purpose: outbound.Payload.Purpose);
                 }
                 if (page.Data.Items.Count > 0) { s.Cursor = page.Data.Items[^1].Sequence; Save(s); }
                 return new Delivery(page.Data.HasMoreAfter ? "more" : "idle");
@@ -689,5 +702,5 @@ public sealed class SimpleMeetingTools
         s.Pending = null;
         Save(s);
         return "left";
-    }, ct);
+    }, ct, confirmingLeave: true);
 }

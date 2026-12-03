@@ -394,7 +394,7 @@ async function setupAgentActivityMocks(
         recipient: recipient ? { participantId: recipient.participantId, displayName: recipient.displayName } : undefined,
       })
       storedMessages.push(dto)
-      broadcast('messageAppended', dto)
+      broadcast('meetingEvent', { type: recipient ? 'AppendPrivateMessage' : 'AppendPublicMessage', eventId: crypto.randomUUID(), meetingId: dto.meetingId, visibleSequence: dto.sequence, payload: dto })
       return dto
     },
   }

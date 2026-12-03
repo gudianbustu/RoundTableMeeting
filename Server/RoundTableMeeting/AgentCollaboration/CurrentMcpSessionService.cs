@@ -1,3 +1,4 @@
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Application.Avatars;
 using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
@@ -316,7 +317,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             return new MeetingMembershipDto(p.ID, "left", p.LeftThroughSequence, p.MembershipRevision);
         }, ct);
         using (tracker?.SuppressTerminationOffline(r.MeetingId, p.ID))
-            await termination.TerminateParticipantAsync(r.MeetingId, p.ID, CancellationToken.None);
+            await termination.TerminateParticipantAsync(r.MeetingId, p.ID, ParticipantLeft.FactIdFor(r.MeetingId, p.ID, result.MembershipRevision), CancellationToken.None);
         await participantLock.DisposeAsync(); exclusive.Dispose();
         var revision = await NotifyAsync(r.MeetingId, p.ID);
         if (tracker is not null)

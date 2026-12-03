@@ -43,6 +43,50 @@ export function mapAgentActivity(value: any): AgentActivity {
   }
 }
 
+type WebMessageDelivery = {
+  eventId: string
+  type: string
+  meetingId: string
+  visibleSequence?: number
+  payload: unknown
+}
+
+/** 核对派生事件与消息的会议、可见范围和个人序号，再应用到聊天时间线。 */
+export function mapDeliveredMessage(event: WebMessageDelivery): ChatMessage {
+  const visibility = event.type === 'AppendPublicMessage' ? 'public'
+    : event.type === 'AppendPrivateMessage' ? 'private' : undefined
+  if (!visibility || !isGuid(event.eventId)) {
+    throw new Error('invalid_message_delivery')
+  }
+  const message = mapMessage(event.payload)
+  if (message.visibility !== visibility || message.meetingId !== event.meetingId || message.sequence !== event.visibleSequence) {
+    throw new Error('invalid_message_delivery')
+  }
+  return message
+}
+
+/** 将当前会议的授权指令交给对应的界面处理器。失败时调用方重新取得订阅水位。 */
+export function dispatchMeetingEvent(event: WebMessageDelivery, callbacks: ChatConnectionCallbacks) {
+  if (!isGuid(event.eventId)) throw new Error('invalid_meeting_delivery')
+  switch (event.type) {
+    case 'AppendPublicMessage':
+    case 'AppendPrivateMessage':
+      callbacks.onMessage(mapDeliveredMessage(event))
+      return
+    case 'UpdateParticipant':
+    case 'ShowRequestPending':
+    case 'CloseParticipation': {
+      const participantId = (event.payload as { participantId?: unknown } | null)?.participantId
+      if (!isGuid(participantId)) throw new Error('invalid_participant_delivery')
+      if (event.type === 'CloseParticipation') callbacks.onMembershipLeft?.(participantId)
+      else callbacks.onMembershipChanged?.()
+      return
+    }
+    default:
+      throw new Error('unknown_meeting_delivery')
+  }
+}
+
 function mapSubscription(value: any): Subscription {
   if (!Array.isArray(value?.agentActivities) || !Array.isArray(value?.onlineParticipantIds) || !Number.isSafeInteger(Number(value?.highWatermarkSequence))) throw new Error('invalid_chat_subscription')
   return { onlineParticipantIds: value.onlineParticipantIds.filter(isGuid), highWatermarkSequence: Number(value.highWatermarkSequence), agentActivities: value.agentActivities.map(mapAgentActivity) }
@@ -53,6 +97,7 @@ export class MeetingChatConnection {
   private readonly callbacks: ChatConnectionCallbacks
   private meetingId?: string
   private startPromise?: Promise<void>
+  private repairingDelivery = false
   private stopRequested = false
   constructor(callbacks: ChatConnectionCallbacks) {
     this.callbacks = callbacks
@@ -61,7 +106,25 @@ export class MeetingChatConnection {
     this.connection.on('membershipChanged', () => callbacks.onMembershipChanged?.())
     this.connection.on('meetingInformationChanged', () => callbacks.onInformationChanged?.())
     this.connection.on('participantRenamed', () => callbacks.onParticipantRenamed?.())
-    this.connection.on('messageAppended', value => callbacks.onMessage(mapMessage(value))); this.connection.on('participantPresenceChanged', (event: any) => callbacks.onPresence(event.participantId, event.state === 'online' ? 'online' : 'offline')); this.connection.on('agentActivityChangedV1', (value: any) => callbacks.onAgentActivity(mapAgentActivity(value))); this.connection.on('meetingDeleted', callbacks.onDeleted); this.connection.on('meetingDeleting', callbacks.onDeleted); this.connection.on('membershipLeft', (event?: { participantId?: unknown }) => callbacks.onMembershipLeft?.(isGuid(event?.participantId) ? event.participantId : undefined))
+    this.connection.on('meetingEvent', async (event: WebMessageDelivery) => {
+      const meetingId = this.meetingId
+      if (this.stopRequested || !meetingId || event?.meetingId !== meetingId) return
+      try {
+        dispatchMeetingEvent(event, callbacks)
+      } catch {
+        if (this.repairingDelivery) return
+        this.repairingDelivery = true
+        try {
+          const snapshot = await this.subscribe(meetingId)
+          if (!this.stopRequested && this.meetingId === meetingId) callbacks.onResubscribed?.(snapshot)
+        } catch {
+          if (!this.stopRequested && this.meetingId === meetingId) callbacks.onState('disconnected')
+        } finally {
+          this.repairingDelivery = false
+        }
+      }
+    })
+    this.connection.on('participantPresenceChanged', (event: any) => callbacks.onPresence(event.participantId, event.state === 'online' ? 'online' : 'offline')); this.connection.on('agentActivityChangedV1', (value: any) => callbacks.onAgentActivity(mapAgentActivity(value))); this.connection.on('meetingDeleted', callbacks.onDeleted); this.connection.on('meetingDeleting', callbacks.onDeleted)
   }
   private async subscribe(meetingId: string): Promise<Subscription> { return mapSubscription(await this.connection.invoke<Subscription>('SubscribeMeeting', meetingId)) }
   async start(meetingId: string): Promise<Subscription> {

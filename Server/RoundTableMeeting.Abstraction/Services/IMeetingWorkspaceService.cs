@@ -1,3 +1,4 @@
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
 namespace RoundTableMeeting.Abstraction.Services;
@@ -10,7 +11,7 @@ public interface IMeetingWorkspaceService
     /// <param name="action">期望的模式或退会操作。</param>
     /// <param name="ct">请求取消令牌。</param>
     /// <returns>请求是否已被接受。</returns>
-    Task<MeetingOperationStatus> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct);
+    Task<MeetingOperationResult<ParticipationDelivery>> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct);
     /// <summary>根据创建请求建立会议并登记创建者的参会身份。</summary>
     /// <param name="request">创建会议请求。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>

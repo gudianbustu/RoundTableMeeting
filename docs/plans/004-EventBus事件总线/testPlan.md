@@ -10,6 +10,10 @@
 
 浏览器用例从 Client/roundTableMeeting 运行 `pnpm exec playwright test publicMessageDelivery.spec.ts`。在开发环境使用隔离的 SQLite 测试库；用例按会议 ID 清理自己创建的会议。
 
-## 接入新总线后的验收
+## 从真实出口检查派生事件
 
-复跑上述用例，并在同一场会议中检查网页点名、目标会话 next、会话回复和网页上屏的完整往返。Web 展示和会话指引分别核对派生 eventId、授权范围、送达确认和断线补投。对同一会话输出，切换投递通道后检查 eventId 保持一致。现有业务基线验证用户可见结果，派生事件和确认需要从新总线的实际出口取证。
+[公屏点名联调](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts)在一场真实会议内通过网页身份点名，使用独立 MCP 客户端调用 next 两次，检查相同 eventId、ActionRequired、原消息标识和正文，然后调用 reply 并等待网页显示回复。双网页用例另外检查实际 SignalR 帧中的 AppendPublicMessage 和个人可见序号。
+
+[服务端实现范围](Server/impl.md)说明两种现有出口的恢复依据。[三身份私聊联调](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)检查收件人的消息帧和展示，并使用随后发出的公屏消息验证旁观者始终在线。[退会联调](../../../Client/roundTableMeeting/tests/e2e/leaveDelivery.spec.ts)在两个网页和原生 MCP 之间核验请求、指引、正式离开和网页更新。
+
+后续接入逐订阅送达确认与插件通道时，需额外模拟旧连接迟到确认、通道接管与派生事件重投。

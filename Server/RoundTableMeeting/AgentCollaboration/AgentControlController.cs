@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.RealtimeChat;
 using ModelContextProtocol;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Authentication;
@@ -48,9 +50,17 @@ public sealed class AgentControlController : ControllerBase
     {
         var result = await HttpContext.RequestServices.GetRequiredService<IMeetingWorkspaceService>()
             .RequestAgentActionAsync(meetingId, participantId, action, ct);
-        return result switch
+        if (result.Data is { } pending)
         {
-            MeetingOperationStatus.Accepted => Accepted(),
+            var presence = HttpContext.RequestServices.GetRequiredService<MeetingPresenceRegistry>();
+            var connections = presence.GetConnections(meetingId, new HashSet<Guid> { pending.ReceiverId });
+            if (connections.Count > 0)
+                await HttpContext.RequestServices.GetRequiredService<IHubContext<MeetingChatHub>>()
+                    .Clients.Clients(connections).SendAsync("meetingEvent", pending, ct);
+        }
+        return result.Status switch
+        {
+            MeetingOperationStatus.Accepted => result.Data is null ? Accepted() : Accepted(result.Data),
             MeetingOperationStatus.MeetingNotFound => NotFound(),
             MeetingOperationStatus.JoinConflict => Conflict(),
             MeetingOperationStatus.CreatorRequired => Forbid(),

@@ -1,3 +1,4 @@
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Application.Avatars;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
@@ -27,7 +28,7 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleService lifecycleService,
     IMeetingDiscussionRepository discussion,
     IResolvedMessageAppendCore appendCore,
-    IAvatarRepository avatars, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
+    IAvatarRepository avatars, IEventBus eventBus, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
     /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
@@ -319,24 +320,31 @@ public sealed class MeetingWorkspaceService(
     }
 
     /// <inheritdoc/>
-    public async Task<MeetingOperationStatus> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct)
+    public async Task<MeetingOperationResult<ParticipationDelivery>> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct)
     {
-        if (action is not ("wake" or "next" or "leave")) return MeetingOperationStatus.ValidationFailed;
-        if (currentUser.UserId is not Guid user) return MeetingOperationStatus.Unauthenticated;
-        return await transactionRunner.RunAsync(async tx =>
+        if (action is not ("wake" or "next" or "leave")) return new(MeetingOperationStatus.ValidationFailed);
+        if (currentUser.UserId is not Guid user) return new(MeetingOperationStatus.Unauthenticated);
+        return await transactionRunner.RunAsync<MeetingOperationResult<ParticipationDelivery>>(async tx =>
         {
             var meeting = await meetings.FindActiveByIdAsync(meetingId, tx);
-            if (meeting is null) return MeetingOperationStatus.MeetingNotFound;
+            if (meeting is null) return new(MeetingOperationStatus.MeetingNotFound);
             var members = await participants.ListAsync(meetingId, tx);
-            if (!members.Any(p => p.UserId == user && p.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined)) return MeetingOperationStatus.CreatorRequired;
+            var requester = members.SingleOrDefault(p => p.UserId == user && p.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined);
+            if (requester is null) return new(MeetingOperationStatus.CreatorRequired);
             var agent = members.SingleOrDefault(p => p.ID == participantId);
-            if (agent is null || !agent.CanManageAgent(user, meeting.CreatorUserId)) return MeetingOperationStatus.CreatorRequired;
-            if (agent.AgentRequest is not null) return agent.AgentRequest == action ? MeetingOperationStatus.Accepted : MeetingOperationStatus.JoinConflict;
-            if (action != "leave" && (agent.PluginMode is null || agent.PluginSeenAt is null ||
-                agent.PluginSeenAt < DateTimeOffset.UtcNow.AddSeconds(-75))) return MeetingOperationStatus.JoinConflict;
-            agent.RequestAgentAction(action);
-            unitOfWork.RegisterEdit(agent);
-            return MeetingOperationStatus.Accepted;
+            if (agent is null || !agent.CanManageAgent(user, meeting.CreatorUserId)) return new(MeetingOperationStatus.CreatorRequired);
+            if (agent.AgentRequest is not null && agent.AgentRequest != action) return new(MeetingOperationStatus.JoinConflict);
+            if (agent.AgentRequest is null)
+            {
+                if (action != "leave" && (agent.PluginMode is null || agent.PluginSeenAt is null ||
+                    agent.PluginSeenAt < DateTimeOffset.UtcNow.AddSeconds(-75))) return new(MeetingOperationStatus.JoinConflict);
+                agent.RequestAgentAction(action);
+                unitOfWork.RegisterEdit(agent);
+            }
+            var pending = action == "leave" && agent.AgentRequestId is Guid requestId
+                ? eventBus.Project<LeaveRequested, ParticipationDelivery>(new(meetingId, requestId, agent.ID, requester.ID), requester.ID)
+                : null;
+            return new(MeetingOperationStatus.Accepted, pending);
         }, ct);
     }
 
@@ -350,10 +358,12 @@ public sealed class MeetingWorkspaceService(
         var photos = await avatars.GetMeetingAsync(meeting.ID, cancellationToken);
         var names = all.Where(p => p.UserId.HasValue).ToDictionary(p => p.UserId!.Value, p => p.DisplayName);
         var current = all.Single(p => p.UserId == userId);
+        bool CanManage(MeetingParticipant member) => current.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined
+            && member.CanManageAgent(userId, meeting.CreatorUserId);
         var mapped = all.Select(p => new ParticipantDto(p.ID, p.DisplayName, ToParticipantKind(p.ParticipantType), p.UserId == userId, p.UserId == meeting.CreatorUserId, p.JoinedAtUtc) {
             InviterDisplayName = p.InviterUserId is Guid inviter ? names.GetValueOrDefault(inviter) : null,
-            CanManageAgent = current.MembershipState == RoundTableMeeting.Domain.Enums.MeetingMembershipState.Joined && p.CanManageAgent(userId, meeting.CreatorUserId),
-            PluginMode = p.PluginMode, AgentRequest = p.AgentRequest, PluginSeenAt = p.PluginSeenAt,
+            CanManageAgent = CanManage(p),
+            PluginMode = p.PluginMode, AgentRequest = p.AgentRequest == "leave" && !CanManage(p) ? null : p.AgentRequest, PluginSeenAt = p.PluginSeenAt,
             MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var permissions = Permissions(meeting, current);
         return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)

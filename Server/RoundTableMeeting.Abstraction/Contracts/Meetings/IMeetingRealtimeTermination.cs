@@ -17,5 +17,6 @@ public interface IMeetingRealtimeTermination
     /// <param name="meetingId">会议标识。</param>
     /// <param name="participantId">参会者标识。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
-    Task TerminateParticipantAsync(Guid meetingId, Guid participantId, CancellationToken cancellationToken = default);
+    /// <param name="factId">已提交的本次离场事实标识，重投时保持一致。</param>
+    Task TerminateParticipantAsync(Guid meetingId, Guid participantId, Guid factId, CancellationToken cancellationToken = default);
 }

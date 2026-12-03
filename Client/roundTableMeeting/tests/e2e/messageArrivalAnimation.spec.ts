@@ -119,7 +119,7 @@ async function setupRealtimeMocks(page: Page, initialItems: ReturnType<typeof ma
     pushFromOther(content: string) {
       if (!activeSocket) throw new Error('WebSocket not connected yet')
       const dto = makeDto(sequence++, otherId, 'bob', content)
-      activeSocket.send(JSON.stringify({ type: 1, target: 'messageAppended', arguments: [dto] }) + '\x1e')
+      activeSocket.send(JSON.stringify({ type: 1, target: 'meetingEvent', arguments: [{ type: 'AppendPublicMessage', eventId: crypto.randomUUID(), meetingId, visibleSequence: dto.sequence, payload: dto }] }) + '\x1e')
       return dto
     },
   }
