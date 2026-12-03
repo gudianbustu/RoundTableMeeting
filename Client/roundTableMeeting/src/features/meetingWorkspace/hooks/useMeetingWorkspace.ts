@@ -73,7 +73,9 @@ export function useMeetingWorkspace() {
           if (!previous.active.some(item => item.meetingId === id && item.name !== result.name)) return previous
           return { ...previous, active: previous.active.map(item => item.meetingId === id ? { ...item, name: result.name } : item) }
         })
+        return true
       }
+      return false
     }).catch(value => {
       if (!controller.signal.aborted && version === detailVersion.current) {
         const apiError = value as MeetingWorkspaceApiError
@@ -89,6 +91,7 @@ export function useMeetingWorkspace() {
           void loadList()
         }
       }
+      return false
     }).finally(() => {
       if (detailController.current === controller) { detailController.current = undefined; setDetailLoading(false) }
     })
@@ -116,7 +119,7 @@ export function useMeetingWorkspace() {
   const select = (id: string) => { setCreatedInvitation(undefined); setInvitation(undefined); navigate(`/meetings/${id}`) }
   const refresh = () => { void loadList(); if (routeId) void loadDetails(routeId) }
   const refreshDetails = useCallback(() => {
-    if (routeId && activeRoute.current === routeId) void loadDetails(routeId, true)
+    if (routeId && activeRoute.current === routeId) return loadDetails(routeId, true)
   }, [loadDetails, routeId])
   useEffect(() => {
     if (!routeId || details?.meetingId !== routeId || !details.canManageInvitation || invitation?.meetingId === routeId) return

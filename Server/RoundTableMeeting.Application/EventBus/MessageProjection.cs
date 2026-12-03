@@ -11,11 +11,13 @@ internal static class MessageProjection
 
     internal static MeetingDelivery<SessionPrompt> Session(MessageDto message, Guid participantId)
     {
-        var prompt = message.OptionalAgentResponse && message.Visibility == "public"
-            ? new SessionPrompt("OptionalResponse", "根据讨论内容决定是否接话，使用当前消息标识调用 reply 或 skip。", message)
-            : new SessionPrompt("ActionRequired", "处理收到的会议消息，使用当前消息标识调用 reply 或 skip。", message);
-        return Create(message, participantId, "SessionPromptDelivery", prompt);
+        var (purpose, guide) = SessionInstruction(message.OptionalAgentResponse && message.Visibility == "public");
+        return Create(message, participantId, "SessionPromptDelivery", new SessionPrompt(purpose, guide, message));
     }
+
+    internal static (string Purpose, string Guide) SessionInstruction(bool optional) => optional
+        ? ("OptionalResponse", "根据讨论内容决定是否接话，使用当前消息标识调用 reply 或 skip。")
+        : ("ActionRequired", "处理收到的会议消息，使用当前消息标识调用 reply 或 skip。");
 
     private static MeetingDelivery<T> Create<T>(MessageDto message, Guid participantId, string type, T payload)
         => new(MeetingDeliveryId.Create(message.MeetingId, message.MessageId, participantId, type),

@@ -1,7 +1,8 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import type { AgentActivity, AgentActivityState, ChatMessage, ConnectionState, PresenceState } from '../types/realtimeChat'
 import { mapMessage } from './listMessages'
-export type ChatConnectionCallbacks = { onState: (state: ConnectionState) => void; onMessage: (message: ChatMessage) => void; onPresence: (participantId: string, state: PresenceState) => void; onAgentActivity: (activity: AgentActivity) => void; onDeleted: () => void; onMembershipChanged?: () => void; onMembershipLeft?: (participantId?: string) => void; onInformationChanged?: () => void; onParticipantRenamed?: () => void; onResubscribed?: (subscription: Subscription) => void }
+import { createUuid } from '@/shared/utils/createUuid'
+export type ChatConnectionCallbacks = { onState: (state: ConnectionState) => void; onMessage: (message: ChatMessage) => void; onPresence: (participantId: string, state: PresenceState) => void; onAgentActivity: (activity: AgentActivity) => void; onDeleted: () => void; onMembershipChanged?: () => void | boolean | Promise<boolean>; onMembershipLeft?: (participantId?: string) => void; onInformationChanged?: () => void; onParticipantRenamed?: () => void; onResubscribed?: (subscription: Subscription) => void }
 export type Subscription = { onlineParticipantIds: string[]; highWatermarkSequence: number; agentActivities: AgentActivity[] }
 const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const isGuid = (value: unknown): value is string => typeof value === 'string' && guidPattern.test(value)
@@ -47,6 +48,7 @@ type WebMessageDelivery = {
   eventId: string
   type: string
   meetingId: string
+  deliveryGeneration?: string
   visibleSequence?: number
   payload: unknown
 }
@@ -79,7 +81,7 @@ export function dispatchMeetingEvent(event: WebMessageDelivery, callbacks: ChatC
       const participantId = (event.payload as { participantId?: unknown } | null)?.participantId
       if (!isGuid(participantId)) throw new Error('invalid_participant_delivery')
       if (event.type === 'CloseParticipation') callbacks.onMembershipLeft?.(participantId)
-      else callbacks.onMembershipChanged?.()
+      else return callbacks.onMembershipChanged?.()
       return
     }
     default:
@@ -93,6 +95,8 @@ function mapSubscription(value: any): Subscription {
 }
 /** 管理会议聊天的 SignalR 连接和会议订阅，通过回调将实时事件交给工作区。 */
 export class MeetingChatConnection {
+  private readonly subscriptionId = createUuid()
+  private registrationGenerations: (string | null)[] = [null]
   private readonly connection: HubConnection
   private readonly callbacks: ChatConnectionCallbacks
   private meetingId?: string
@@ -110,7 +114,10 @@ export class MeetingChatConnection {
       const meetingId = this.meetingId
       if (this.stopRequested || !meetingId || event?.meetingId !== meetingId) return
       try {
-        dispatchMeetingEvent(event, callbacks)
+        const applied = await dispatchMeetingEvent(event, callbacks)
+        if (applied !== false && event.deliveryGeneration) {
+          await this.connection.invoke('AcknowledgeEvent', this.subscriptionId, event.deliveryGeneration, event.eventId)
+        }
       } catch {
         if (this.repairingDelivery) return
         this.repairingDelivery = true
@@ -126,7 +133,22 @@ export class MeetingChatConnection {
     })
     this.connection.on('participantPresenceChanged', (event: any) => callbacks.onPresence(event.participantId, event.state === 'online' ? 'online' : 'offline')); this.connection.on('agentActivityChangedV1', (value: any) => callbacks.onAgentActivity(mapAgentActivity(value))); this.connection.on('meetingDeleted', callbacks.onDeleted); this.connection.on('meetingDeleting', callbacks.onDeleted)
   }
-  private async subscribe(meetingId: string): Promise<Subscription> { return mapSubscription(await this.connection.invoke<Subscription>('SubscribeMeeting', meetingId)) }
+  private async subscribe(meetingId: string): Promise<Subscription> {
+    const generation = this.connection.connectionId
+    // 请求可能已经登记成功，但响应随断线丢失。重连时依次核对本页尝试过的代次。
+    const candidates = [...this.registrationGenerations]
+    if (!candidates.includes(generation)) this.registrationGenerations.unshift(generation)
+    for (const [index, previous] of candidates.entries()) {
+      try {
+        const result = await this.connection.invoke<Subscription>('SubscribeMeeting', meetingId, this.subscriptionId, previous)
+        if (this.connection.connectionId === generation) this.registrationGenerations = [generation]
+        return mapSubscription(result)
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes('invalid_subscription') || index === candidates.length - 1) throw error
+      }
+    }
+    throw new Error('invalid_subscription')
+  }
   async start(meetingId: string): Promise<Subscription> {
     this.meetingId = meetingId
     this.stopRequested = false

@@ -1,6 +1,6 @@
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Application.Avatars;
-using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.Application.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Domain.AgentCollaboration;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
@@ -34,7 +34,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="termination">会议实时终止服务。</param>
 /// <param name="presence">在线状态。</param>
 /// <param name="accounts">账号集合。</param>
-/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="eventBus">从准入事实派生网页名单更新的总线。</param>
 /// <param name="avatars">头像仓储。</param>
 /// <param name="tracker">纯内存 Agent 活动状态跟踪器。</param>
 public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
@@ -44,7 +44,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     IAgentActivityService activity, TimeProvider time, IAgentJoinRateLimiter rateLimiter,
     IAgentRecoveryRepository recovery, IMeetingLifecycleRepository membershipLifecycle, IMessageVisibilityRepository visibility, IMeetingRealtimeTermination termination, RoundTableMeeting.RealtimeChat.MeetingPresenceRegistry presence,
     RoundTableMeeting.RealtimeChat.HumanAccountPresence accounts,
-    Microsoft.AspNetCore.SignalR.IHubContext<RoundTableMeeting.RealtimeChat.MeetingChatHub> hub, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
+    IEventBus eventBus, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
 {
     /// <summary>租约秒数。</summary>
     public const int LeaseSeconds = 300;
@@ -115,6 +115,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
             if (p is not null && p.InviterUserId != inviterUserId && !(p.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
+            var joiningMembership = p is null || p.MembershipState == MeetingMembershipState.Left;
             if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow(), inviterUserId); unitOfWork.RegisterAdd(p); }
             await avatars.SetAgentAsync(p.ID, signedAvatarUrl, token);
             await AvatarColors.ReserveAsync(avatars, p, signedAvatarUrl, token);
@@ -134,6 +135,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 old.ConnectionGeneration, old.BindingVersion, old.McpTransportBinding), next.ID, now, token))
                 throw new McpOperationException("connection_conflict");
             p.Rejoin(); unitOfWork.RegisterEdit(p);
+            if (joiningMembership) eventBus.Publish(new ParticipantJoined(p, await participants.ListAsync(meeting.ID, token)));
             next.Activate(1, now, LeaseSeconds); unitOfWork.RegisterAdd(next);
             cursor.AssignConnection(next, now); unitOfWork.RegisterEdit(cursor);
             return (Connection: next, Participant: p);
@@ -144,7 +146,6 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         var revision = await NotifyAsync(meeting.ID, joined.Participant.ID);
         if (tracker is not null)
             await tracker.EnterBaselineAsync(meeting.ID, joined.Participant.ID, listenMode, revision, CancellationToken.None);
-        await hub.Clients.Group(RoundTableMeeting.RealtimeChat.MeetingChatHub.Group(meeting.ID)).SendAsync("membershipChanged", ct);
         return await DescribeAsync(joined.Connection, joined.Participant, ct);
     }
 

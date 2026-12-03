@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -185,13 +186,38 @@ public sealed class SimpleMeetingTests
         var invalid = await host.CallToolAsync("reply", new Dictionary<string, object?> {
             ["room"] = a.Room, ["messageId"] = last.GetProperty("messageId").GetGuid(), ["content"] = "跨话题", ["replyToMessageId"] = discussion.GetProperty("messageId").GetGuid() }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(invalid.IsError);
+        async Task<Guid[]> PendingIds()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var sessions = scope.ServiceProvider.GetRequiredService<IEventBus>().Sessions;
+            var page = await sessions.ReadAsync(new(a.Id, a.Member, 0), TestContext.Current.CancellationToken);
+            return page.Deliveries.Select(row => row.Payload.Message.MessageId).ToArray();
+        }
+        var grouped = new[] { context.GetProperty("messageId").GetGuid(), last.GetProperty("messageId").GetGuid() };
+        Assert.Equal(grouped, await PendingIds());
         var decision = new Dictionary<string, object?> { ["room"] = a.Room, ["messageId"] = last.GetProperty("messageId").GetGuid(), ["content"] = "合并回复", ["replyToMessageId"] = context.GetProperty("messageId").GetGuid() };
         Assert.Equal("handled", await Call(host, "reply", decision));
         Assert.Equal("handled", await Call(host, "reply", decision));
+        Assert.Empty(await PendingIds());
         var combinedHistory = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{a.Id}/messages", cancellationToken: TestContext.Current.CancellationToken);
         var combined = Assert.Single(combinedHistory.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "合并回复");
         Assert.Equal(context.GetProperty("messageId").GetGuid(), combined.GetProperty("replyToMessageId").GetGuid());
         var held = (await Next(contributors[0])).GetProperty("message").GetProperty("messageId").GetGuid();
+        // 填满一批将被撤销的可选发言，下一条点名必须在同一次 next 内穿过空批次。
+        for (var index = 0; index < 8; index++)
+        {
+            using var withdrawn = await human.PostAsJsonAsync($"/api/meetings/{a.Id}/messages", new
+            {
+                visibility = "public", clientSubmissionId = Guid.NewGuid(), content = $"切换前的话题 {index}"
+            }, cancellationToken: TestContext.Current.CancellationToken);
+            withdrawn.EnsureSuccessStatusCode();
+        }
+        using var required = await human.PostAsJsonAsync($"/api/meetings/{a.Id}/messages", new
+        {
+            visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@同一个助手 继续处理",
+            mentionCandidates = new[] { new { participantId = a.Member, startOffset = 0, length = 6 } }
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        required.EnsureSuccessStatusCode();
         using var interrupted = await human.PutAsJsonAsync($"/api/meetings/{a.Id}/discussion-mode", new { mode = "directed" }, cancellationToken: TestContext.Current.CancellationToken);
         interrupted.EnsureSuccessStatusCode();
         using var reopened = await human.PutAsJsonAsync($"/api/meetings/{a.Id}/discussion-mode", new { mode = "free" }, cancellationToken: TestContext.Current.CancellationToken);
@@ -199,6 +225,11 @@ public sealed class SimpleMeetingTests
         var stale = new Dictionary<string, object?> { ["room"] = contributors[0], ["messageId"] = held, ["content"] = "过期回复" };
         Assert.Equal("discussion_ended", await Call(host, "reply", stale));
         Assert.Equal("discussion_ended", await Call(host, "reply", stale));
+        var retained = await Next(a.Room);
+        Assert.Equal("ActionRequired", retained.GetProperty("purpose").GetString());
+        Assert.Equal("@同一个助手 继续处理", retained.GetProperty("message").GetProperty("content").GetString());
+        Assert.Equal("handled", await Call(host, "reply", new() { ["room"] = a.Room,
+            ["messageId"] = retained.GetProperty("message").GetProperty("messageId").GetGuid(), ["content"] = "@Alice 已处理" }));
         using var fresh = await human.PostAsJsonAsync($"/api/meetings/{a.Id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "重开后的议题" }, cancellationToken: TestContext.Current.CancellationToken);
         fresh.EnsureSuccessStatusCode();
         foreach (var room in contributors.Append(a.Room))

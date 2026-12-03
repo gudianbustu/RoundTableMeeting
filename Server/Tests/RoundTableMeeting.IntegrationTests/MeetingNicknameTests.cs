@@ -119,7 +119,8 @@ public sealed class MeetingNicknameTests
         var sessions = replacementScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>();
         var replacementTransport = McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray());
         clock.Advance(TimeSpan.FromMinutes(6));
-        await sessions.JoinAsync(replacementTransport, second.Code, "Agent one", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar);
+        var inviter = await human.GetFromJsonAsync<JsonElement>("/api/auth/me", TestContext.Current.CancellationToken);
+        await sessions.JoinAsync(replacementTransport, second.Code, "Agent one", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar, inviterUserId: inviter.GetProperty("userId").GetGuid());
         clock.Advance(TimeSpan.FromMinutes(11));
         var stale = await client.CallToolAsync("list_participants", new Dictionary<string, object?> { ["room"] = other }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(stale.IsError);

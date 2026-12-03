@@ -33,13 +33,14 @@ public sealed class AgentSubscriptionSnapshotTests
         hub.Groups = new SubscriptionGroups();
         try
         {
-            var snapshot = await hub.SubscribeMeeting(meeting.MeetingId);
+            var tab = Guid.NewGuid();
+            var snapshot = await hub.SubscribeMeeting(meeting.MeetingId, tab, null);
             Assert.Contains(human.ID, snapshot.OnlineParticipantIds);
             Assert.Contains(agent.ID, snapshot.OnlineParticipantIds);
             var activity = Assert.Single(snapshot.AgentActivities);
             Assert.Equal(agent.ID, activity.ParticipantId);
             Assert.Equal("standby", activity.State);
-            var repeated = await hub.SubscribeMeeting(meeting.MeetingId);
+            var repeated = await hub.SubscribeMeeting(meeting.MeetingId, tab, null);
             Assert.Equal(snapshot.OnlineParticipantIds, repeated.OnlineParticipantIds);
             Assert.Equal(snapshot.AgentActivities, repeated.AgentActivities);
             Assert.Equal(snapshot.HighWatermarkSequence, repeated.HighWatermarkSequence);

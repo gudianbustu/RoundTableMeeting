@@ -9,6 +9,16 @@ namespace RoundTableMeeting.Application.EventBus;
 public sealed class MeetingEventBus(IServiceProvider services) : IEventBus, IScopedDependency<IEventBus>
 {
     /// <inheritdoc/>
+    public IWebEventSubscriptions Web => services.GetRequiredService<IWebEventSubscriptions>();
+
+    /// <inheritdoc/>
+    public ISessionEventSubscriptions Sessions => services.GetRequiredService<ISessionEventSubscriptions>();
+
+    /// <inheritdoc/>
+    public void Publish<TFact>(TFact fact) where TFact : MeetingEvent
+        => services.GetRequiredService<IEventPublisher<TFact>>().Publish(fact);
+
+    /// <inheritdoc/>
     public TOutput Project<TEvent, TOutput>(TEvent fact, Guid participantId) where TEvent : MeetingEvent
         => services.GetRequiredService<IEventHandler<TEvent, TOutput>>().Handle(fact, participantId);
 }

@@ -58,13 +58,14 @@ public sealed partial class AgentRecoveryMigrationTests
         user.InitializePasswordHash("test-hash");
         var meeting = Meeting.Create("Colors", null, user.ID, Now);
         var member = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Color", Now);
-        db.AddRange(user, meeting, member);
+        db.AddRange(user, meeting);
         await db.SaveChangesAsync(ct);
+        await LegacyMeetingParticipantSeed.InsertAsync(db, member);
         var avatars = new AvatarRepository(db);
         await avatars.SetAccountAsync(user.ID, "/first", ct);
         Assert.Equal(0, Assert.Single(await avatars.ListColorsAsync(meeting.ID, "/first", ct)).Slot);
 
-        await db.Database.MigrateAsync(ct);
+        await db.Database.MigrateAsync("20261130000100_AllocateAvatarColorsInDomain", ct);
         Assert.Equal(before.Length - 3, (await triggers.ToArrayAsync(ct)).Length);
         Assert.Equal(member.ID, Assert.Single(await avatars.ListColorsAsync(meeting.ID, "/first", ct)).ParticipantId);
         await avatars.SetAccountAsync(user.ID, "/second", ct);

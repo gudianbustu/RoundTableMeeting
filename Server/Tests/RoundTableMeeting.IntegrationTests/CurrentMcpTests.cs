@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Repository.Sqlite.Database;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -200,6 +203,10 @@ public sealed class CurrentMcpTests
         var recovered = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring"), joinMode = "reconnect" });
         Assert.Equal(joined.GetProperty("participantId").GetGuid(), recovered.GetProperty("participantId").GetGuid());
         Assert.Equal(2, recovered.GetProperty("connectionGeneration").GetInt64());
+        var participantId = recovered.GetProperty("participantId").GetGuid();
+        await using var scope = f.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+        Assert.Equal(1, await db.Set<MeetingJoinFact>().CountAsync(fact => fact.ParticipantId == participantId, TestContext.Current.CancellationToken));
     }    [Fact]
     public async Task FreeDiscussionIsCreatorControlledAndUsesTheModeWhenEachMessageWasSent()
     {

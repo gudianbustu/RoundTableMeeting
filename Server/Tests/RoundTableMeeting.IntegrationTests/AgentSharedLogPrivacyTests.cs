@@ -23,9 +23,9 @@ public sealed class AgentSharedLogPrivacyTests
     public async Task SubscriptionDependencyFailureDoesNotLogPrivateException()
     {
         var logger = new SharedPrivacyLogger<MeetingChatHub>();
-        using var hub = new MeetingChatHub(null!, null!, new SharedPrivacyGate(), TimeProvider.System, logger);
+        using var hub = new MeetingChatHub(null!, null!, new SharedPrivacyGate(), TimeProvider.System, logger, null!, null!, null!);
         hub.Context = new SubscriptionCaller(Guid.NewGuid());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeMeeting(Guid.NewGuid()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeMeeting(Guid.NewGuid(), Guid.NewGuid(), null));
         AssertPrivateLog(await logger.Written.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
     }
 

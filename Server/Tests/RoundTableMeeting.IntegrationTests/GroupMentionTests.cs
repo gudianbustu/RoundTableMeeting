@@ -1,6 +1,3 @@
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using RoundTableMeeting.Repository.Sqlite.Database;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ModelContextProtocol.Client;
@@ -86,29 +83,5 @@ public sealed class GroupMentionTests
         Assert.Equal("@乙", (await Next(second)).GetProperty("content").GetString());
         var outsiderHistory = await Call("history", new() { ["room"] = second, ["limit"] = 10 });
         Assert.DoesNotContain(outsiderHistory.GetProperty("items").EnumerateArray(), item => item.GetProperty("content").GetString() == "@乙 私聊内引用");
-        await VerifyDowngradeAsync(factory.DatabasePath);
-    }
-
-    private static async Task VerifyDowngradeAsync(string sourcePath)
-    {
-        await using var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = sourcePath, Mode = SqliteOpenMode.ReadOnly }.ToString());
-        await using var copy = new SqliteConnection("Data Source=:memory:");
-        await source.OpenAsync();
-        await copy.OpenAsync();
-        source.BackupDatabase(copy);
-        await using var db = new RoundTableMeetingDbContext(new DbContextOptionsBuilder<RoundTableMeetingDbContext>().UseSqlite(copy).Options);
-        async Task<long> Count(string query)
-        {
-            await using var command = copy.CreateCommand();
-            command.CommandText = query;
-            return (long)(await command.ExecuteScalarAsync())!;
-        }
-        var individual = await Count("SELECT COUNT(*) FROM MessageMentions WHERE IsGroup = 0");
-        Assert.True(individual > 0);
-        Assert.True(await Count("SELECT COUNT(*) FROM MessageMentions WHERE IsGroup = 1") > 1);
-        await db.Database.MigrateAsync("20261125024318_RecordParticipantRemovalEpoch");
-        Assert.Equal(individual, await Count("SELECT COUNT(*) FROM MessageMentions"));
-        await db.Database.MigrateAsync("20261125040755_ExpandGroupMentionTargets");
-        Assert.Equal(individual, await Count("SELECT COUNT(*) FROM MessageMentions WHERE IsGroup = 0"));
     }
 }

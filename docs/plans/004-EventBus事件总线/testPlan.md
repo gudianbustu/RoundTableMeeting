@@ -1,19 +1,11 @@
-# 事件总线首轮联调
+# 入会、重连与消息投递验收
 
-## 无插件的业务基线
-
-| 场景 | 操作与可观察结果 | 自动化入口 |
+| 场景 | 可观察结果 | 用例 |
 | --- | --- | --- |
-| 两个网页交换公屏消息 | 两个独立登录态进入同一场会议。Alice 在真实页面发送，Bob 的消息区自行显示消息；Bob 刷新后只看到一条。 | [双网页端到端测试](../../../Client/roundTableMeeting/tests/e2e/publicMessageDelivery.spec.ts) |
-| 会话领取与恢复 | 使用签名邀请入会，领取消息后恢复会话。再次领取返回相同消息标识；两次回复后网页历史只有一条回复。 | [原生 MCP 集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
-| 提交重试 | 相同提交标识、相同载荷返回既有业务结果；改变内容再用该标识提交应返回冲突。 | [公屏服务端契约测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/RealtimeChatContractTests.cs) |
+| 初次入会、重试、正式重入 | 创建者、人类和 Agent 发布的事实与本次成员修订一一对应；重复入会和连接恢复不新增事实；故意使目标写入失败时准入事务一并回滚。 | [入会事实与授权范围](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)、[网页接收入会更新](../../../Client/roundTableMeeting/tests/e2e/joinDelivery.spec.ts) |
+| 目标尚未调用 next | 提交点名后，在 SQLite 中检查目标会话项、用途和 ID，未被点名会话没有对应项；派生项写入失败不产生半条业务消息。 | [服务端投递与回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)、[会话待办](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
+| 浏览器重连与 MCP 领取 | 同一场会议、同一个网页订阅，实际断开 SignalR；在首次重连登记成功后丢弃订阅响应并再次断开，验证网页仍可接续原订阅。确认代次变化，提交点名；会话复用 room、重复领取同一 ID 并回复，网页接收和确认回复。 | [完整链路](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) |
+| 两个网页分别确认 | 第一个页面未确认时，其重连可重领；旧连接、其他身份、跳过当前项及未领取项的确认无法推进本页。另一个标签页可以拥有不同位置。 | [订阅隔离与恢复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/WebEventSubscriptionTests.cs) |
+| 公屏、私聊和退会交叉 | 公屏实时与历史合并；私聊旁观者只收到之后的公屏哨兵；离开前后权限按资格代次处理。 | [公屏](../../../Client/roundTableMeeting/tests/e2e/publicMessageDelivery.spec.ts)、[私聊](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)、[退会](../../../Client/roundTableMeeting/tests/e2e/leaveDelivery.spec.ts) |
 
-浏览器用例从 Client/roundTableMeeting 运行 `pnpm exec playwright test publicMessageDelivery.spec.ts`。在开发环境使用隔离的 SQLite 测试库；用例按会议 ID 清理自己创建的会议。
-
-## 从真实出口检查派生事件
-
-[公屏点名联调](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts)在一场真实会议内通过网页身份点名，使用独立 MCP 客户端调用 next 两次，检查相同 eventId、ActionRequired、原消息标识和正文，然后调用 reply 并等待网页显示回复。双网页用例另外检查实际 SignalR 帧中的 AppendPublicMessage 和个人可见序号。
-
-[服务端实现范围](Server/impl.md)说明两种现有出口的恢复依据。[三身份私聊联调](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)检查收件人的消息帧和展示，并使用随后发出的公屏消息验证旁观者始终在线。[退会联调](../../../Client/roundTableMeeting/tests/e2e/leaveDelivery.spec.ts)在两个网页和原生 MCP 之间核验请求、指引、正式离开和网页更新。
-
-后续接入逐订阅送达确认与插件通道时，需额外模拟旧连接迟到确认、通道接管与派生事件重投。
+Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQLite 开发库，保持真实后端、网页和 MCP 传输。插件显示和宿主投递由插件阶段单独验收。

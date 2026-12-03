@@ -280,7 +280,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
             subHub.Context = new TestHubCaller(userId);
             subHub.Clients = new DummyCallerClients();
             subHub.Groups = new DummyGroups();
-            try { return await subHub.SubscribeMeeting(meeting.MeetingId); }
+            try { return await subHub.SubscribeMeeting(meeting.MeetingId, Guid.NewGuid(), null); }
             finally { await subHub.UnsubscribeMeeting(); }
         }
 

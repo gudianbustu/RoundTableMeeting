@@ -1,5 +1,6 @@
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Application.Avatars;
+using RoundTableMeeting.Application.EventBus;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -72,6 +73,7 @@ public sealed class MeetingWorkspaceService(
             unitOfWork.RegisterAdd(AgentCollaborationBoundary.Create(meeting.ID));
             if (initiallyFree) unitOfWork.RegisterAdd(MeetingDiscussionChange.Create(meeting.ID, 0, true));
             unitOfWork.RegisterAdd(owner);
+            eventBus.Publish(new ParticipantJoined(owner, []));
             await AvatarColors.ReserveAsync(avatars, owner, await avatars.GetAccountAsync(userId, token), token);
             unitOfWork.RegisterAdd(newReceipt);
             return (MeetingOperationStatus.Created, meeting);
@@ -213,6 +215,7 @@ public sealed class MeetingWorkspaceService(
                     if (current.MembershipState == Domain.Enums.MeetingMembershipState.Left)
                     {
                         current.Rejoin();
+                        eventBus.Publish(new ParticipantJoined(current, await participants.ListAsync(meeting.ID, token)));
                         unitOfWork.RegisterEdit(current);
                         return (MeetingOperationStatus.Success, meeting);
                     }
@@ -222,6 +225,7 @@ public sealed class MeetingWorkspaceService(
                     return (MeetingOperationStatus.DisplayNameTaken, (Meeting?)null);
                 var member = MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow());
                 unitOfWork.RegisterAdd(member);
+                eventBus.Publish(new ParticipantJoined(member, await participants.ListAsync(meeting.ID, token)));
                 await AvatarColors.ReserveAsync(avatars, member, await avatars.GetAccountAsync(userId, token), token);
                 return (MeetingOperationStatus.Success, meeting);
             }, cancellationToken);
@@ -248,7 +252,11 @@ public sealed class MeetingWorkspaceService(
             if (meeting is null || member is null) return MeetingOperationStatus.MeetingNotFound;
             if (member.MembershipState != Domain.Enums.MeetingMembershipState.Left)
                 return rejoin ? MeetingOperationStatus.Success : MeetingOperationStatus.AlreadyMember;
-            if (rejoin) member.Rejoin();
+            if (rejoin)
+            {
+                member.Rejoin();
+                eventBus.Publish(new ParticipantJoined(member, await participants.ListAsync(meeting.ID, token)));
+            }
             else member.HideFromHistory();
             unitOfWork.RegisterEdit(member);
             return MeetingOperationStatus.Success;

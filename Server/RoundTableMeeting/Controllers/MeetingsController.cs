@@ -191,7 +191,6 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
 
     /// <summary>将参会身份加入会议。</summary>
     /// <param name="request">加入会议请求。</param>
-    /// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <returns>包含将参会身份加入会议结果的 HTTP 响应。</returns>
     [HttpPost("join")]
@@ -206,11 +205,9 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
     [ProducesResponseType(typeof(ApiProblemDetails), StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     [ProducesResponseType(typeof(ApiProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(ApiProblemDetails), StatusCodes.Status500InternalServerError, "application/problem+json")]
-    public async Task<IActionResult> Join(JoinMeetingRequest request, [FromServices] IHubContext<MeetingChatHub> hub, CancellationToken cancellationToken)
+    public async Task<IActionResult> Join(JoinMeetingRequest request, CancellationToken cancellationToken)
     {
         var result = await service.JoinAsync(request, cancellationToken);
-        if (result.Status == MeetingOperationStatus.Success && result.Data is not null)
-            await hub.Clients.Group(MeetingChatHub.Group(result.Data.MeetingId)).SendAsync("membershipChanged", cancellationToken);
         return result.Status switch
         {
             MeetingOperationStatus.Success => Ok(result.Data),
@@ -258,17 +255,14 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
     }
     /// <summary>恢复参会者的会议成员身份。</summary>
     /// <param name="meetingId">会议标识。</param>
-    /// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>包含恢复参会者的会议成员身份结果的 HTTP 响应。</returns>
     [HttpPost("{meetingId:guid}/rejoin")]
     [RequireBrowserOrigin(false)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> Rejoin(Guid meetingId, [FromServices] IHubContext<MeetingChatHub> hub, CancellationToken ct)
+    public async Task<IActionResult> Rejoin(Guid meetingId, CancellationToken ct)
     {
-        var result = await UpdateHistory(meetingId, true, ct);
-        if (result is NoContentResult) await hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("membershipChanged", ct);
-        return result;
+        return await UpdateHistory(meetingId, true, ct);
     }
 
     /// <summary>从用户的历史会议列表中隐藏会议。</summary>

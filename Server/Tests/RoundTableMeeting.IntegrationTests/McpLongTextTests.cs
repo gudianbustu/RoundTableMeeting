@@ -223,7 +223,7 @@ public sealed class McpLongTextTests
         var recoveryReply = new Dictionary<string, object?> { ["room"] = recoveryRoom, ["draftId"] = recoveryDraft,
             ["destination"] = "reply", ["messageId"] = turn.GetProperty("messageId").GetGuid() };
         var savedReply = await Call("submit_staged_text", recoveryReply);
-        // Restore the durable state at the crash boundary: database append committed, cursor acknowledgement not yet saved.
+        // Restore the durable state at the crash boundary: database append committed, checkpoint acknowledgement not yet saved.
         var handledState = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(checkpoint, TestContext.Current.CancellationToken))!;
         pendingState["Decision"] = handledState["LastDecision"]!.GetValue<string>();
         await File.WriteAllTextAsync(checkpoint, pendingState.ToJsonString(), TestContext.Current.CancellationToken);
@@ -243,7 +243,8 @@ public sealed class McpLongTextTests
         await using var replacementScope = site.Services.CreateAsyncScope();
         var sessions = replacementScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>();
         clock.Advance(TimeSpan.FromMinutes(6));
-        await sessions.JoinAsync(McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray()), code!, "Writer", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar);
+        var inviter = await human.GetFromJsonAsync<JsonElement>("/api/auth/me", TestContext.Current.CancellationToken);
+        await sessions.JoinAsync(McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray()), code!, "Writer", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar, inviterUserId: inviter.GetProperty("userId").GetGuid());
         Assert.True((await mcp.CallToolAsync("stage_text_part", part, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.True((await mcp.CallToolAsync("submit_staged_text", submit, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.True((await mcp.CallToolAsync("read_message_text", new Dictionary<string, object?> { ["room"] = a, ["messageId"] = publicId }, cancellationToken: TestContext.Current.CancellationToken)).IsError);

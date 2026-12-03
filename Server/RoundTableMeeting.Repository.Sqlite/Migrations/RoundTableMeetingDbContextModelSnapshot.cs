@@ -941,6 +941,31 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("MeetingDiscussionTurns", (string)null);
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.MeetingJoinFact", b =>
+                {
+                    b.Property<Guid>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MembershipRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.HasIndex("MeetingId", "ParticipantId", "MembershipRevision")
+                        .IsUnique();
+
+                    b.ToTable("MeetingJoinFacts", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.MeetingLeaveOperation", b =>
                 {
                     b.Property<Guid>("ID")
@@ -1347,6 +1372,46 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SessionInboxEntry", b =>
+                {
+                    b.Property<Guid>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Completed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Guide")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("RemovalEpoch")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("MessageId", "MeetingId");
+
+                    b.HasIndex("ParticipantId", "MeetingId");
+
+                    b.HasIndex("MeetingId", "ParticipantId", "RemovalEpoch", "Completed");
+
+                    b.ToTable("SessionInboxEntries", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.UserAccount", b =>
                 {
                     b.Property<Guid>("ID")
@@ -1384,6 +1449,77 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsUnique();
 
                     b.ToTable("UserAccounts", (string)null);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventSubscription", b =>
+                {
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ReceiverId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AppliedThrough")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ConnectionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MembershipRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("OfferedPosition")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MeetingId", "ReceiverId", "SubscriptionId");
+
+                    b.HasIndex("ReceiverId");
+
+                    b.ToTable("WebEventSubscriptions", (string)null);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventTarget", b =>
+                {
+                    b.Property<long>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ID")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MembershipRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ReceiverId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Position");
+
+                    b.HasIndex("ID")
+                        .IsUnique();
+
+                    b.HasIndex("ReceiverId");
+
+                    b.HasIndex("MeetingId", "ReceiverId", "MembershipRevision", "Position");
+
+                    b.ToTable("WebEventTargets", (string)null);
                 });
 
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AgentCollaborationBoundary", b =>
@@ -1627,6 +1763,21 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.MeetingJoinFact", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
+                        .WithMany()
+                        .HasForeignKey("MeetingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.MeetingLeaveOperation", b =>
                 {
                     b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
@@ -1743,6 +1894,41 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .HasForeignKey("ParticipantId", "MeetingId")
                         .HasPrincipalKey("ID", "MeetingId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SessionInboxEntry", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingMessage", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId", "MeetingId")
+                        .HasPrincipalKey("ID", "MeetingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId", "MeetingId")
+                        .HasPrincipalKey("ID", "MeetingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventSubscription", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiverId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventTarget", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiverId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

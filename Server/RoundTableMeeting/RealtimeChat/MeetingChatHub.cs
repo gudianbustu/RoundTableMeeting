@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Authentication;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
+using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.RealtimeChat;
 
@@ -13,16 +15,21 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="realtimeGate">会议实时并发访问控制。</param>
 /// <param name="timeProvider">提供当前时间的时钟。</param>
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
+/// <param name="bus">会议事件总线。</param>
+/// <param name="dispatcher">当前节点的推送连接。</param>
+/// <param name="visibility">授权消息快照水位。</param>
 /// <param name="mcp">用于处理当前 MCP 连接的会话服务。</param>
 /// <param name="accounts">账号集合。</param>
 /// <param name="activityTracker">纯内存 Agent 活动状态跟踪器。</param>
 [Authorize]
-public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null, AgentActivityTracker? activityTracker = null) : Hub
+public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, IEventBus bus, WebEventDispatcher dispatcher, IMessageVisibilityRepository visibility, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null, AgentActivityTracker? activityTracker = null) : Hub
 {
     /// <summary>订阅会议实时事件并取得当前快照。</summary>
     /// <param name="meetingId">会议标识。</param>
+    /// <param name="subscriptionId">页面实例标识，连接恢复时沿用。</param>
+    /// <param name="previousConnectionId">恢复时提供原连接代次。</param>
     /// <returns>会议聊天订阅。</returns>
-    public async Task<MeetingChatSubscriptionDto> SubscribeMeeting(Guid meetingId)
+    public async Task<MeetingChatSubscriptionDto> SubscribeMeeting(Guid meetingId, Guid subscriptionId, string? previousConnectionId)
     {
         try
         {
@@ -37,6 +44,11 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
             logger.LogWarning("Meeting chat subscription rejected. MeetingId: {MeetingId}, ConnectionId: {ConnectionId}, HubAuthenticated: {HubAuthenticated}, HubUserIdClaimPresent: {HubUserIdClaimPresent}, AuthorizationStatus: {AuthorizationStatus}", meetingId, Context.ConnectionId, Context.User?.Identity?.IsAuthenticated == true, Context.User?.FindFirst(AuthenticationConstants.ClaimType) is not null, result.Status);
             throw new HubException("meeting_not_found");
         }
+        var binding = new WebEventBinding(meetingId, result.Data.ParticipantId, subscriptionId, Context.ConnectionId);
+        if (subscriptionId == Guid.Empty || !await bus.Web.RegisterAsync(binding, previousConnectionId, cancellationToken))
+            throw new HubException("invalid_subscription");
+        // 注册后再读取快照水位，覆盖初始鉴权与登记之间提交的消息。
+        var highWater = await visibility.HighWatermarkAsync(meetingId, binding.ReceiverId, cancellationToken);
         var old = presence.Get(Context.ConnectionId);
         if (old is not null)
         {
@@ -51,7 +63,8 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         if (becameOnline)
             await Clients.Group(Group(meetingId)).SendAsync("participantPresenceChanged", new ParticipantPresenceDto(result.Data.ParticipantId, "online", timeProvider.GetUtcNow()), cancellationToken);
         var activities = activityTracker is null ? [] : activityTracker.GetSnapshot(meetingId, result.Data.ParticipantId);
-        return new MeetingChatSubscriptionDto(online, result.Data.HighWatermarkSequence, activities);
+        dispatcher.Attach(binding);
+        return new MeetingChatSubscriptionDto(online, highWater, activities);
         }
         catch (Exception exception) when (exception is not HubException)
         {
@@ -60,9 +73,23 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
         }
     }
 
+    /// <summary>确认已经由本页面处理的一项派生输出。</summary>
+    /// <param name="subscriptionId">本页面的订阅。</param>
+    /// <param name="generation">接收这项输出时的连接代次。</param>
+    /// <param name="eventId">已应用的派生标识。</param>
+    /// <returns>旧代次或越权确认返回假。</returns>
+    public Task<bool> AcknowledgeEvent(Guid subscriptionId, string generation, Guid eventId)
+    {
+        var binding = dispatcher.Find(Context.ConnectionId);
+        if (binding is null || binding.SubscriptionId != subscriptionId || binding.ConnectionId != generation)
+            return Task.FromResult(false);
+        return bus.Web.AcknowledgeAsync(binding, eventId, Context.ConnectionAborted);
+    }
+
     /// <summary>移除当前连接的会议订阅。</summary>
     public async Task UnsubscribeMeeting()
     {
+        dispatcher.Detach(Context.ConnectionId);
         var current = presence.Get(Context.ConnectionId);
         if (current is null) return;
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, Group(current.Value.MeetingId));
@@ -72,6 +99,7 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
     /// <inheritdoc/>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        dispatcher.Detach(Context.ConnectionId);
         var current = presence.Get(Context.ConnectionId);
         if (current is not null) await Groups.RemoveFromGroupAsync(Context.ConnectionId, Group(current.Value.MeetingId));
         presence.UnregisterImmediately(Context.ConnectionId);

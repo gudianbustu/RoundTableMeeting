@@ -215,6 +215,8 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddHostedService<MeetingDeletionRecoveryService>();
 
 		builder.Services.AddHostedService<MessageEventDispatcherService>();
+		builder.Services.AddSingleton<WebEventDispatcher>();
+		builder.Services.AddHostedService(sp => sp.GetRequiredService<WebEventDispatcher>());
 		builder.Services.AddSingleton<MeetingJoinRateLimiter>();
 		builder.Services.AddScoped<MeetingJoinRateLimitFilter>();
 		builder.Services.AddExceptionHandler<ApiExceptionHandler>();

@@ -45,7 +45,7 @@ export class MeetingChatCache {
 }
 
 export type ActiveChatScopeContext = { scope: 'public' | 'private'; peerParticipantId?: string; locate: (id: string) => Promise<void> }
-type ChatProps = { sessionCache?: ChatSessionCache; composerRef?: Ref<MessageComposerHandle>; composerTools?: ReactNode; meetingId: string; participants: Participant[]; readOnly?: boolean; onMeetingUnavailable?: () => void; onMeetingDetailsChanged?: () => void; onMembershipChanged?: () => void; onPresenceChanged?: (presence: Record<string, 'online' | 'offline'>) => void; onAgentActivitiesChanged?: (activities: Record<string, AgentActivity>) => void; onOpenAttachments?: () => void; onActiveScopeChanged?: (context: ActiveChatScopeContext) => void; onReadMessageInPanel?: (message: ChatMessage) => void; onReadMessageExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void }
+type ChatProps = { sessionCache?: ChatSessionCache; composerRef?: Ref<MessageComposerHandle>; composerTools?: ReactNode; meetingId: string; participants: Participant[]; readOnly?: boolean; onMeetingUnavailable?: () => void; onMeetingDetailsChanged?: () => void | Promise<boolean>; onMembershipChanged?: () => void; onPresenceChanged?: (presence: Record<string, 'online' | 'offline'>) => void; onAgentActivitiesChanged?: (activities: Record<string, AgentActivity>) => void; onOpenAttachments?: () => void; onActiveScopeChanged?: (context: ActiveChatScopeContext) => void; onReadMessageInPanel?: (message: ChatMessage) => void; onReadMessageExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void }
 /** 管理会议内公聊与私聊的选择、标签和聊天缓存，在切换会话时恢复对应的消息状态。 */
 export function RealtimeChatRegion(props: ChatProps) {
   const [selection, setSelection] = useState<Record<string, string | undefined>>(props.sessionCache?.selection ?? {})
@@ -182,7 +182,7 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
       onAgentActivity: activity => dispatch({ ...scoped(), type: 'agentActivityChanged', activity }),
       onInformationChanged: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
       onParticipantRenamed: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
-      onMembershipChanged: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
+      onMembershipChanged: () => expected === generation.current ? onMeetingDetailsChanged?.() : false,
       onMembershipLeft: participantId => {
         if (expected !== generation.current) return
         if (participantId && currentParticipantIdRef.current && participantId !== currentParticipantIdRef.current) onMeetingDetailsChanged?.()

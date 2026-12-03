@@ -1,3 +1,5 @@
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
+using RoundTableMeeting.Application.EventBus;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -16,7 +18,7 @@ namespace RoundTableMeeting.Application.RealtimeChat;
 public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IMessageRepository messages, IMessageVisibilityRepository visibility, IMeetingAttachmentRepository attachments,
     IUnitOfWork unitOfWork, IMeetingDiscussionRepository discussion, IMessageMentionParser parser, IMessageEventConsumerCatalog consumerCatalog,
-    RealtimeChatOptions options, TimeProvider timeProvider) : IResolvedMessageAppendCore
+    RealtimeChatOptions options, TimeProvider timeProvider, IEventBus bus) : IResolvedMessageAppendCore
 {
     /// <inheritdoc/>
     public Task<ResolvedMessageAppendResult> AppendAgentAsync(Guid meetingId, Guid participantId, string authorDisplayName,
@@ -119,13 +121,18 @@ public sealed class ResolvedMessageAppendCore(IMeetingRepository meetings, IMeet
             if (file is null || file.UploaderParticipantId != sender?.ID || file.State != "staged") throw new MeetingMessageAccessException("attachment_unavailable");
             file.Bind(message.ID, position); unitOfWork.RegisterEdit(file);
         }
+        MeetingDiscussionTurn? turn = null;
         if (sender is not null)
         {
-            if (scope == "public" && await discussion.ClassifyAsync(message, mentions.Count != 0 || hasGroupMention, request.StartsPublicTopic, ct, hasGroupMention && mentions.Count > 0) is { } turn)
-                unitOfWork.RegisterAdd(turn);
+            if (scope == "public")
+            {
+                turn = await discussion.ClassifyAsync(message, mentions.Count != 0 || hasGroupMention, request.StartsPublicTopic, ct, hasGroupMention && mentions.Count > 0);
+                if (turn is not null) unitOfWork.RegisterAdd(turn);
+            }
             foreach (var mention in mentions)
                 unitOfWork.RegisterAdd(MessageMention.Create(meetingId, message.ID, mention.ParticipantId, mention.DisplayName, mention.StartOffset, mention.Length, mention.IsGroup));
         }
+        bus.Publish(new MessageRecorded(message, roster, mentions, turn));
         var evt = MessageAppendedEvent.Create(meetingId, message.ID, sequence, message.CreatedAtUtc);
         unitOfWork.RegisterAdd(evt);
         foreach (var consumer in consumerCatalog.ConsumerNames) unitOfWork.RegisterAdd(MessageEventDelivery.Create(evt.ID, consumer, message.CreatedAtUtc));

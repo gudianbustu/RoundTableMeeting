@@ -37,10 +37,11 @@ public sealed class SimpleMeetingTools
         public Guid Binding { get; set; }
         public Guid Connection { get; set; }
         public DateTimeOffset RenewAfter { get; set; }
-        public long Cursor { get; set; }
         public Guid? Pending { get; set; }
-        public long PendingSequence { get; set; }
+        public Guid[] PendingEventIds { get; set; } = [];
+        public Guid[] AcknowledgeEventIds { get; set; } = [];
         public bool PendingGroupReplyRequired { get; set; }
+        public bool PendingOptional { get; set; }
         public Guid Submission { get; set; }
         public string? Decision { get; set; }
         public Guid? LastInterrupted { get; set; }
@@ -142,8 +143,7 @@ public sealed class SimpleMeetingTools
                     state = new State
                     {
                         PinnedParticipantId = state.PinnedParticipantId,
-                        RemovalEpoch = epoch,
-                        Cursor = await services.GetRequiredService<IMessageVisibilityRepository>().HighWatermarkAsync(meeting.ID, participant.ID, ct)
+                        RemovalEpoch = epoch
                     };
                 }
                 AdmissionEpoch = epoch;
@@ -199,14 +199,6 @@ public sealed class SimpleMeetingTools
             var member = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(meeting.ID, ct))
                 .SingleOrDefault(p => p.ID == stableId) ?? throw new McpOperationException("participant_not_found");
             currentName = member.DisplayName;
-        }
-        else
-        {
-            var meeting = await sp.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
-            var participant = meeting is null ? null : await sp.GetRequiredService<IMeetingParticipantRepository>()
-                .FindByNormalizedNameAsync(meeting.ID, name.ToUpperInvariant(), ct);
-            if (participant is not null)
-                s.Cursor = await sp.GetRequiredService<IMessageVisibilityRepository>().HighWatermarkAsync(meeting!.ID, participant.ID, ct);
         }
         McpConnection joined;
         try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, avatarUrl, resumeOnly ? s.Connection : null, s.RemovalEpoch, inviterUserId, listenMode); }
@@ -291,11 +283,14 @@ public sealed class SimpleMeetingTools
                     var instruction = sp.GetRequiredService<IEventBus>().Project<LeaveRequested, LeaveInstruction>(new(c.MeetingId, requestId, c.ParticipantId), c.ParticipantId);
                     return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
                 }
-                if (!s.Pending.HasValue) s.Cursor = Math.Max(s.Cursor, await sp.GetRequiredService<IMeetingDiscussionRepository>().InboxStartAsync(c.MeetingId, c.ParticipantId, token));
-                var page = await sp.GetRequiredService<IMessageHistoryService>().GetPageAsync(c.MeetingId, new(AfterSequence: s.Cursor, Limit: 25), token);
-                if (page.Data is null) throw new McpOperationException("history_unavailable");
-                if (s.Pending is Guid pending && page.Data.Items.Any(m => m.MessageId == pending && m.DiscussionInterrupted))
+                var sessions = sp.GetRequiredService<IEventBus>().Sessions;
+                var binding = new SessionEventBinding(c.MeetingId, c.ParticipantId, s.RemovalEpoch);
+                await FlushAcknowledgement(s, sessions, binding, token);
+                var page = await sessions.ReadAsync(binding, token);
+                var eligible = page.Deliveries;
+                if (s.Pending is Guid pending && !eligible.Any(entry => entry.Payload.Message.MessageId == pending && s.PendingEventIds.Contains(entry.EventId)))
                 {
+                    // A mode change can invalidate an in-flight turn. Preserve a reply that already committed.
                     if (s.Decision is not null && (await sp.GetRequiredService<IMessageLookupService>()
                         .GetSubmissionAsync(c.MeetingId, s.Submission, token)).Data?.Status == "saved")
                     {
@@ -303,45 +298,43 @@ public sealed class SimpleMeetingTools
                         s.LastDecision = s.Decision;
                     }
                     else s.LastInterrupted = pending;
-                    s.Cursor = s.PendingSequence;
                     s.Pending = null;
+                    s.PendingEventIds = [];
                     s.Decision = null;
                     Save(s);
                 }
-                var eligible = page.Data.Items.Where(m => m.Sequence > s.Cursor && m.IsForAgent(c.ParticipantId)).ToArray();
-                var found = eligible.FirstOrDefault();
-                if (found is not null)
+                if (eligible.Count == 0) return new Delivery(page.MayHaveMore ? "more" : "idle");
+
+                var first = eligible[0].Payload.Message;
+                var batch = eligible.Take(1).ToArray();
+                if (s.Pending.HasValue)
+                    batch = eligible.Where(entry => s.PendingEventIds.Contains(entry.EventId)).ToArray();
+                else if (eligible[0].Payload.Purpose == "OptionalResponse" && first.DiscussionTopicId.HasValue && first.MessageId != first.DiscussionTopicId)
                 {
-                    MessageDto[] context = [];
-                    if (found.OptionalAgentResponse && found.MessageId != found.DiscussionTopicId && found.DiscussionTopicId.HasValue)
-                    {
-                        var windowEnd = found.CreatedAt.AddMilliseconds(750);
-                        if (!s.Pending.HasValue && sp.GetRequiredService<TimeProvider>().GetUtcNow() < windowEnd)
-                            return new Delivery("idle");
-                        var batch = eligible.TakeWhile(m => m.OptionalAgentResponse && m.DiscussionTopicId == found.DiscussionTopicId
-                            && m.CreatedAt <= windowEnd && (!s.Pending.HasValue || m.Sequence <= s.PendingSequence)).Take(4).ToArray();
-                        context = batch[..^1];
-                        found = batch[^1];
-                    }
-                    if (s.Pending != found.MessageId)
-                    {
-                        s.Pending = found.MessageId;
-                        s.PendingSequence = found.Sequence;
-                        s.PendingGroupReplyRequired = !found.OptionalAgentResponse && found.Mentions.Any(m => m.IsGroup && m.ParticipantId == c.ParticipantId);
-                        s.Submission = Guid.NewGuid();
-                        s.Decision = null;
-                        Save(s);
-                    }
-                    var meeting = await sp.GetRequiredService<IMeetingRepository>().FindActiveByIdAsync(c.MeetingId, token);
-                    var creator = meeting is not null && (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token))
-                        .Any(p => p.ID == found.Author.ParticipantId && p.UserId == meeting.CreatorUserId);
-                    delivered = found;
-                    var outbound = sp.GetRequiredService<IEventBus>().ProjectSessionMessage(c.ParticipantId, found);
-                    return new Delivery("message", outbound.Payload.Message, creator, DiscussionContext: context.Length > 0 ? context : null,
-                        Guide: outbound.Payload.Guide, EventId: outbound.EventId, Type: outbound.Type, Purpose: outbound.Payload.Purpose);
+                    var windowEnd = first.CreatedAt.AddMilliseconds(750);
+                    if (sp.GetRequiredService<TimeProvider>().GetUtcNow() < windowEnd) return new Delivery("idle");
+                    batch = eligible.TakeWhile(entry => entry.Payload.Purpose == "OptionalResponse"
+                        && entry.Payload.Message.DiscussionTopicId == first.DiscussionTopicId
+                        && entry.Payload.Message.CreatedAt <= windowEnd).Take(4).ToArray();
                 }
-                if (page.Data.Items.Count > 0) { s.Cursor = page.Data.Items[^1].Sequence; Save(s); }
-                return new Delivery(page.Data.HasMoreAfter ? "more" : "idle");
+                var entry = batch[^1];
+                var found = entry.Payload.Message;
+                if (!s.Pending.HasValue)
+                {
+                    s.Pending = found.MessageId;
+                    s.PendingEventIds = batch.Select(entry => entry.EventId).ToArray();
+                    s.PendingOptional = entry.Payload.Purpose == "OptionalResponse";
+                    s.PendingGroupReplyRequired = !s.PendingOptional && found.Mentions.Any(m => m.IsGroup && m.ParticipantId == c.ParticipantId);
+                    s.Submission = Guid.NewGuid();
+                    s.Decision = null;
+                    Save(s);
+                }
+                var meeting = await sp.GetRequiredService<IMeetingRepository>().FindActiveByIdAsync(c.MeetingId, token);
+                var creator = meeting is not null && (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token))
+                    .Any(p => p.ID == found.Author.ParticipantId && p.UserId == meeting.CreatorUserId);
+                delivered = found;
+                return new Delivery("message", found, creator, DiscussionContext: batch.Length > 1 ? batch[..^1].Select(entry => entry.Payload.Message).ToArray() : null,
+                    Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
             }, ct);
             if (tracker is not null)
             {
@@ -352,6 +345,36 @@ public sealed class SimpleMeetingTools
             }
             return outcome;
         }, ct);
+
+    // Persist the decision first. A crash before the idempotent database acknowledgement is repaired on retry.
+    private void FinishPending(State state)
+    {
+        state.AcknowledgeEventIds = state.PendingEventIds;
+        state.PendingEventIds = [];
+        state.Pending = null;
+        state.Decision = null;
+        Save(state);
+    }
+
+    private async Task FlushAcknowledgement(State state, ISessionEventSubscriptions sessions, SessionEventBinding binding, CancellationToken ct)
+    {
+        if (state.AcknowledgeEventIds.Length == 0) return;
+        await sessions.CompleteAsync(binding, state.AcknowledgeEventIds, ct);
+        state.AcknowledgeEventIds = [];
+        Save(state);
+    }
+
+    private async Task FlushConnectedAcknowledgement(State state, IServiceProvider services, CancellationToken ct)
+    {
+        if (state.AcknowledgeEventIds.Length == 0) return;
+        await Connect(state, services, ct);
+        await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection, async (connection, token) =>
+        {
+            var binding = new SessionEventBinding(connection.MeetingId, connection.ParticipantId, state.RemovalEpoch);
+            await FlushAcknowledgement(state, services.GetRequiredService<IEventBus>().Sessions, binding, token);
+            return true;
+        }, ct);
+    }
 
     internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, CancellationToken ct)
     {
@@ -545,6 +568,7 @@ public sealed class SimpleMeetingTools
     private Task<string> Handle(Guid messageId, string? content, Guid[]? attachmentIds, CancellationToken ct, Guid? replyToMessageId = null, Guid? draftId = null) => Locked(async (s, sp) =>
     {
         RequireActive(s);
+        await FlushConnectedAcknowledgement(s, sp, ct);
         var target = replyToMessageId ?? messageId;
         var decision = draftId.HasValue ? JsonSerializer.SerializeToUtf8Bytes(new { draftId, attachmentIds, target })
             : target == messageId ? JsonSerializer.SerializeToUtf8Bytes(new { content, attachmentIds })
@@ -576,7 +600,7 @@ public sealed class SimpleMeetingTools
             {
                 replayMeetingId = c.MeetingId;
                 replayParticipantId = c.ParticipantId;
-                // A retry may arrive after other deliveries. Only replay a durable receipt, without touching the cursor.
+                // A retry may arrive after other deliveries. Only replay its durable receipt.
                 var existing = await sp.GetRequiredService<IMessageRepository>().FindBySubmissionAsync(c.MeetingId, c.ParticipantId, submittedDraft, token);
                 if (existing is null)
                 {
@@ -594,64 +618,65 @@ public sealed class SimpleMeetingTools
         Guid? publishedId = null;
         if (s.Decision is not null && s.Decision != digest) throw new McpOperationException("decision_already_in_progress");
         await Connect(s, sp, ct, resumeOnly: draftId.HasValue);
-        if (content is not null)
+        s.Decision = digest;
+        Save(s);
+        var accepted = await sp.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(s), s.Connection, async (c, token) =>
         {
-            s.Decision = digest;
-            Save(s);
-            var accepted = await sp.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(s), s.Connection, async (c, token) =>
+            if (content is null)
             {
-                if (target != messageId)
-                {
-                    var discussion = sp.GetRequiredService<IMeetingDiscussionRepository>();
-                    var pending = await discussion.FindTurnAsync(messageId, token);
-                    var quoted = await discussion.FindTurnAsync(target, token);
-                    if (pending?.Optional != true || quoted?.Optional != true || pending.MeetingId != c.MeetingId
-                        || quoted.MeetingId != c.MeetingId || pending.TopicId != quoted.TopicId)
-                    {
-                        s.Decision = null;
-                        Save(s);
-                        throw new McpOperationException("invalid_reply_target");
-                    }
-                }
-                MessageOperationResult<MessageDto> sent;
-                try
-                {
-                    sent = await PublishReply(c, token);
-                }
-                catch
+                if (!s.PendingOptional) return true;
+                var discussion = sp.GetRequiredService<IMeetingDiscussionRepository>();
+                var turn = await discussion.FindTurnAsync(messageId, token);
+                return turn?.Optional != true || !await discussion.WasInterruptedAsync(c.MeetingId, turn.Sequence, token);
+            }
+            if (target != messageId)
+            {
+                var discussion = sp.GetRequiredService<IMeetingDiscussionRepository>();
+                var pending = await discussion.FindTurnAsync(messageId, token);
+                var quoted = await discussion.FindTurnAsync(target, token);
+                if (pending?.Optional != true || quoted?.Optional != true || pending.MeetingId != c.MeetingId
+                    || quoted.MeetingId != c.MeetingId || pending.TopicId != quoted.TopicId)
                 {
                     s.Decision = null;
                     Save(s);
-                    throw;
+                    throw new McpOperationException("invalid_reply_target");
                 }
-                if (sent.Status == MessageOperationStatus.DiscussionEnded) return false;
-                if (sent.Data is null)
-                {
-                    s.Decision = null;
-                    Save(s);
-                    throw new McpOperationException(JsonNamingPolicy.SnakeCaseLower.ConvertName(sent.Status.ToString()));
-                }
-                publishedId = sent.Data.MessageId;
-                return true;
-            }, ct);
-            if (!accepted)
+            }
+            MessageOperationResult<MessageDto> sent;
+            try
             {
-                s.LastInterrupted = messageId;
-                s.Cursor = s.PendingSequence;
-                s.Pending = null;
+                sent = await PublishReply(c, token);
+            }
+            catch
+            {
                 s.Decision = null;
                 Save(s);
-                if (sp.GetService<AgentActivityTracker>() is { } endedTracker
-                    && sp.GetRequiredService<IAgentConnectionRegistry>().TryGetRegistration(Key(s), out var endedReg))
-                    await endedTracker.ReturnToBaselineAsync(endedReg.MeetingId, endedReg.ParticipantId, CancellationToken.None);
-                return "discussion_ended";
+                throw;
             }
+            if (sent.Status == MessageOperationStatus.DiscussionEnded) return false;
+            if (sent.Data is null)
+            {
+                s.Decision = null;
+                Save(s);
+                throw new McpOperationException(JsonNamingPolicy.SnakeCaseLower.ConvertName(sent.Status.ToString()));
+            }
+            publishedId = sent.Data.MessageId;
+            return true;
+        }, ct);
+        if (!accepted)
+        {
+            s.LastInterrupted = messageId;
+            FinishPending(s);
+            await FlushConnectedAcknowledgement(s, sp, ct);
+            if (sp.GetService<AgentActivityTracker>() is { } endedTracker
+                && sp.GetRequiredService<IAgentConnectionRegistry>().TryGetRegistration(Key(s), out var endedReg))
+                await endedTracker.ReturnToBaselineAsync(endedReg.MeetingId, endedReg.ParticipantId, CancellationToken.None);
+            return "discussion_ended";
         }
-        s.Cursor = s.PendingSequence;
-        s.Pending = null;
         s.LastHandled = messageId;
         s.LastDecision = digest;
-        Save(s);
+        FinishPending(s);
+        await FlushConnectedAcknowledgement(s, sp, ct);
         if (sp.GetService<AgentActivityTracker>() is { } doneTracker
             && sp.GetRequiredService<IAgentConnectionRegistry>().TryGetRegistration(Key(s), out var doneReg))
             await doneTracker.ReturnToBaselineAsync(doneReg.MeetingId, doneReg.ParticipantId, CancellationToken.None);
@@ -693,8 +718,6 @@ public sealed class SimpleMeetingTools
             Save(s);
             await sp.GetRequiredService<CurrentMcpSessionService>().LeaveAsync(Key(s), s.Connection, s.Leaving.Value, ct);
         }
-        var departed = (await repository.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == member.ID);
-        s.Cursor = Math.Max(s.Cursor, departed?.LeftThroughSequence ?? 0);
         s.Leaving = null;
         s.Left = true;
         if (s.Binding != Guid.Empty) sp.GetRequiredService<IAgentConnectionRegistry>().RemoveRegistrations(Key(s));
