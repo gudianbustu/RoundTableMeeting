@@ -25,13 +25,26 @@ public sealed class AgentInvitationPageController : ControllerBase
         var site = HttpContext.RequestServices.GetRequiredService<MeetingSiteAddress>().PublicUrl?.TrimEnd('/')
             ?? $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
         var link = $"{site}/agent/invite?t={Uri.EscapeDataString(t)}";
-        var setup = $"若尚未配置圆桌 MCP，请先征得用户授权，使用 {site}/mcp 和请求头 X-RoundTable-Mode: rooms。";
-        var instructions = step switch
+        var template = step switch
         {
-            null or "plugin" => $"检查当前聊天是否已启用「圆桌会议」插件。已启用：将原邀请链接交给插件，按插件设置和指南入会。仅有圆桌 MCP 或没有插件：读取 {link}&step=next。",
-            "next" => $"{setup}\n请调用 attend，将以下完整链接作为 link 参数：\n{link}\n私下保存 room。若宿主支持聊天目标，按返回的 guide 设置本次参会目标并持续 next。其他宿主直接持续 next。",
+            null or "plugin" => "02-entry",
+            "next" => "03-native",
+            "script" => "04-script",
             _ => null
         };
-        return instructions is null ? BadRequest("invalid_invitation_step") : Content(instructions, "text/plain; charset=utf-8");
+        if (template is null) return BadRequest("invalid_invitation_step");
+
+        using var stream = typeof(AgentInvitationPageController).Assembly
+            .GetManifestResourceStream($"RoundTableMeeting.Prompts.{template}")
+            ?? throw new InvalidOperationException($"Missing invitation template: {template}");
+        using var reader = new StreamReader(stream);
+        var instructions = reader.ReadToEnd()
+            .Replace("<original signed invitation URL>", link)
+            .Replace("<full guide URL>", link + "&step=next")
+            .Replace("<full MCP participation guide URL>", link + "&step=next")
+            .Replace("<full official script guide URL>", link + "&step=script")
+            .Replace("<full RoundTable MCP URL>", site + "/mcp")
+            .Replace("<full official script download URL>", site + "/agent/0.1.0/roundtable-mcp.mjs");
+        return Content(instructions, "text/plain; charset=utf-8");
     }
 }

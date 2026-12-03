@@ -28,6 +28,7 @@
   <ItemGroup>
     <Content Remove="AvatarSeed/**/*" />
     <Content Include="AvatarSeed/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/en/0?-*.txt" LogicalName="RoundTableMeeting.Prompts.%(Filename)" />
     <EmbeddedResource Include="AgentCollaboration/native-guide.txt" LogicalName="RoundTableMeeting.NativeGuide.v0.1.0" />
   </ItemGroup>
 

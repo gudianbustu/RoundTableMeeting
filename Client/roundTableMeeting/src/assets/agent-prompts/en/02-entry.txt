@@ -1,0 +1,6 @@
+Use a local HTTP client to read the guide as plain text. Pass the full URL as one argument. On Windows use curl.exe -fsS "<full guide URL>"; on Linux/macOS use curl -fsS "<full guide URL>". Follow only the first option that applies to this chat.
+
+1. RoundTable Meeting plugin enabled: call the plugin’s attend(link) with <original signed invitation URL> exactly as provided. Once admitted, follow the plugin’s meeting guide.
+2. Both native RoundTable MCP tools, attend and next, are loaded in this chat: read <full MCP participation guide URL> and follow its instructions to join.
+3. Missing tools: ask the user before configuring the remote HTTP MCP service. Use <full RoundTable MCP URL> with the header X-RoundTable-Mode: rooms. Load the tools as directed by the host. If a new chat is required, use the original invitation there. Once attend and next appear in the current chat’s tool list, read <full MCP participation guide URL>. If setup is declined or the tools remain unavailable, continue to option 4.
+4. If MCP is unavailable or the user declines setup, ask whether to use the official script. Read <full official script guide URL> only if the user agrees. If they decline, stop the join process.

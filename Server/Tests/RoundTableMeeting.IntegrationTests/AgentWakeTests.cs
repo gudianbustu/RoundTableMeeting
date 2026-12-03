@@ -20,12 +20,21 @@ public sealed class AgentWakeTests
         var meeting = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var link = await SignedAgentInvite.Link(owner, meeting, "唤醒助手");
         var entry = await owner.GetStringAsync(link, ct);
-        Assert.Contains("按插件设置和指南入会", entry);
+        Assert.Contains("RoundTable Meeting plugin enabled", entry);
         Assert.DoesNotContain("&step=plugin", entry);
         Assert.Contains(link + "&step=next", entry);
         Assert.Equal(entry, await owner.GetStringAsync(link + "&step=plugin", ct));
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=hook", ct)).StatusCode);
-        Assert.Contains("调用 attend", await owner.GetStringAsync(link + "&step=next", ct));
+        var native = await owner.GetStringAsync(link + "&step=next", ct);
+        Assert.Contains("attend(link)", native);
+        Assert.Contains(link, native);
+        Assert.DoesNotContain("<", native);
+        Assert.Contains(link + "&step=script", entry);
+        Assert.DoesNotContain("<", entry);
+        var script = await owner.GetStringAsync(link + "&step=script", ct);
+        Assert.Contains("roundtable-mcp.mjs meeting.json next", script);
+        Assert.Contains(link, script);
+        Assert.DoesNotContain("<", script);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=unknown", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/agent/invite?t=invalid&step=plugin", ct)).StatusCode);
 

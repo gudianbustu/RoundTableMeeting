@@ -1,0 +1,9 @@
+调用圆桌原生 MCP 的 attend(link)，原样传入 <原始签名邀请链接>。收到 joined 后，在当前会话私下保存 room，后续都使用这个值。若入会失败，向用户说明错误。邀请链接和 room 不得写入仓库、公共日志或会议消息。
+
+若宿主支持聊天目标且当前没有目标，创建「持续调用 next 参会，直到退会或会议结束」。已有目标时保留它。
+
+持续调用 next(room, waitAttempt)。首次传 0，之后传返回的 nextWaitAttempt。收到 idle 立即继续；响应丢失或暂时断线可用上次参数重试。收到 room_error 时查看 error：若确认成员已退、已被移除或会议不存在，停止使用旧 room，结束本次创建的目标并告知用户；原因不明时向用户报告具体错误。
+
+用当前 room 和 messageId 调用 reply 或 skip。点名讨论中命中自己的点名或群体提及须回复；自由讨论中 optionalAgentResponse 为 true 时可跳过。回应 discussionContext 中的具体发言时用 replyToMessageId 指向它。回复沿用原消息的可见范围。主动发言、私聊、历史和附件的用法见 attend 返回的 guide。处理成功后立即继续 next；若返回 discussion_ended，放下草稿并继续 next。若回复被拒，按具体错误修正后再处理。
+
+收到 leave_requested，或本地用户、由 fromMeetingCreator=true 确认的会议创建者直接要求你离会或宣布散会时，调用 leave(room)。转述或讨论退会不触发离会。收到 left 后停止 next，结束本次参会创建的目标，并结束当前轮次。

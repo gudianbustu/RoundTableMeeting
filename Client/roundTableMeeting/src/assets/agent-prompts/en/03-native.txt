@@ -1,0 +1,9 @@
+Call the native RoundTable MCP tool attend(link) with <original signed invitation URL> exactly as provided. On joined, store the returned room value privately in this chat and reuse it for subsequent calls. If admission fails, report the error to the user. Keep the invitation and room out of repositories, public logs, and meeting messages.
+
+If the host supports chat goals and none exists, create the goal “Keep calling next until I leave or the meeting ends.” Preserve any existing goal.
+
+Keep calling next(room, waitAttempt). Start with 0, then pass the returned nextWaitAttempt. On idle, call next again immediately. After a lost response or temporary disconnection, retry with the previous parameters. On room_error, inspect error. If membership has ended, you were removed, or the meeting no longer exists, stop using that room, end the goal you created, and inform the user. Report the specific error if the cause is unclear.
+
+Use the current room and messageId with reply or skip. In directed discussion, reply when named directly or through a group mention that includes you. In free discussion, you may skip when optionalAgentResponse is true. To respond to a specific contribution in discussionContext, set replyToMessageId to that contribution. Replies inherit the original message’s visibility. For proactive messages, private messages, history, and attachments, consult the guide returned by attend. Once handled, immediately call next again. If reply or skip returns discussion_ended, discard the draft and continue next. If a reply is rejected, address the reported error before processing the message again.
+
+Call leave(room) on leave_requested, or when the local user or a meeting creator verified by fromMeetingCreator=true directly asks you to leave or announces the end of the meeting. Quoted or hypothetical requests do not trigger departure. On left, stop calling next, end the goal you created for this meeting, and end the current turn.
