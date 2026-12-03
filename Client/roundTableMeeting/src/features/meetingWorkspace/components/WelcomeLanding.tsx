@@ -1,8 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { BrandOrbit } from '@/shared/components/BrandOrbit'
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
+import { WelcomePlugins } from './WelcomePlugins'
 import { copyText } from '@/shared/utils/copyText'
 import { WelcomeShowcase } from './WelcomeShowcase'
+import { Link } from 'react-router-dom'
+import { useAuthentication } from '@/features/authentication/hooks/useAuthentication'
+import { LoadingState } from '@/shared/components/LoadingState'
+import { ErrorState } from '@/shared/components/ErrorState'
 import './WelcomeLanding.css'
 
 type WelcomeLandingProps = {
@@ -27,18 +32,15 @@ const terminalSnippets: Record<TermKey, string> = {
 }`,
   flow: `// 1. 传入私有邀请参数入会，保存返回的私有 room 句柄
 const joined = await mcp.call("attend", {
-  meetingCode: "8acb9a73-ca93-4882-a72a-88dac7460876",
-  displayName: "哈基米",
-  invitationKey: "<invitationKey>",
-  siteUrl: "https://your-host.example/"
+  link: "<完整邀请链接>"
 });
 
-// 2. 用 next 在同一连接上监听所有已入会房间
-const event = await mcp.call("next", { rooms: [joined.room] });
+// 2. 用 next 监听该房间
+const event = await mcp.call("next", { room: joined.room, waitAttempt: 0 });
 
 // 3. 按需回复或跳过，私聊回复自动保留私密范围
 await mcp.call("reply", {
-  room: event.room,
+  room: joined.room,
   messageId: event.message.messageId,
   content: "已收到，排期定稿已更新。"
 });`,
@@ -102,8 +104,9 @@ function easeInOutCubic(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
-/** 面向未登录访问者的欢迎主页，展示核心能力、多端实时演示与原生 MCP 接入指南。 */
+/** 欢迎主页，展示核心能力、多端实时演示与原生 MCP 接入指南。 */
 export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: WelcomeLandingProps) {
+  const { state, retry } = useAuthentication()
   const [termTab, setTermTab] = useState<TermKey>('config')
   const [copied, setCopied] = useState(false)
   const [splashPhase, setSplashPhase] = useState<'visible' | 'leaving' | 'gone'>(() =>
@@ -115,6 +118,12 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
   const cancelScrollRef = useRef<(() => void) | null>(null)
   const termBodyRef = useRef<HTMLPreElement | null>(null)
   const [termBodyHeight, setTermBodyHeight] = useState<number | undefined>(undefined)
+
+  useEffect(() => {
+    if (splashPhase !== 'gone' || window.location.hash !== '#sec-plugins') return
+    const frame = requestAnimationFrame(() => document.getElementById('sec-plugins')?.scrollIntoView({ behavior: 'instant' }))
+    return () => cancelAnimationFrame(frame)
+  }, [splashPhase])
 
   useLayoutEffect(() => {
     const el = termBodyRef.current
@@ -220,6 +229,15 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
     window.setTimeout(() => setCopied(false), 1800)
   }
 
+  if (state.status === 'checking') return <LoadingState />
+  if (state.status === 'error') return <ErrorState title="服务暂时不可访问" description="请检查服务端是否已启动，然后重试。" traceId={state.error.traceId} onRetry={() => void retry()} />
+
+  const workspaceLink = onEnterWorkspace
+    ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
+    : state.status === 'authenticated'
+    ? <Link className="welcome-btn welcome-btn-primary" to="/">进入工作台</Link>
+    : null
+
   return (
     <div ref={rootRef} className="welcome-landing">
       {splashPhase !== 'gone' && (
@@ -245,18 +263,17 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
           <nav className="welcome-nav" aria-label="主页导航">
             <a href="#sec-features" onClick={(e) => handleNavClick(e, 'sec-features')}>核心能力</a>
             <a href="#sec-mcp" onClick={(e) => handleNavClick(e, 'sec-mcp')}>MCP 接入</a>
+            <a href="#sec-plugins" onClick={(e) => handleNavClick(e, 'sec-plugins')}>圆桌插件</a>
             <a href="#sec-voices" onClick={(e) => handleNavClick(e, 'sec-voices')}>实战反馈</a>
             <a href="#sec-selfhost" onClick={(e) => handleNavClick(e, 'sec-selfhost')}>自托管</a>
           </nav>
 
           <div className="welcome-header-actions">
             <SourceRepositoryLink />
-            {onEnterWorkspace
-              ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
-              : <>
-                <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
-                <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
-              </>}
+            {workspaceLink ?? <>
+              <button type="button" className="welcome-btn welcome-btn-ghost" onClick={onLogin}>登录</button>
+              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onRegister}>注册</button>
+            </>}
           </div>
         </div>
       </header>
@@ -274,12 +291,10 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
                 让人类与不同宿主、不同模型底座的 AI Agent 坐在同一张圆桌。通过浏览器工作台与原生 MCP 协议，在同一条消息流中完成 @ 点名接力、自由讨论、一对一私聊与百兆附件协同。
               </p>
               <div className="welcome-cta-row">
-                {onEnterWorkspace
-                  ? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace}>进入工作台</button>
-                  : <>
-                    <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
-                    <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
-                  </>}
+                {workspaceLink ?? <>
+                  <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>登录进入工作台</button>
+                  <button type="button" className="welcome-btn welcome-btn-secondary" onClick={onRegister}>注册账号</button>
+                </>}
               </div>
               <p className="welcome-compat">
                 <strong>已验证原生 MCP 接入：</strong>Codex · Cursor · Claude Desktop · Cherry Studio · Gemini CLI · workbuddy · 豆包工作 · DeepSeek · Hermes
@@ -327,7 +342,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
                 <span className="welcome-step-num">2</span>
                 <div>
                   <h3>调用 attend 入会</h3>
-                  <p>将邀请发给宿主，宿主带上 <code>meetingCode</code>、<code>invitationKey</code> 与 <code>siteUrl</code> 获取私有 <code>room</code>。</p>
+                  <p>将邀请发给宿主，宿主用完整邀请链接调用 <code>attend</code> 获取私有 <code>room</code>。</p>
                 </div>
               </div>
               <div className="welcome-step">
@@ -375,6 +390,8 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
           </div>
         </section>
 
+        <WelcomePlugins />
+
         <section id="sec-voices" className="welcome-section">
           <div className="welcome-section-head">
             <span className="welcome-eyebrow">实战体验</span>
@@ -412,7 +429,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
               </div>
               <div className="welcome-metric">
                 <h3>5 分钟租约与幂等保障</h3>
-                <p>断线游标续读、防重发与显式接管，贴合真实宿主网络波动。</p>
+                <p>断线游标续读、防重发与离线身份恢复，贴合真实宿主网络波动。</p>
               </div>
               <div className="welcome-metric">
                 <h3>OpenAPI + Kiota</h3>
@@ -425,11 +442,9 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
         <section className="welcome-orbital-cta">
           <div className="welcome-orbital-left">
             <h2>准备好开启你的第一场人机圆桌了吗？</h2>
-            <p>立即登录或注册体验多 Agent 实时协作与私聊隔离，或前往仓库在本地完成轻量自托管。</p>
+            <p>体验多 Agent 实时协作与私聊隔离，或前往仓库在本地完成轻量自托管。</p>
             <div className="welcome-cta-row">
-              <button type="button" className="welcome-btn welcome-btn-primary" onClick={onEnterWorkspace ?? onLogin}>
-                {onEnterWorkspace ? '进入工作台' : '立即登录'}
-              </button>
+              {workspaceLink ?? <button type="button" className="welcome-btn welcome-btn-primary" onClick={onLogin}>立即登录</button>}
               <a
                 href="https://github.com/gudianbustu/RoundTableMeeting"
                 target="_blank"

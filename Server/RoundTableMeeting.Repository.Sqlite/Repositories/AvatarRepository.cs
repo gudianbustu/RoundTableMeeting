@@ -35,6 +35,13 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
             """, ct);
 
     /// <inheritdoc/>
+    public Task SetAgentAsync(Guid participantId, string url, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO AvatarSelections (OwnerId, IsAccount, Url) VALUES ({participantId}, 0, {url})
+            ON CONFLICT(OwnerId, IsAccount) DO UPDATE SET Url=excluded.Url
+            """, ct);
+
+    /// <inheritdoc/>
     public Task<string?> GetAccountAsync(Guid userId, CancellationToken ct) =>
         db.Set<AvatarSelection>().Where(x => x.IsAccount && x.OwnerId == userId).Select(x => x.Url).SingleOrDefaultAsync(ct);
 
@@ -53,30 +60,6 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
     public Task<ParticipantAvatar?> GetParticipantAsync(Guid meetingId, Guid participantId, CancellationToken ct) =>
         Participants(meetingId).Where(x => x.ParticipantId == participantId)
             .Select(x => new ParticipantAvatar(x.Url, x.Slot)).SingleOrDefaultAsync(ct);
-
-    /// <inheritdoc/>
-    public void StageInvitation(Guid meetingId, string normalizedName, string digest, string url)
-    {
-        db.Add(new AvatarInvitation { MeetingId = meetingId, NormalizedName = normalizedName, Digest = digest, Url = url });
-    }
-
-    /// <inheritdoc/>
-    public async Task<(bool Accepted, string? SelectedUrl)> BindInvitationAsync(Guid meetingId, string normalizedName, string digest, Guid participantId, bool creating, string? previousInvitationBinding, CancellationToken ct)
-    {
-        var invite = await db.Set<AvatarInvitation>().AsTracking().SingleOrDefaultAsync(x => x.Digest == digest, ct);
-        if (invite is null) return (true, null);
-        if (invite.MeetingId != meetingId) return (false, null);
-        if (invite.BoundParticipantId.HasValue) return (invite.BoundParticipantId == participantId, null);
-        if (creating)
-        {
-            if (invite.NormalizedName != normalizedName) return (false, null);
-            db.Add(new AvatarSelection { OwnerId = participantId, IsAccount = false, Url = invite.Url });
-        }
-        else if (previousInvitationBinding is null || !await db.Set<AgentConnectionSession>().AnyAsync(
-            c => c.MeetingId == meetingId && c.ParticipantId == participantId && c.McpTransportBinding == previousInvitationBinding, ct)) return (false, null);
-        invite.BoundParticipantId = participantId;
-        return (true, creating ? invite.Url : null);
-    }
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<MeetingParticipant>> ListAccountParticipantsAsync(Guid userId, CancellationToken ct)

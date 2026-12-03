@@ -47,6 +47,7 @@ try
         });
     });
     builder.AddRoundTableMeetingServices();
+    builder.Services.AddSingleton<RoundTableMeeting.AgentCollaboration.AgentInvitationLinks>();
     builder.Services.AddSingleton<RoundTableMeeting.Avatars.PublicAvatarLibrary>();
 
     builder.Services.AddSingleton<RoundTableMeeting.Application.Avatars.IPublicAvatarCatalog>(sp =>

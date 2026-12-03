@@ -44,6 +44,7 @@ public sealed class MeetingParticipant : BaseEntity
         if (visibleThroughSequence < 0) throw new ArgumentOutOfRangeException(nameof(visibleThroughSequence));
         if (MembershipState == MeetingMembershipState.Left) return;
         MembershipState = MeetingMembershipState.Left;
+        PluginMode = null; PluginSeenAt = null; AgentRequest = null; AgentRequestId = null;
         LeftThroughSequence = visibleThroughSequence;
         MembershipRevision++;
     }
@@ -69,6 +70,47 @@ public sealed class MeetingParticipant : BaseEntity
 
     /// <summary>初始化会议中的参会身份及成员状态。</summary>
     public MeetingParticipant() { }
+    /// <summary>签发邀请的账号，历史成员为空。</summary>
+    public Guid? InviterUserId { get; private set; }
+    /// <summary>插件最近确认的参会模式。</summary>
+    public string? PluginMode { get; private set; }
+    /// <summary>插件上次连接时间，用于判断能否切换模式。</summary>
+    public DateTimeOffset? PluginSeenAt { get; private set; }
+    /// <summary>等待执行的操作。</summary>
+    public string? AgentRequest { get; private set; }
+    /// <summary>待执行操作的唯一标识，防止过期确认。</summary>
+    public Guid? AgentRequestId { get; private set; }
+
+    /// <summary>判断当前用户能否管理此 Agent。</summary>
+    /// <param name="user">当前用户。</param>
+    /// <param name="creator">会议创建者。</param>
+    /// <returns>用户是否有管理权限。</returns>
+    public bool CanManageAgent(Guid user, Guid creator) =>
+        ParticipantType == ParticipantType.Agent && MembershipState == MeetingMembershipState.Joined
+        && (user == creator || user == InviterUserId);
+
+    /// <summary>登记一个等待宿主执行的操作。</summary>
+    /// <param name="action">目标操作。</param>
+    public void RequestAgentAction(string action)
+    {
+        AgentRequest = action;
+        AgentRequestId = Guid.NewGuid();
+    }
+
+    /// <summary>更新插件状态并确认匹配的模式切换请求。</summary>
+    /// <param name="mode">实际模式。</param>
+    /// <param name="acknowledged">本次确认的标识。</param>
+    /// <param name="now">当前时间。</param>
+    public void ReportPluginMode(string mode, Guid? acknowledged, DateTimeOffset now)
+    {
+        PluginMode = mode;
+        PluginSeenAt = now;
+        if (acknowledged.HasValue && acknowledged == AgentRequestId && AgentRequest == mode)
+        {
+            AgentRequest = null;
+            AgentRequestId = null;
+        }
+    }
     private MeetingParticipant(Guid meetingId, Guid? userId, ParticipantType type, string displayName, DateTimeOffset joinedAtUtc)
     {
         if (meetingId == Guid.Empty) throw new ArgumentException("Meeting is required.", nameof(meetingId));
@@ -101,8 +143,9 @@ public sealed class MeetingParticipant : BaseEntity
     /// <param name="displayName">显示名。</param>
     /// <param name="joinedAtUtc">加入时间（UTC）。</param>
     /// <returns>会议中的参会身份及成员状态。</returns>
-    public static MeetingParticipant CreateAgent(Guid meetingId, string displayName, DateTimeOffset joinedAtUtc)
-        => new(meetingId, null, ParticipantType.Agent, displayName, joinedAtUtc);
+    /// <param name="inviterUserId">签发邀请的账号。</param>
+    public static MeetingParticipant CreateAgent(Guid meetingId, string displayName, DateTimeOffset joinedAtUtc, Guid? inviterUserId = null)
+        => new(meetingId, null, ParticipantType.Agent, displayName, joinedAtUtc) { InviterUserId = inviterUserId };
     /// <summary>校验并规范化参会显示名。</summary>
     /// <param name="value">需要规范化的显示名。</param>
     /// <returns>规范化后的显示名。</returns>

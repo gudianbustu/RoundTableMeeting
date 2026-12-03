@@ -65,7 +65,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
             Assert.DoesNotContain(multiTools, t => string.Equals(t.Name, forbidden, StringComparison.OrdinalIgnoreCase));
 
         // Join -> standby
-        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { meetingCode = meeting.MeetingCode, displayName = "Worker" });
+        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meeting.MeetingId, "Worker") });
         var connectionId = joined.GetProperty("connectionSessionId").GetGuid();
         var agentId = joined.GetProperty("participantId").GetGuid();
 
@@ -175,18 +175,12 @@ public sealed class AgentActivityInferenceAndPrivacyTests
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, factory.CreateClient()), cancellationToken: ct);
 
-        var attendJson = await CallToolTextAsync(mcp, "attend", new()
-        {
-            ["siteUrl"] = human.BaseAddress!.AbsoluteUri,
-            ["meetingCode"] = meeting.MeetingCode,
-            ["displayName"] = "FreeAgent",
-            ["invitationKey"] = Guid.NewGuid().ToString("N")
-        }, ct);
+        var attendJson = await CallToolTextAsync(mcp, "attend", await SignedAgentInvite.Args(human, meeting.MeetingId, "FreeAgent"), ct);
         var room = JsonDocument.Parse(attendJson).RootElement.GetProperty("room").GetString()!;
 
         // 1. Optional message -> immediate skip within 1.5s -> processing must NEVER be broadcast.
         await PostHumanMessageAsync(human, meeting.MeetingId, "any thoughts 1?");
-        var firstDelivery = JsonDocument.Parse(await CallToolTextAsync(mcp, "next", new() { ["rooms"] = new[] { room } }, ct)).RootElement;
+        var firstDelivery = JsonDocument.Parse(await CallToolTextAsync(mcp, "next", new() { ["room"] = room, ["waitAttempt"] = 0 }, ct)).RootElement;
         var firstId = firstDelivery.GetProperty("message").GetProperty("messageId").GetGuid();
         Assert.Equal("handled", await CallToolTextAsync(mcp, "skip", new() { ["room"] = room, ["messageId"] = firstId }, ct));
         await Task.Delay(1700, ct);
@@ -194,7 +188,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
 
         // 2. Optional message -> wait > 1.6s -> processing IS broadcast; stage_text_part -> working; reply -> standby.
         await PostHumanMessageAsync(human, meeting.MeetingId, "any thoughts 2?");
-        var secondDelivery = JsonDocument.Parse(await CallToolTextAsync(mcp, "next", new() { ["rooms"] = new[] { room } }, ct)).RootElement;
+        var secondDelivery = JsonDocument.Parse(await CallToolTextAsync(mcp, "next", new() { ["room"] = room, ["waitAttempt"] = 1 }, ct)).RootElement;
         var secondId = secondDelivery.GetProperty("message").GetProperty("messageId").GetGuid();
         await Task.Delay(1700, ct);
         Assert.Contains(recorder.Events, e => e.State == "processing" && e.Scope == "public");
@@ -272,7 +266,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
 
         // Join AgentA via MCP.
         var session = await CurrentMcpTests.Initialize(mcpClient);
-        var agentJoin = await CurrentMcpTests.Call(mcpClient, session.Session, "join_meeting", new { meetingCode = meeting.MeetingCode, displayName = "AgentA" });
+        var agentJoin = await CurrentMcpTests.Call(mcpClient, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(aliceClient, meeting.MeetingId, "AgentA") });
         var agentConnId = agentJoin.GetProperty("connectionSessionId").GetGuid();
         var agentId = agentJoin.GetProperty("participantId").GetGuid();
 

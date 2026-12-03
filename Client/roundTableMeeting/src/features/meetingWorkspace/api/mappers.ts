@@ -10,6 +10,11 @@ export function mapParticipant(value: Partial<ParticipantDto>): Participant {
   return {
     participantId: guid(value.participantId),
     displayName: value.displayName,
+    inviterDisplayName: value.inviterDisplayName ?? undefined,
+    canManageAgent: value.canManageAgent ?? false,
+    pluginMode: value.pluginMode ?? undefined,
+    pluginSeenAt: value.pluginSeenAt ?? undefined,
+    agentRequest: value.agentRequest ?? undefined,
     avatarColorSlot: avatarColorSlot(value.avatarColorSlot),
     avatarUrl: avatarUrl(value.avatarUrl),
     type,

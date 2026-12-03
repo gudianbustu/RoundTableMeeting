@@ -4,6 +4,13 @@ namespace RoundTableMeeting.Abstraction.Services;
 /// <summary>为当前用户提供工作台的会议查询、创建、加入、管理与删除操作。</summary>
 public interface IMeetingWorkspaceService
 {
+    /// <summary>由在会的邀请人或创建者发起操作。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <param name="participantId">受管理的 Agent。</param>
+    /// <param name="action">期望的模式或退会操作。</param>
+    /// <param name="ct">请求取消令牌。</param>
+    /// <returns>请求是否已被接受。</returns>
+    Task<MeetingOperationStatus> RequestAgentActionAsync(Guid meetingId, Guid participantId, string action, CancellationToken ct);
     /// <summary>根据创建请求建立会议并登记创建者的参会身份。</summary>
     /// <param name="request">创建会议请求。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>

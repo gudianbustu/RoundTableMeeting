@@ -22,7 +22,7 @@ public sealed class AgentSubscriptionSnapshotTests
         var meeting = await CreateMeetingAsync(browser, "Mixed subscription snapshot");
         using var client = factory.CreateClient();
         var session = await CurrentMcpTests.Initialize(client);
-        await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { meetingCode = meeting.MeetingCode, displayName = "Worker" });
+        await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(browser, meeting.MeetingId, "Worker") });
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         var human = await db.MeetingParticipants.SingleAsync(p => p.MeetingId == meeting.MeetingId && p.ParticipantType == ParticipantType.Human, cancellationToken: TestContext.Current.CancellationToken);

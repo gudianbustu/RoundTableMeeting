@@ -14,7 +14,7 @@ import { Transport, MeetingClient, ClientError, listen } from '../public/agent/0
 async function fixture(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'rtm-script-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const client = new MeetingClient({ url: 'http://localhost/mcp', meetingCode: 'test', displayName: 'test', stateDirectory: directory });
+  const client = new MeetingClient({ link: 'http://localhost/agent/invite?t=test', stateDirectory: directory });
   client.state = { identity: { connectionSessionId: 'test' }, readCursor: { afterSequence: 0, contentOffset: 0 },
     waitCursor: { afterSequence: 0, contentOffset: 0 }, fragments: {}, inbox: {}, outbox: {} };
   return client;
@@ -393,8 +393,7 @@ test('separate CLI invocations share one listener and redeliver the pending mess
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const config = path.join(dir, 'meeting.json');
-  await fs.writeFile(config, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}/mcp`,
-    meetingCode: 'trial', displayName: 'test', stateDirectory: dir }));
+  await fs.writeFile(config, JSON.stringify({ link: `http://127.0.0.1:${server.address().port}/agent/invite?t=trial`, stateDirectory: dir }));
   const script = fileURLToPath(new URL('../public/agent/0.1.0/roundtable-mcp.mjs', import.meta.url));
   const cli = async (...args) => JSON.parse((await promisify(execFile)(process.execPath, [script, config, ...args],
     { windowsHide: true, timeout: 15000 })).stdout);

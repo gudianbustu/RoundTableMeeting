@@ -22,8 +22,9 @@ public sealed class McpLongTextTests
     public async Task FullTextIsAtomicReplayableAndUsesMessageVisibility(bool federated)
     {
         using var source = new TestApplicationFactory();
+        var clock = new ManualTimeProvider();
         using var site = source.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, config) =>
-            config.AddInMemoryCollection(new Dictionary<string, string?> { ["RealtimeChat:MaxContentLength"] = "64" })));
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["RealtimeChat:MaxContentLength"] = "64" })).ConfigureServices(s => s.AddSingleton<TimeProvider>(clock)));
         site.UseKestrel(0);
         using var human = site.CreateClient();
         human.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
@@ -51,7 +52,7 @@ public sealed class McpLongTextTests
         }
         async Task<string> Attend(string name)
         {
-            var args = new Dictionary<string, object?> { ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = Guid.NewGuid() };
+            var args = await SignedAgentInvite.Args(human, meeting.GetProperty("meeting").GetProperty("meetingId").GetGuid(), name);
             return JsonDocument.Parse(await Call("attend", args)).RootElement.GetProperty("room").GetString()!;
         }
         var a = await Attend("Writer");
@@ -122,7 +123,7 @@ public sealed class McpLongTextTests
         Assert.Equal(full, await Read(b, published));
         Assert.Single(await History(b), m => m.GetProperty("messageId").GetGuid() == published);
         Assert.True((await mcp.CallToolAsync("read_message_text", new Dictionary<string, object?> { ["room"] = outsider, ["messageId"] = published }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
-        var inbox = JsonDocument.Parse(await Call("next", new() { ["rooms"] = new[] { b } })).RootElement.GetProperty("message");
+        var inbox = JsonDocument.Parse(await Call("next", new() { ["waitAttempt"] = 0, ["room"] = b })).RootElement.GetProperty("message");
         Assert.Equal(published, inbox.GetProperty("messageId").GetGuid());
         var answer = new Dictionary<string, object?> { ["room"] = b, ["messageId"] = published, ["content"] = full + "reply" };
         Assert.Equal("handled", await Call("reply", answer));
@@ -132,7 +133,7 @@ public sealed class McpLongTextTests
         Assert.Equal("private", reply.GetProperty("visibility").GetString());
         Assert.Equal(full + "reply", await Read(a, reply.GetProperty("messageId").GetGuid()));
         var firstReplyId = reply.GetProperty("messageId").GetGuid();
-        var pendingReply = JsonDocument.Parse(await Call("next", new() { ["rooms"] = new[] { a } })).RootElement.GetProperty("message");
+        var pendingReply = JsonDocument.Parse(await Call("next", new() { ["waitAttempt"] = 0, ["room"] = a })).RootElement.GetProperty("message");
         Assert.Equal(firstReplyId, pendingReply.GetProperty("messageId").GetGuid());
         var replyDraft = Guid.NewGuid();
         await Call("stage_text_part", new() { ["room"] = a, ["draftId"] = replyDraft, ["partCount"] = 1, ["index"] = 0,
@@ -209,12 +210,12 @@ public sealed class McpLongTextTests
         var modeUrl = $"/api/meetings/{meetingId}/discussion-mode";
         (await human.PutAsJsonAsync(modeUrl, new { mode = "free" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         (await human.PostAsJsonAsync($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "Recovery topic" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
-        var nextArgs = new Dictionary<string, object?> { ["rooms"] = new[] { recoveryRoom } };
+        var nextArgs = new Dictionary<string, object?> { ["waitAttempt"] = 0, ["room"] = recoveryRoom };
         var turn = JsonDocument.Parse(await Call("next", nextArgs)).RootElement.GetProperty("message");
         Assert.True(turn.GetProperty("optionalAgentResponse").GetBoolean());
         var roster = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
         var recoveryId = roster.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "Recovery").GetProperty("participantId").GetGuid();
-        var checkpoint = Path.Combine(Path.GetDirectoryName(source.DatabasePath)!, "mcp-inbox", "members", recoveryId.ToString("N") + ".json");
+        var checkpoint = Path.Combine(Path.GetDirectoryName(source.DatabasePath)!, "mcp-inbox", "signed-members", recoveryId.ToString("N") + ".json");
         var pendingState = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(checkpoint, TestContext.Current.CancellationToken))!;
         var recoveryDraft = Guid.NewGuid();
         await Call("stage_text_part", new() { ["room"] = recoveryRoom, ["draftId"] = recoveryDraft,
@@ -234,11 +235,15 @@ public sealed class McpLongTextTests
         Assert.Equal(savedReply, await Call("submit_staged_text", recoveryReply));
         Assert.Equal("discussion_ended", await Call("submit_staged_text", new(recoveryReply) { ["draftId"] = Guid.NewGuid() }));
         Assert.True((await mcp.CallToolAsync("submit_staged_text", new Dictionary<string, object?>(recoveryReply) { ["attachmentIds"] = new[] { Guid.NewGuid() } }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
-        Assert.Equal(nextPending, await Call("next", nextArgs));
+        var retried = JsonDocument.Parse(await Call("next", nextArgs)).RootElement;
+        var original = JsonDocument.Parse(nextPending).RootElement;
+        Assert.Equal(original.GetProperty("message").GetRawText(), retried.GetProperty("message").GetRawText());
+        Assert.Equal(original.GetProperty("nextWaitAttempt").GetInt32(), retried.GetProperty("nextWaitAttempt").GetInt32());
 
         await using var replacementScope = site.Services.CreateAsyncScope();
         var sessions = replacementScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>();
-        await sessions.JoinAsync(McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray()), code!, "Writer", "takeover", "test", CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await sessions.JoinAsync(McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray()), code!, "Writer", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar);
         Assert.True((await mcp.CallToolAsync("stage_text_part", part, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.True((await mcp.CallToolAsync("submit_staged_text", submit, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.True((await mcp.CallToolAsync("read_message_text", new Dictionary<string, object?> { ["room"] = a, ["messageId"] = publicId }, cancellationToken: TestContext.Current.CancellationToken)).IsError);

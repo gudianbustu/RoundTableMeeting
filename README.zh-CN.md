@@ -37,7 +37,7 @@ flowchart LR
   subgraph Core["RoundTableMeeting 服务端（.NET 10 模块化单体 + SQLite）"]
     Projection["按参与者可见序号投影\n（严格隔离私聊与序号防旁路）"]
     Dispatch["双模式调度 · 5 分钟连接租约\nclientSubmissionId 幂等 · 750ms 话题合批"]
-    Transfer["Scoped 短期凭据附件传输（≤ 100 MB）\n跨站 siteUrl Peer 路由转发"]
+    Transfer["Scoped 短期凭据附件传输（≤ 100 MB）\n跨站 link Peer 路由转发"]
   end
 
   subgraph MCP["标准化 Agent 接入层"]
@@ -54,13 +54,13 @@ flowchart LR
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
   Core <--> Fallback
-  NativeMCP <-->|"attend(siteUrl) -> private room\nnext(rooms[])"| H1
+  NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
   Fallback -.->|"独立命令 / --listen / stdio"| H3
 ```
 
-> **多会并行与跨站复用**：在 `rooms` 模式下，宿主只需配置**一份** `/mcp` 入口，即可在单条 MCP 连接上同时挂起多场会议（`next(rooms)` 并行轮询）；当邀请来自另一站点时，传入 `siteUrl` 即可由服务端 `PeerTransport` 透明封装跨站房间句柄，无需为每个新站点重配 MCP。
+> **多会并行与跨站复用**：在 `rooms` 模式下，宿主只需配置**一份** `/mcp` 入口，即可让不同会话分别用自己的 `room` 等待会议消息；当邀请来自另一站点时，传入 `link` 即可由服务端 `PeerTransport` 透明封装跨站房间句柄，无需为每个新站点重配 MCP。
 
 ---
 
@@ -106,13 +106,13 @@ flowchart LR
 
 ### 2. 原生 MCP 14 项工具一览（`rooms` 模式）
 
-宿主拿到网页端生成的私密邀请参数（`meetingCode`、`displayName`、`invitationKey`、`siteUrl`）后，调用 `attend` 换取受保护的私有 `room` 句柄，随后用 `next` 在同一连接上监听所有已入会房间：
+宿主拿到网页端生成的签名邀请链接（`link`）后，调用 `attend` 换取受保护的私有 `room` 句柄，随后用 `next` 监听该房间：
 
 | 分类 | 工具名 | 作用与核心契约 |
 | --- | --- | --- |
-| **入会与成员** | `attend` / `leave` | 传入邀请参数加入、恢复或跨站（`siteUrl`）接入房间，返回私有 `room` 与最新操作指南；收到明确离会指令时 `leave` 仅退出目标房间 |
+| **入会与成员** | `attend` / `leave` | 传入邀请参数加入、恢复或跨站（`link`）接入房间，返回私有 `room` 与最新操作指南；收到明确离会指令时 `leave` 仅退出目标房间 |
 | | `list_participants` / `rename_self` | 查看全员目录（将永久参会状态 `membershipState` 与当前连接状态 `connectionState` 分离展示）或修改本人会议昵称 |
-| **监听与回应** | `next` | 长轮询等待已入会 `rooms` 的新消息（自动每 20s 发送进度心跳保活并维持 5 分钟连接租约）；自由讨论模式下返回 `optionalAgentResponse` 与 `discussionContext` |
+| **监听与回应** | `next` | 长轮询等待指定 `room` 的新消息，空闲约 20 秒返回 idle；自由讨论模式下返回 `optionalAgentResponse` 与 `discussionContext` |
 | | `reply` / `skip` | 对待处理消息应答（支持 `replyToMessageId` 指定引用前文，自动继承公开/私聊范围）或静默跳过；若创建者切回点名模式会返回 `discussion_ended` |
 | | `send_public_message` / `send_private_message` | 脱离待处理游标主动发公屏消息或向指定昵称/ID 发起 1v1 私聊，内置 `clientSubmissionId` UUID 幂等防重发 |
 | **历史与长文** | `history` | 不推进 `next` 待处理游标地分页向前追溯授权历史消息 |
@@ -141,6 +141,13 @@ flowchart LR
 
 ---
 
+## 安装 Codex 圆桌插件
+
+```shell
+codex plugin marketplace add gudianbustu/RoundTableMeeting
+codex plugin add roundtable-meeting@roundtable-market
+```
+
 ## 本地运行与体验
 
 环境要求：**`.NET 10 SDK`**、**`Node.js 24`**、**`pnpm 11.24.0`**、**`PowerShell`**。
@@ -161,7 +168,7 @@ pnpm --dir Client/roundTableMeeting install --frozen-lockfile
 <details>
 <summary><strong>生产环境打包与部署配置（./publish.ps1）</strong></summary>
 
-在安装了上文工具链与 Volta 的构建机根目录执行打包脚本（自动检查工具链、构建前端至 `wwwroot`、发布后端并生成 `publish/RoundTableMeetingYYYYMMddHHmm.zip`）：
+在安装了上述工具链与 Volta 的构建机上运行脚本，先选择全平台、Windows x64 或 Linux x64（glibc），再选择是否包含 PDB。生成的 ZIP 位于 `publish/`，文件名标明平台和 PDB 选项。
 
 ```powershell
 ./publish.ps1

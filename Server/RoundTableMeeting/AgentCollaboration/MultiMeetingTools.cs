@@ -4,7 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
-using RoundTableMeeting.Domain.Entities;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
@@ -20,10 +20,11 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="httpAccessor">HTTP 上下文访问器。</param>
 public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase, IHttpContextAccessor? httpAccessor = null)
 {
-    private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.MultiMeeting.Room.v1");
-    private int rotation;
+    private readonly byte[] admissionSecret = RandomNumberGenerator.GetBytes(32);
+    private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.ShortRoom.v1");
+    private readonly string handleDirectory = Path.Combine(directory, "mcp-inbox", "room-handles");
     private sealed record RemoteRoom(string Site, string Handle);
-    private readonly IDataProtector routes = protection.CreateProtector("RoundTableMeeting.PeerRoom.v1", directory);
+    private sealed record RoomBinding(Identity? Member = null, RemoteRoom? Remote = null);
 
     internal static MultiMeetingTools ForRequest(HttpContext http)
     {
@@ -41,113 +42,133 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     private string? CurrentListenMode()
         => httpAccessor?.HttpContext?.Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
 
-    private RemoteRoom? Remote(string room)
+    private string HandlePath(byte[] token) => Path.Combine(handleDirectory, Convert.ToHexString(SHA256.HashData(token)));
+
+    private string IssueHandle(RoomBinding binding, Guid sessionId)
     {
-        if (string.IsNullOrEmpty(room)) throw new McpException("invalid_room");
-        if (!room.StartsWith("f1.", StringComparison.Ordinal)) return null;
-        try { return JsonSerializer.Deserialize<RemoteRoom>(routes.Unprotect(room[3..])) ?? throw new JsonException(); }
-        catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
+        var payload = JsonSerializer.SerializeToUtf8Bytes(binding);
+        // The admission secret is session-scoped. Identical retries derive the same 128-bit handle.
+        var token = HMACSHA256.HashData(sessionId.ToByteArray(), payload)[..16];
+        var room = WebEncoders.Base64UrlEncode(token);
+        var path = HandlePath(token);
+        Directory.CreateDirectory(handleDirectory);
+        if (File.Exists(path)) return room;
+        var temporary = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temporary, handles.CreateProtector(room).Protect(payload));
+            try { File.Move(temporary, path); }
+            catch (IOException) when (File.Exists(path)) { /* Concurrent admission stored the same binding. */ }
+        }
+        finally { File.Delete(temporary); }
+        return room;
+    }
+
+    private RoomBinding ReadBinding(string room)
+    {
+        if (room is not { Length: 22 }) throw new McpException("invalid_room");
+        try
+        {
+            var token = WebEncoders.Base64UrlDecode(room);
+            if (WebEncoders.Base64UrlEncode(token) != room) throw new FormatException();
+            var payload = handles.CreateProtector(room).Unprotect(File.ReadAllBytes(HandlePath(token)));
+            return JsonSerializer.Deserialize<RoomBinding>(payload) ?? throw new JsonException();
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or CryptographicException or FormatException or JsonException)
         { throw new McpException("invalid_room"); }
     }
 
     private Task<T> Route<T>(string room, string operation, PeerCommand args, Func<SimpleMeetingTools, Task<T>> local, CancellationToken ct)
-        => Remote(room) is { } remote
-            ? peers.Call<T>(remote.Site, operation, args with { Room = remote.Handle, ListenMode = args.ListenMode ?? CurrentListenMode() }, ct)
-            : local(Resolve(room));
-
-
-    private sealed record Identity(Guid Code, string Name, Guid Key, long RemovalEpoch = 0);
-
-    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch);
-
-    private SimpleMeetingTools Resolve(string room)
     {
-        try
-        {
-            var id = JsonSerializer.Deserialize<Identity>(handles.Unprotect(room))!;
-            return Bind(id);
-        }
-        catch (Exception e) when (e is CryptographicException or FormatException or ArgumentException or JsonException)
-        {
-            throw new McpException("invalid_room");
-        }
+        var binding = ReadBinding(room);
+        return binding.Remote is { } remote
+            ? peers.Call<T>(remote.Site, operation, args with { Room = remote.Handle, ListenMode = args.ListenMode ?? CurrentListenMode() }, ct)
+            : local(Bind(binding.Member!));
     }
 
-    internal string LocalSiteUrl => localSite.AbsoluteUri;
+    private sealed record Identity(Guid Code, string Name, Guid Key, string AvatarUrl, long RemovalEpoch = 0, Guid? ParticipantId = null, Guid? InviterUserId = null);
 
-    internal SimpleMeetingTools Local(string room) => Resolve(room);
+    private SimpleMeetingTools Bind(Identity id) => new(scopes, directory, address, id.Code.ToString(), id.Name, id.Key, id.RemovalEpoch, id.AvatarUrl, id.ParticipantId, id.InviterUserId);
+
+    internal SimpleMeetingTools Local(string room) => Bind(ReadBinding(room).Member ?? throw new McpException("invalid_room"));
 
     /// <summary>准入结果。</summary>
     /// <param name="State">状态。</param>
     /// <param name="Room">房间。</param>
     /// <param name="Guide">使用说明。</param>
-    public sealed record Admission(string State, string Room, string? Guide = null);
-
-    /// <summary>根据邀请进入会议并绑定房间。</summary>
-    /// <param name="meetingCode">入会码。</param>
-    /// <param name="displayName">显示名。</param>
-    /// <param name="invitationKey">邀请密钥。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <param name="siteUrl">站点地址。</param>
-    /// <returns>准入结果。</returns>
-    [McpServerTool(Name = "attend")]
-    [Description("Pass the invited siteUrl to join or resume on that site using this MCP connection. Keep its private room handle for next, reply, skip, transfers and leave. Other meetings stay joined.")]
-    public async Task<Admission> Attend(Guid meetingCode, string displayName, string invitationKey, CancellationToken ct, string siteUrl)
+    public sealed record Admission(string State, string Room, string? Guide = null)
     {
-        if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
-        var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
-        var site = PeerTransport.Normalize(siteUrl);
-        var listenMode = CurrentListenMode();
-        if (site != localSite && site != peers.PublicSite)
-        {
-            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(MeetingCode: meetingCode, DisplayName: id.Name, InvitationKey: invitationKey, ListenMode: listenMode), ct);
-            return new("joined", "f1." + routes.Protect(JsonSerializer.Serialize(new RemoteRoom(site.AbsoluteUri, admitted.Room))), admitted.Guide ?? NativeMeetingGuide.Text);
-        }
-        return await AttendLocal(id, ct, listenMode);
+        /// <summary>插件唤醒模式下签发私有 room 的 MCP 入口站点，供监听器核对已配置的地址。</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? WakeSite { get; init; }
     }
 
-    internal async Task<Admission> AttendPeer(Guid meetingCode, string displayName, string invitationKey, string? listenMode, CancellationToken ct)
+    /// <summary>根据邀请进入会议并绑定房间。</summary>
+    /// <param name="ct">用于取消本次操作的令牌。</param>
+    /// <returns>准入结果。</returns>
+    /// <param name="link">完整签名邀请链接。</param>
+    [McpServerTool(Name = "attend")]
+    [Description("Join using the complete private invitation link. Keep the returned room and follow its guide.")]
+    public async Task<Admission> AttendLink(string link, CancellationToken ct)
     {
-        if (meetingCode == Guid.Empty || !Guid.TryParse(invitationKey, out var key) || key == Guid.Empty) throw new McpException("invalid_invitation");
-        var id = new Identity(meetingCode, MeetingParticipant.NormalizeDisplayName(displayName), key);
-        return await AttendLocal(id, ct, listenMode);
+        var (site, ticket) = AgentInvitationLinks.Parse(link);
+        var step = QueryHelpers.ParseQuery(new Uri(link).Query).GetValueOrDefault("step").ToString();
+        if (step is not ("" or "next" or "plugin")) throw new McpException("invalid_invitation_step");
+        // Retries on this MCP session reuse the connection. A new host must pass the offline check.
+        var sessionHash = HMACSHA256.HashData(admissionSecret, System.Text.Encoding.UTF8.GetBytes(ticket));
+        var sessionId = new Guid(sessionHash.AsSpan(0, 16));
+        var listenMode = CurrentListenMode();
+        Admission admission;
+        if (site == localSite || site == peers.PublicSite) admission = await AttendSigned(ticket, sessionId, ct, listenMode);
+        else
+        {
+            var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId, ListenMode: listenMode), ct);
+            admission = new("joined", IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId), admitted.Guide);
+        }
+        return step == "plugin" ? admission with { Guide = AgentWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
+    }
+
+    internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct, string? listenMode = null)
+    {
+        var binding = ReadBinding(room);
+        Func<CancellationToken, Task<SimpleMeetingTools.Delivery>> poll = binding.Remote is { } remote
+            ? token => peers.Call<SimpleMeetingTools.Delivery>(remote.Site, "poll", new(Room: remote.Handle, ListenMode: listenMode), token)
+            : token => Bind(binding.Member!).Poll(token, listenMode);
+        return wait ? SimpleMeetingTools.WaitForMessage(poll, ct) : poll(ct);
+    }
+
+    internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct, string? listenMode = null)
+    {
+        using var scope = scopes.CreateScope();
+        var invite = scope.ServiceProvider.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
+        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl, InviterUserId: invite.InviterUserId), ct, listenMode);
     }
 
     private async Task<Admission> AttendLocal(Identity id, CancellationToken ct, string? listenMode = null)
     {
         var session = Bind(id);
         await session.Attend(ct, listenMode);
-        return new("joined", handles.Protect(JsonSerializer.Serialize(id with { RemovalEpoch = session.AdmissionEpoch })), NativeMeetingGuide.Text);
+        return new("joined", IssueHandle(new(Member: id with { RemovalEpoch = session.AdmissionEpoch, ParticipantId = session.AdmittedParticipantId }), id.Key), NativeMeetingGuide.Text);
     }
 
     /// <summary>返回当前房间的下一次可处理投递。</summary>
-    /// <param name="rooms">可访问的房间集合。</param>
-    /// <param name="host">宿主。</param>
-    /// <param name="progress">进度。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>投递。</returns>
+    /// <param name="room">本次等待的私有房间句柄。</param>
+    /// <param name="waitAttempt">本次调用编号，与消息确认独立。</param>
+    /// <param name="ct">取消等待的令牌。</param>
+    /// <returns>房间投递和下一次调用的建议编号。</returns>
     [McpServerTool(Name = "next")]
-    [Description("Wait for a message in any of the supplied rooms. Use the returned room to reply or skip. Read discussionContext with the message as one turn. Reply once if you have something to add, otherwise skip. Ordinary public Agent replies can continue an open topic. On idle call again with all active rooms.")]
-    public Task<SimpleMeetingTools.Delivery> Next(string[] rooms, McpServer host, IProgress<ProgressNotificationValue> progress, CancellationToken ct)
+    [Description("Wait in one room. Start with waitAttempt=0 and normally copy nextWaitAttempt. After a lost response you can reuse the previous input. Use the same room to reply or skip the pending message. Keep attending after each task or topic. Idle returns after about 20 seconds.")]
+    public async Task<SimpleMeetingTools.Delivery> Next(string room, int waitAttempt, CancellationToken ct)
     {
-        if (rooms is not { Length: > 0 }) throw new McpException("rooms_required");
-        var active = rooms.Distinct().ToArray();
-        var start = (int)((uint)Interlocked.Increment(ref rotation) % active.Length);
-        async Task<SimpleMeetingTools.Delivery> Poll()
+        SimpleMeetingTools.Delivery delivery;
+        try
         {
-            var ordered = active.Skip(start).Concat(active.Take(start)).ToArray();
-            var results = new SimpleMeetingTools.Delivery[ordered.Length];
-            await Parallel.ForEachAsync(Enumerable.Range(0, ordered.Length), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, token) =>
-            {
-                var room = ordered[i];
-                var listenMode = CurrentListenMode();
-                try { results[i] = (await Route(room, "poll", new(ListenMode: listenMode), tools => tools.Poll(token, listenMode), token)) with { Room = room }; }
-                catch (McpException e) { results[i] = new("room_error", Room: room, Error: e.Message); }
-            });
-            return results.FirstOrDefault(r => r.State == "message") ?? results.FirstOrDefault(r => r.State == "room_error")
-                ?? results.FirstOrDefault(r => r.State == "more") ?? new("idle");
+            delivery = await ReadInbox(room, true, ct, CurrentListenMode());
         }
-        return SimpleMeetingTools.WaitForMessage(Poll, host, progress, ct);
+        catch (McpException e) { delivery = new("room_error", Error: e.Message); }
+        // DSH 和 ZCode 可能把参数相同的连续 next 调用判为重复循环。递增建议编号，让宿主下次调用时能改变参数。
+        // 服务端允许重用旧编号，以便响应丢失后重试；消息确认独立于此编号。
+        return delivery with { NextWaitAttempt = waitAttempt == int.MaxValue ? 0 : waitAttempt + 1 };
     }
 
     /// <summary>暂存长文本草稿的一个分片。</summary>
@@ -288,7 +309,8 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     [Description("Request a transfer ticket for this room only. Download via GET using attachmentId, or upload via POST with name and uploadRequestId; use bearerToken in Authorization at this origin.")]
     public async Task<McpTransferTicket> Transfer(string room, CancellationToken ct, Guid? attachmentId = null)
     {
-        if (Remote(room) is not { } remote) return await Resolve(room).Transfer(ct, attachmentId);
+        var binding = ReadBinding(room);
+        if (binding.Remote is not { } remote) return await Bind(binding.Member!).Transfer(ct, attachmentId);
         var ticket = await peers.Call<McpTransferTicket>(remote.Site, "transfer", new(Room: remote.Handle, AttachmentId: attachmentId), ct);
         return peers.WrapTicket(remote.Site, ticket, pathBase);
     }

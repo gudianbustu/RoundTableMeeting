@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol;
-using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
@@ -20,8 +19,12 @@ public sealed class SimpleMeetingTools
     private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 128).Select(_ => new SemaphoreSlim(1)).ToArray();
     private readonly IServiceScopeFactory scopes;
     private readonly string code, name, owner;
-    private readonly string memberDirectory, invitationAlias;
+    private readonly string memberDirectory;
+    private readonly string avatarUrl;
     private readonly string? address;
+    private readonly Guid? roomParticipantId;
+    private readonly Guid? inviterUserId;
+    internal Guid? AdmittedParticipantId { get; private set; }
     private readonly long? roomEpoch;
     internal long AdmissionEpoch { get; private set; }
     private readonly SemaphoreSlim gate;
@@ -29,8 +32,6 @@ public sealed class SimpleMeetingTools
     private sealed class State
     {
         public string? Owner { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore]
-        public string? PreviousInvitationBinding { get; set; }
         public Guid? PinnedParticipantId { get; set; }
         public Guid Binding { get; set; }
         public Guid Connection { get; set; }
@@ -49,20 +50,21 @@ public sealed class SimpleMeetingTools
         public bool Left { get; set; }
     }
 
-    internal SimpleMeetingTools(IServiceScopeFactory scopes, string databaseDirectory, string? address, string code, string name, Guid invitationKey, long? roomEpoch = null)
+    internal SimpleMeetingTools(IServiceScopeFactory scopes, string databaseDirectory, string? address, string code, string name, Guid sessionId, long? roomEpoch, string avatarUrl, Guid? roomParticipantId = null, Guid? inviterUserId = null)
     {
         this.roomEpoch = roomEpoch;
+        this.inviterUserId = inviterUserId;
+        this.avatarUrl = avatarUrl;
+        this.roomParticipantId = roomParticipantId;
         this.scopes = scopes;
         this.address = address;
-        owner = Convert.ToHexString(SHA256.HashData(invitationKey.ToByteArray()));
+        owner = Convert.ToHexString(SHA256.HashData(sessionId.ToByteArray()));
         this.code = code;
         this.name = name;
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes(code + "/" + name.ToUpperInvariant()));
         // Renames can join two nickname paths to one checkpoint. Serialize checkpoint resolution per meeting.
         gate = Gates[SHA256.HashData(Encoding.UTF8.GetBytes(code))[0] % Gates.Length];
         var inbox = Path.Combine(databaseDirectory, "mcp-inbox");
-        memberDirectory = Path.Combine(inbox, "members");
-        invitationAlias = Path.Combine(memberDirectory, Convert.ToHexString(key) + "." + owner + ".member");
+        memberDirectory = Path.Combine(inbox, "signed-members");
     }
 
     /// <summary>配置会话使用的 MCP 工具与序列化选项。</summary>
@@ -91,12 +93,11 @@ public sealed class SimpleMeetingTools
     private void Save(State state) => WriteAtomically(MemberCheckpoint(state.PinnedParticipantId ?? throw new InvalidOperationException("Missing participant identity.")),
         JsonSerializer.SerializeToUtf8Bytes(state));
 
-    private void RememberInvitation(Guid id) => WriteAtomically(invitationAlias, id.ToByteArray());
 
     private async Task<string?> ResolveCheckpoint(IServiceProvider services, CancellationToken ct)
     {
         if (!Directory.Exists(memberDirectory)) return null;
-        if (File.Exists(invitationAlias)) return MemberCheckpoint(new Guid(await File.ReadAllBytesAsync(invitationAlias, ct)));
+        if (roomParticipantId is Guid memberId) return MemberCheckpoint(memberId);
         var meeting = await services.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
         if (meeting is null) return null;
         var participant = await services.GetRequiredService<IMeetingParticipantRepository>()
@@ -126,6 +127,9 @@ public sealed class SimpleMeetingTools
                 var participant = state.PinnedParticipantId is Guid pinned
                     ? (await members.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == pinned)
                     : await members.FindByNormalizedNameAsync(meeting.ID, name.ToUpperInvariant(), ct);
+                if (invited && participant is not null && participant.InviterUserId != inviterUserId
+                    && !(participant.InviterUserId is null && inviterUserId == meeting.CreatorUserId))
+                    throw new McpOperationException("inviter_mismatch");
                 var epoch = participant?.RemovalEpoch ?? 0;
                 if (!invited && (state.RemovalEpoch != epoch || roomEpoch.HasValue && roomEpoch != epoch))
                     throw new McpOperationException("membership_left");
@@ -140,11 +144,12 @@ public sealed class SimpleMeetingTools
                 }
                 AdmissionEpoch = epoch;
             }
-            // Only a checkpoint written for this invitation can identify its previous database connection.
-            state.PreviousInvitationBinding = state.Owner == owner && state.Binding != Guid.Empty ? Key(state).ToStorageBinding() : null;
             state.Owner = owner;
             var result = await work(state, scope.ServiceProvider);
-            if (invited && state.PinnedParticipantId is Guid id) RememberInvitation(id);
+            if (invited && state.PinnedParticipantId is Guid id)
+            {
+                AdmittedParticipantId = id;
+            }
             return result;
         }
         catch (McpOperationException e) { throw new ModelContextProtocol.McpException(e.Message); }
@@ -200,9 +205,9 @@ public sealed class SimpleMeetingTools
                 s.Cursor = await sp.GetRequiredService<IMessageVisibilityRepository>().HighWatermarkAsync(meeting!.ID, participant.ID, ct);
         }
         McpConnection joined;
-        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, resumeOnly ? s.Connection : null, s.RemovalEpoch, owner, s.PreviousInvitationBinding, listenMode); }
+        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, avatarUrl, resumeOnly ? s.Connection : null, s.RemovalEpoch, inviterUserId, listenMode); }
         catch (McpOperationException e) when (!resumeOnly && e.Message == "participant_not_found" && !s.PinnedParticipantId.HasValue)
-        { joined = await service.JoinAsync(key, code, name, "create", address, ct, expectedRemovalEpoch: s.RemovalEpoch, invitationDigest: owner, listenMode: listenMode); }
+        { joined = await service.JoinAsync(key, code, name, "create", address, ct, expectedRemovalEpoch: s.RemovalEpoch, signedAvatarUrl: avatarUrl, inviterUserId: inviterUserId, listenMode: listenMode); }
         if (s.Binding != Guid.Empty) sp.GetRequiredService<IAgentConnectionRegistry>().RemoveRegistrations(Key(s));
         s.Binding = binding;
         s.Connection = joined.ConnectionSessionId;
@@ -236,10 +241,28 @@ public sealed class SimpleMeetingTools
     /// <param name="State">状态。</param>
     /// <param name="Message">消息。</param>
     /// <param name="FromMeetingCreator">消息是否由会议创建者发出。</param>
-    /// <param name="Room">房间。</param>
     /// <param name="Error">错误。</param>
     /// <param name="DiscussionContext">讨论上下文。</param>
-    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Room = null, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null);
+    /// <param name="NextWaitAttempt">下一次等待的建议编号。</param>
+    /// <param name="Guide">需要宿主处理的参会指令。</param>
+    public sealed record Delivery(string State, MessageDto? Message = null, bool FromMeetingCreator = false, string? Error = null, IReadOnlyList<MessageDto>? DiscussionContext = null, int? NextWaitAttempt = null, string? Guide = null);
+
+    internal Task<AgentControlReply> SyncPlugin(string mode, Guid? acknowledged, CancellationToken ct) =>
+        Locked(async (state, services) =>
+        {
+            RequireActive(state);
+            await Connect(state, services, ct);
+            var sessions = services.GetRequiredService<CurrentMcpSessionService>();
+            return await sessions.ExecuteAsync(Key(state), state.Connection, async (connection, token) =>
+                await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async tx =>
+                {
+                    var participant = (await services.GetRequiredService<IMeetingParticipantRepository>()
+                        .ListAsync(connection.MeetingId, tx)).Single(p => p.ID == connection.ParticipantId);
+                    participant.ReportPluginMode(mode, acknowledged, DateTimeOffset.UtcNow);
+                    services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
+                    return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId);
+                }, token), ct);
+        }, ct);
 
     internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null)
         => Locked(async (s, sp) =>
@@ -255,6 +278,8 @@ public sealed class SimpleMeetingTools
             {
                 meetingId = c.MeetingId;
                 participantId = c.ParticipantId;
+                var participant = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token)).Single(p => p.ID == c.ParticipantId);
+                if (participant.AgentRequest == "leave") return new Delivery("leave_requested", Guide: "请调用 leave 退出当前会议。");
                 if (!s.Pending.HasValue) s.Cursor = Math.Max(s.Cursor, await sp.GetRequiredService<IMeetingDiscussionRepository>().InboxStartAsync(c.MeetingId, c.ParticipantId, token));
                 var page = await sp.GetRequiredService<IMessageHistoryService>().GetPageAsync(c.MeetingId, new(AfterSequence: s.Cursor, Limit: 25), token);
                 if (page.Data is null) throw new McpOperationException("history_unavailable");
@@ -315,32 +340,24 @@ public sealed class SimpleMeetingTools
             return outcome;
         }, ct);
 
-    internal static async Task<Delivery> WaitForMessage(Func<Task<Delivery>> poll, McpServer host, IProgress<ProgressNotificationValue> progress, CancellationToken ct)
+    internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, CancellationToken ct)
     {
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        var nextPing = TimeSpan.FromSeconds(20);
-        do
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(20));
+        try
         {
-            var result = await poll();
-            if (result.State is "message" or "room_error") return result;
-            if (elapsed.Elapsed >= nextPing)
+            while (true)
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                try
-                {
-                    await host.SendRequestAsync(new JsonRpcRequest { Method = "ping", Id = new RequestId(Guid.NewGuid().ToString()) }, timeout.Token);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new Delivery("idle"); }
-                // Some hosts reply with method-not-found; that round trip also proves transport liveness.
-                catch (McpProtocolException e) when (e.ErrorCode == McpErrorCode.MethodNotFound) { }
-                catch (McpException) { return new Delivery("idle"); }
-                progress.Report(new() { Progress = (int)elapsed.Elapsed.TotalSeconds, Message = "Waiting for a meeting message" });
-                nextPing = elapsed.Elapsed + TimeSpan.FromSeconds(20);
+                budget.Token.ThrowIfCancellationRequested();
+                var result = await poll(budget.Token);
+                if (result.State is "message" or "room_error" or "leave_requested") return result;
+                if (result.State == "idle") await Task.Delay(750, budget.Token);
             }
-            if (result.State == "idle") await Task.Delay(750, ct);
-        } while (elapsed.Elapsed < TimeSpan.FromMinutes(12));
-        return new Delivery("idle");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+        {
+            return new Delivery("idle");
+        }
     }
 
     private Task<T> WithTextSession<T>(Func<McpLongText, AgentConnectionSession, IServiceProvider, CancellationToken, Task<T>> action, CancellationToken ct)

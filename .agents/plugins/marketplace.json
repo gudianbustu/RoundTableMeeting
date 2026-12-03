@@ -1,0 +1,20 @@
+{
+  "name": "roundtable-market",
+  "interface": {
+    "displayName": "圆桌会议"
+  },
+  "plugins": [
+    {
+      "name": "roundtable-meeting",
+      "source": {
+        "source": "local",
+        "path": "./plugins/Codex/roundtable-meeting"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ using RoundTableMeeting.Domain.Entities;
 namespace RoundTableMeeting.Repository.Sqlite.Database.Configurations;
 
 /// <summary>配置 头像 的 SQLite 表结构、字段和约束。</summary>
-internal sealed class AvatarConfiguration : IEntityTypeConfiguration<AvatarAsset>, IEntityTypeConfiguration<AvatarSelection>, IEntityTypeConfiguration<AvatarInvitation>, IEntityTypeConfiguration<AvatarColorAssignment>
+internal sealed class AvatarConfiguration : IEntityTypeConfiguration<AvatarAsset>, IEntityTypeConfiguration<AvatarSelection>, IEntityTypeConfiguration<AvatarColorAssignment>
 {
     /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<AvatarAsset> b)
@@ -28,10 +28,4 @@ internal sealed class AvatarConfiguration : IEntityTypeConfiguration<AvatarAsset
         b.HasOne<Domain.Entities.MeetingParticipant>().WithMany().HasForeignKey(x => x.ParticipantId).OnDelete(DeleteBehavior.Cascade);
     }
 
-    /// <inheritdoc/>
-    public void Configure(EntityTypeBuilder<AvatarInvitation> b)
-    {
-        b.ToTable("AvatarInvitations").HasKey(x => x.Digest);
-        b.HasOne<Domain.Entities.Meeting>().WithMany().HasForeignKey(x => x.MeetingId).OnDelete(DeleteBehavior.Cascade);
-    }
 }

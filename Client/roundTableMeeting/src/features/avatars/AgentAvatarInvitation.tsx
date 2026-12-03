@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Input } from 'antd'
-import { CopyOutlined } from '@ant-design/icons'
-import { buildAgentInvitePrompt } from '@/features/meetingWorkspace/invitePrompts'
+import { CopyOutlined, ExportOutlined } from '@ant-design/icons'
+import { buildAgentInvitePrompt, pluginInstallPrompt as installPrompt } from '@/features/meetingWorkspace/invitePrompts'
 import { AvatarGrid } from './AvatarGrid'
 import { AvatarImage } from './AvatarImage'
 import { AvatarCatalogContent } from './AvatarCatalogContent'
@@ -9,8 +9,8 @@ import { bindAgentAvatar } from './avatarApi'
 import { useAvatarCatalog } from './useAvatarCatalog'
 
 /** 将选定头像和显示名绑定到会议邀请，生成可复制给 Agent 的入会指令。 */
-export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }: {
-  meetingId: string; meetingCode: string; mcpUrl: string; onCopy: (text: string) => Promise<void>
+export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
+  meetingId: string; mcpUrl: string; onCopy: (text: string) => Promise<boolean>
 }) {
   const catalog = useAvatarCatalog(true)
   const [name, setName] = useState('')
@@ -20,6 +20,12 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>('ready')
+  useEffect(() => {
+    if (copyState !== 'copied') return
+    const timer = window.setTimeout(() => setCopyState('ready'), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
   const selected = catalog.items.find(item => item.id === chosenId)
     ?? catalog.items[Math.floor(randomPosition * catalog.items.length)]
   const query = filter.trim().toLowerCase()
@@ -30,7 +36,7 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
     setBusy(true); setError('')
     try {
       const key = await bindAgentAvatar(meetingId, name.trim(), selected.id)
-      const invitationPrompt = buildAgentInvitePrompt(name.trim(), meetingCode, mcpUrl, key)
+      const invitationPrompt = buildAgentInvitePrompt(mcpUrl, key)
       setPrompt(invitationPrompt)
       await onCopy(invitationPrompt)
     } catch (cause) { setError(cause instanceof Error ? '生成邀请失败。' + cause.message : '生成邀请失败，请重试。') }
@@ -53,8 +59,17 @@ export function AgentAvatarInvitation({ meetingId, meetingCode, mcpUrl, onCopy }
       <AvatarImage src={selected.imageUrl} fallback={Array.from(selected.name)[0]} />
     </span>{name.trim() || selected.name}</Flex>}
     {error && <Alert type="error" title={error} />}
-    {prompt ? <><div className="invite-copy agent-prompt" role="region" aria-label="Agent 接入提示词" tabIndex={0}>{prompt}</div>
-      <Button block type="primary" icon={<CopyOutlined aria-hidden />} onClick={() => void onCopy(prompt)}>复制 MCP 接入提示词</Button></>
-      : <Button block type="primary" disabled={!name.trim() || !selected} loading={busy} onClick={() => void generate()}>生成并复制提示词</Button>}
+    {prompt && <div className="invite-copy agent-prompt" role="region" aria-label="Agent 接入提示词" tabIndex={0}>{prompt}</div>}
+    {copyState === 'manual' && <Input.TextArea aria-label="插件安装提示词" value={installPrompt} readOnly autoSize onFocus={e => e.target.select()} />}
+    <div className="rt-invite-actions">
+      <Flex gap={8} wrap align="center">
+        <Button type="link" href="/welcome#sec-plugins" target="_blank" rel="noopener noreferrer">圆桌插件 <ExportOutlined aria-hidden /></Button>
+        <Button type="text" icon={<CopyOutlined aria-hidden />} onClick={async () => setCopyState(await onCopy(installPrompt) ? 'copied' : 'manual')}>
+          {copyState === 'copied' ? '已复制 ✓' : '复制插件安装提示词'}
+        </Button>
+      </Flex>
+      {prompt ? <Button type="primary" icon={<CopyOutlined aria-hidden />} onClick={() => void onCopy(prompt)}>复制邀请提示词</Button>
+        : <Button type="primary" disabled={!name.trim() || !selected} loading={busy} onClick={() => void generate()}>生成并复制邀请提示词</Button>}
+    </div>
   </div>
 }

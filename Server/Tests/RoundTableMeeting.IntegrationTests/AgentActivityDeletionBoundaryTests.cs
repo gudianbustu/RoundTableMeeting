@@ -22,8 +22,7 @@ public sealed class AgentActivityDeletionBoundaryTests
         var other = await CreateMeetingAsync(browser, "Still open");
         using var client = factory.CreateClient();
         var session = await CurrentMcpTests.Initialize(client);
-        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting",
-            new { meetingCode = meeting.MeetingCode, displayName = "Worker" });
+        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(browser, meeting.MeetingId, "Worker") });
         await using var scope = factory.Services.CreateAsyncScope();
         var activityService = scope.ServiceProvider.GetRequiredService<IAgentActivityService>();
         var activity = Assert.IsType<AgentActivityDto>(await activityService.FindAsync(meeting.MeetingId, joined.GetProperty("participantId").GetGuid(), ct));

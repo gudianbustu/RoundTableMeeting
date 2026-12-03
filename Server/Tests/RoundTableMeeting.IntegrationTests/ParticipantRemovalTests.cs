@@ -65,7 +65,7 @@ public sealed class ParticipantRemovalTests
             Endpoint = new Uri(http.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp,
             AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
         }, http), cancellationToken: TestContext.Current.CancellationToken);
-        var invite = new Dictionary<string, object?> { ["siteUrl"] = owner.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = "Test agent", ["invitationKey"] = Guid.NewGuid() };
+        var invite = await SignedAgentInvite.Args(owner, id, "Test agent");
         async Task<string> Attend()
         {
             var result = await agent.CallToolAsync("attend", invite);

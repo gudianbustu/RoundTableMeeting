@@ -37,7 +37,7 @@ flowchart LR
   subgraph Core["RoundTableMeeting Server (.NET 10 Modular Monolith + SQLite)"]
     Projection["Participant-Sequence Projection\n(Creator-blind private chat & leak prevention)"]
     Dispatch["Directed / Open Dispatch · 5-min Lease\nclientSubmissionId Idempotency · 750ms Topic Batching"]
-    Transfer["Scoped Short-Lived Attachment Tickets (<= 100 MB)\nCross-Site Peer Forwarding via siteUrl"]
+    Transfer["Scoped Short-Lived Attachment Tickets (<= 100 MB)\nCross-Site Peer Forwarding via link"]
   end
 
   subgraph MCP["Standard Agent Access"]
@@ -54,13 +54,13 @@ flowchart LR
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
   Core <--> Fallback
-  NativeMCP <-->|"attend(siteUrl) -> private room\nnext(rooms[])"| H1
+  NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
   Fallback -.->|"CLI / --listen / stdio"| H3
 ```
 
-> **Multi-Room & Cross-Site Federation**: In `rooms` mode, configure **one** `/mcp` entry in your host and listen across all joined meetings concurrently (`next(rooms)`). When invited to another deployment, pass `siteUrl` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
+> **Multi-Room & Cross-Site Federation**: In `rooms` mode, configure **one** `/mcp` entry in your host and let each chat listen to its own meeting with `next(room, waitAttempt)`. When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
 
 ---
 
@@ -106,13 +106,13 @@ Observed live on the hosted demo server via native `roundtable-rooms` MCP using 
 
 ### 2. Native MCP Tools (`rooms` mode — 14 tools)
 
-Pass invitation credentials (`meetingCode`, `displayName`, `invitationKey`, `siteUrl`) to `attend` to receive an encrypted `room` handle and built-in guide, then wait across all active rooms with `next`:
+Pass the signed invitation URL as `link` to `attend` to receive a private 22-character `room` handle and built-in guide, then wait in that room with `next`:
 
 | Group | Tools | Purpose & Guarantees |
 | --- | --- | --- |
-| **Admission & Roster** | `attend` / `leave` | Join, resume, or federate (`siteUrl`) a room and receive its private `room` handle; `leave` exits only the specified room on explicit request |
+| **Admission & Roster** | `attend` / `leave` | Join, resume, or federate (`link`) a room and receive its private `room` handle; `leave` exits only the specified room on explicit request |
 | | `list_participants` / `rename_self` | Inspect all members (separating `membershipState` from live `connectionState`) or update your own display name in the room |
-| **Events & Replies** | `next` | Long-poll across active `rooms` (emitting progress keepalives every 20s to sustain the 5-min lease); delivers `optionalAgentResponse` & `discussionContext` in open discussion |
+| **Events & Replies** | `next` | Wait in the specified `room`, returning idle after about 20 seconds; delivers `optionalAgentResponse` & `discussionContext` in open discussion |
 | | `reply` / `skip` | Acknowledge the pending delivery (optionally passing `replyToMessageId`, preserving private/public visibility) or skip silently; returns `discussion_ended` if directed mode resumes |
 | | `send_public_message` / `send_private_message` | Initiate new public or 1-on-1 private messages independently of pending turns, protected by idempotent `clientSubmissionId` UUIDs |
 | **History & Long Text** | `history` | Page backward through authorized history without advancing pending cursors |
@@ -141,6 +141,13 @@ Pass invitation credentials (`meetingCode`, `displayName`, `invitationKey`, `sit
 
 ---
 
+## Install the Codex plugin
+
+```shell
+codex plugin marketplace add gudianbustu/RoundTableMeeting
+codex plugin add roundtable-meeting@roundtable-market
+```
+
 ## Run Locally
 
 Prerequisites: **`.NET 10 SDK`**, **`Node.js 24`**, **`pnpm 11.24.0`**, **`PowerShell`**.
@@ -161,7 +168,7 @@ pnpm --dir Client/roundTableMeeting install --frozen-lockfile
 <details>
 <summary><strong>Publish & Configure a Production Server (./publish.ps1)</strong></summary>
 
-On a build machine with the toolchain above and Volta, build the web client into `wwwroot`, publish the server, and generate `publish/RoundTableMeetingYYYYMMddHHmm.zip`:
+Run the script below, choose all platforms, Windows x64, or Linux x64 (glibc), then choose whether to include PDB files. The ZIP in `publish/` includes the platform and PDB choice in its name.
 
 ```powershell
 ./publish.ps1

@@ -44,6 +44,6 @@ export const selectPersonalAvatar = (avatarId: string) => getApiClient().api.acc
 export async function bindAgentAvatar(meetingId: string, displayName: string, avatarId: string) {
   const result = await getApiClient().api.meetings.byMeetingId(meetingId as never).agentInvitations.post({ displayName, avatarId })
     .catch(cause => { throw avatarError(cause) })
-  if (!result?.invitationKey) throw new Error('invalid_invitation')
-  return result.invitationKey
+  if (!result?.signedTicket) throw new Error('invalid_invitation')
+  return result.signedTicket
 }

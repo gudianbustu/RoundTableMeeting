@@ -76,14 +76,14 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         /// <param name="ct">用于取消本次操作的令牌。</param>
         /// <param name="expectedConnection">调用方期望继续使用的连接标识。</param>
         /// <param name="expectedRemovalEpoch">客户端记录的成员移除代次。</param>
-        /// <param name="invitationDigest">邀请摘要值。</param>
-        /// <param name="previousInvitationBinding">上一次邀请绑定。</param>
+        /// <param name="signedAvatarUrl">已验签的头像地址。</param>
         /// <param name="listenMode">可选监听模式（如 wakeup）。</param>
         /// <returns>MCP连接。</returns>
+    /// <param name="inviterUserId">签发邀请的账号。</param>
         public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
-        string joinMode, string? address, CancellationToken ct, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, string? invitationDigest = null, string? previousInvitationBinding = null, string? listenMode = null)
+        string joinMode, string? address, CancellationToken ct, string signedAvatarUrl, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, Guid? inviterUserId = null, string? listenMode = null)
     {
-        if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect" or "takeover")) throw new McpOperationException("validation_failed");
+        if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect")) throw new McpOperationException("validation_failed");
         var name = MeetingParticipant.NormalizeDisplayName(displayName);
         if (!rateLimiter.TryAcquire(address, meetingCode, name, transport, out _)) throw new McpOperationException("rate_limited");
         await using var reservation = await registry.ReserveTransportAsync(transport, ct);
@@ -98,6 +98,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (!registry.IsRegistered(already.MeetingId, already.ParticipantId, already.ConnectionSessionId, already.TransportBinding)) throw new McpOperationException("new_transport_required");
             var existing = (await participants.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == already.ParticipantId);
             if (already.MeetingId != meeting.ID || existing?.NormalizedDisplayName != name.ToUpperInvariant()) throw new McpOperationException("transport_already_bound");
+            if (existing.InviterUserId != inviterUserId && !(existing.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
             var connection = await ValidateAsync(transport, already.ConnectionSessionId, ct);
             if (tracker is not null)
                 await tracker.EnterBaselineAsync(already.MeetingId, already.ParticipantId, listenMode, cancellationToken: CancellationToken.None);
@@ -112,14 +113,10 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (expectedRemovalEpoch.HasValue && (p?.RemovalEpoch ?? 0) != expectedRemovalEpoch) throw new McpOperationException("membership_left");
             if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
-            if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow()); unitOfWork.RegisterAdd(p); }
-            if (invitationDigest is not null)
-            {
-                var binding = await avatars.BindInvitationAsync(meeting.ID, p.NormalizedDisplayName, invitationDigest, p.ID,
-                    joinMode == "create", previousInvitationBinding, token);
-                if (!binding.Accepted) throw new McpOperationException("invalid_invitation");
-                await AvatarColors.ReserveAsync(avatars, p, binding.SelectedUrl, token);
-            }
+            if (p is not null && p.InviterUserId != inviterUserId && !(p.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
+            if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow(), inviterUserId); unitOfWork.RegisterAdd(p); }
+            await avatars.SetAgentAsync(p.ID, signedAvatarUrl, token);
+            await AvatarColors.ReserveAsync(avatars, p, signedAvatarUrl, token);
             var cursor = await agents.FindCursorAsync(meeting.ID, p.ID, token);
             if (expectedConnection.HasValue)
             {
@@ -129,7 +126,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (cursor is null) { cursor = AgentContextCursor.Create(meeting.ID, p.ID, 0, time.GetUtcNow()); unitOfWork.RegisterAdd(cursor); }
             previous = registry.ListRegistrations(meeting.ID).SingleOrDefault(r => r.ParticipantId == p.ID);
             var old = cursor.CurrentConnectionId is Guid oldId ? await agents.FindConnectionAsync(meeting.ID, oldId, token) : null;
-            if (joinMode == "reconnect" && previous is not null && old?.LeaseExpiresAtUtc > time.GetUtcNow()) throw new McpOperationException("agent_online_use_takeover");
+            if (joinMode == "reconnect" && previous is not null && old?.LeaseExpiresAtUtc > time.GetUtcNow()) throw new McpOperationException("agent_online");
             var now = time.GetUtcNow();
             var next = AgentConnectionSession.CreateParticipantSequence(meeting.ID, p.ID, transport.ToStorageBinding(), cursor.NextConnectionGeneration(), now);
             if (old is not null && !await recovery.SupersedeAsync(new AgentConnectionFence(old.MeetingId, old.ParticipantId, old.ID,

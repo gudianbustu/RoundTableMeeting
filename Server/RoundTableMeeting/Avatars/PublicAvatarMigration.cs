@@ -157,7 +157,7 @@ public sealed partial class PublicAvatarLibrary
     private static void Rewrite(SqliteConnection db, SqliteTransaction tx, string old, string next, bool prefix)
     {
         // Update color slots first, before the selection trigger observes the new URL.
-        foreach (var table in new[] { "AvatarColorAssignments", "AvatarInvitations", "AvatarSelections" })
+        foreach (var table in new[] { "AvatarColorAssignments", "AvatarSelections" })
         {
             using var update = db.CreateCommand();
             update.Transaction = tx;

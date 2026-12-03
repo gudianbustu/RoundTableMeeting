@@ -69,11 +69,11 @@ public sealed class CurrentMcpTests
         var workspace = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
         var humanId = workspace.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var a = await Initialize(c); var b = await Initialize(c);
-        var ja = await Call(c, a.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA" });
-        var jb = await Call(c, b.Session, "join_meeting", new { meetingCode = code, displayName = "AgentB" });
+        var ja = await Call(c, a.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA") });
+        var jb = await Call(c, b.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentB") });
         var aid = ja.GetProperty("connectionSessionId").GetGuid(); var ap = ja.GetProperty("participantId").GetGuid();
         var bid = jb.GetProperty("connectionSessionId").GetGuid();
-        var repeated = await Call(c, a.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA" });
+        var repeated = await Call(c, a.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA") });
         Assert.Equal(aid, repeated.GetProperty("connectionSessionId").GetGuid());
         var humanPrivate = await Post(human, $"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "secret😀", visibility = "private", recipientParticipantId = ap });
         var hiddenId = humanPrivate.GetProperty("message").GetProperty("messageId").GetGuid();
@@ -123,7 +123,8 @@ public sealed class CurrentMcpTests
         using var download = new HttpRequestMessage(HttpMethod.Get, "/mcp-files"); download.Headers.Authorization = new("Bearer", downloadTicket.GetProperty("bearerToken").GetString());
         using var unavailable = await c.SendAsync(download, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
         var next = await Initialize(c);
-        var takeover = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA", joinMode = "takeover" });
+        await Call(c, a.Session, "disconnect_agent", new { connectionSessionId = aid });
+        var takeover = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" });
         Assert.Equal(ap, takeover.GetProperty("participantId").GetGuid());
         await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "stale" } }, false);
         using var staleUpload = new HttpRequestMessage(HttpMethod.Post, $"/mcp-files?uploadRequestId={Guid.NewGuid()}&name=x") { Content = new StringContent("bad") };
@@ -131,10 +132,10 @@ public sealed class CurrentMcpTests
         using var stale = await c.SendAsync(staleUpload, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
         var newId = takeover.GetProperty("connectionSessionId").GetGuid();
         await Call(c, next.Session, "disconnect_agent", new { connectionSessionId = newId });
-        var unavailableJoin = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA", joinMode = "reconnect" }, false);
+        var unavailableJoin = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" }, false);
         Assert.Equal("new_transport_required", unavailableJoin.GetProperty("errorCode").GetString());
         next = await Initialize(c);
-        var reconnected = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA", joinMode = "reconnect" });
+        var reconnected = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" });
         Assert.Equal(ap, reconnected.GetProperty("participantId").GetGuid()); newId = reconnected.GetProperty("connectionSessionId").GetGuid();        var left = await Call(c, next.Session, "leave_meeting", new { connectionSessionId = newId, operationId = Guid.NewGuid() });
         Assert.Equal("left", left.GetProperty("membershipState").GetString());
         var roster = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
@@ -152,7 +153,7 @@ public sealed class CurrentMcpTests
         var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var session = await Initialize(c);
-        var joined = await Call(c, session.Session, "join_meeting", new { meetingCode = code, displayName = "AgentA" });
+        var joined = await Call(c, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, id, "AgentA") });
         var connection = joined.GetProperty("connectionSessionId").GetGuid(); var participant = joined.GetProperty("participantId").GetGuid();
         await Post(human, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "ordinary" });
         var waiting = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, timeoutSeconds = 5 });
@@ -189,14 +190,14 @@ public sealed class CurrentMcpTests
         var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "MCP expiry" });
         var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var session = await Initialize(c); var next = await Initialize(c);
-        var joined = await Call(c, session.Session, "join_meeting", new { meetingCode = code, displayName = "Expiring" });
-        await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "Expiring" }, false);
-        var online = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "Expiring", joinMode = "reconnect" }, false);
-        Assert.Equal("agent_online_use_takeover", online.GetProperty("errorCode").GetString());
+        var joined = await Call(c, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring") });
+        await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring") }, false);
+        var online = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring"), joinMode = "reconnect" }, false);
+        Assert.Equal("agent_online", online.GetProperty("errorCode").GetString());
         clock.Advance(TimeSpan.FromMinutes(6));
         var expired = await Call(c, session.Session, "renew_agent_lease", new { connectionSessionId = joined.GetProperty("connectionSessionId").GetGuid() }, false);
         Assert.Equal("connection_expired_reconnect", expired.GetProperty("errorCode").GetString());
-        var recovered = await Call(c, next.Session, "join_meeting", new { meetingCode = code, displayName = "Expiring", joinMode = "reconnect" });
+        var recovered = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring"), joinMode = "reconnect" });
         Assert.Equal(joined.GetProperty("participantId").GetGuid(), recovered.GetProperty("participantId").GetGuid());
         Assert.Equal(2, recovered.GetProperty("connectionGeneration").GetInt64());
     }    [Fact]
@@ -223,7 +224,7 @@ public sealed class CurrentMcpTests
         async Task<(string Session, Guid Connection, Guid Participant)> Join(string displayName)
         {
             var init = await Initialize(agents);
-            var join = await Call(agents, init.Session, "join_meeting", new { meetingCode = code, displayName });
+            var join = await Call(agents, init.Session, "join_meeting", new { link = await SignedAgentInvite.Link(creator, id, displayName) });
             return (init.Session, join.GetProperty("connectionSessionId").GetGuid(), join.GetProperty("participantId").GetGuid());
         }
         var a = await Join("Alpha");

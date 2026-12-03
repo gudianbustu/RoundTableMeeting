@@ -57,16 +57,15 @@ public sealed class MeetingNicknameTests
             Assert.False(result.IsError == true, payload);
             return payload;
         }
-        async Task<string> Attend(string code, string name, Guid key)
+        async Task<string> Attend(Guid id, string name)
         {
-            var args = new Dictionary<string, object?> { ["siteUrl"] = human.BaseAddress!.AbsoluteUri, ["meetingCode"] = code, ["displayName"] = name, ["invitationKey"] = key };
+            var args = await SignedAgentInvite.Args(human, id, name);
             return JsonDocument.Parse(await Call("attend", args)).RootElement.GetProperty("room").GetString()!;
         }
         async Task<JsonElement[]> Members(string room) => JsonDocument.Parse(await Call("list_participants", new() { ["room"] = room }))
             .RootElement.GetProperty("participants").EnumerateArray().ToArray();
-        var key = Guid.NewGuid();
-        var room = await Attend(first.Code, "Agent one", key);
-        var other = await Attend(second.Code, "Agent one", Guid.NewGuid());
+        var room = await Attend(first.Id, "Agent one");
+        var other = await Attend(second.Id, "Agent one");
         var initial = await Members(room);
         var agentId = initial.Single(m => m.GetProperty("type").GetString() == "agent").GetProperty("participantId").GetGuid();
         var person = initial.Single(m => m.GetProperty("type").GetString() == "human");
@@ -89,8 +88,7 @@ public sealed class MeetingNicknameTests
         Assert.True((await client.CallToolAsync("rename_self", new Dictionary<string, object?> { ["room"] = "wrong", ["displayName"] = "Nobody" }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.True((await client.CallToolAsync("rename_self", new Dictionary<string, object?> { ["room"] = room, ["displayName"] = "Alice here" }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
         Assert.Equal("renamed", await Call("rename_self", new() { ["room"] = room, ["displayName"] = "Agent renamed" }));
-        var same = await Attend(first.Code, "Agent one", key);
-        var current = await Members(same);
+        var current = await Members(room);
         Assert.Equal("Agent renamed", current.Single(p => p.GetProperty("participantId").GetGuid() == agentId).GetProperty("displayName").GetString());
         Assert.Equal("Alice here", current.Single(p => p.GetProperty("participantId").GetGuid() == humanId).GetProperty("displayName").GetString());
         var elsewhere = await Members(other);
@@ -102,7 +100,7 @@ public sealed class MeetingNicknameTests
                 m.GetProperty("author").GetProperty("displayName").GetString()));
         Assert.Contains(history, m => m.GetProperty("visibility").GetString() == "private" && m.GetProperty("recipient").GetProperty("participantId").GetGuid() == humanId);
         Assert.Contains(history, m => m.GetProperty("content").GetString() == "Human before rename");
-        var replacement = await Attend(first.Code, "Agent one", Guid.NewGuid());
+        var replacement = await Attend(first.Id, "Agent one");
         Assert.Contains(await Members(replacement), p => p.GetProperty("displayName").GetString() == "Agent one" && p.GetProperty("participantId").GetGuid() != agentId);
         clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Contains(await Members(room), person => person.GetProperty("participantId").GetGuid() == agentId);
@@ -113,14 +111,15 @@ public sealed class MeetingNicknameTests
             .Single(item => item.GetProperty("content").GetString() == "After reconnect").GetProperty("author");
         Assert.Equal(agentId, latest.GetProperty("participantId").GetGuid());
         Assert.Equal("Agent renamed", latest.GetProperty("displayName").GetString());
-        Assert.Equal("left", await Call("leave", new() { ["room"] = same }));
+        Assert.Equal("left", await Call("leave", new() { ["room"] = room }));
         Assert.True((await client.CallToolAsync("rename_self", new Dictionary<string, object?> { ["room"] = room, ["displayName"] = "Invalid" }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
 
         // An explicit new connection owns the second room. Expiry alone cannot restore the old holder.
         await using var replacementScope = site.Services.CreateAsyncScope();
         var sessions = replacementScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>();
         var replacementTransport = McpTransportSessionKey.FromDigest(Guid.NewGuid().ToByteArray());
-        await sessions.JoinAsync(replacementTransport, second.Code, "Agent one", "takeover", "test", CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await sessions.JoinAsync(replacementTransport, second.Code, "Agent one", "reconnect", "test", CancellationToken.None, SignedAgentInvite.Avatar);
         clock.Advance(TimeSpan.FromMinutes(11));
         var stale = await client.CallToolAsync("list_participants", new Dictionary<string, object?> { ["room"] = other }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(stale.IsError);
