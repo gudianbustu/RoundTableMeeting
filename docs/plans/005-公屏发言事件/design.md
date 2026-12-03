@@ -17,6 +17,7 @@
 ## 派生的出站事件
 
 - `PublicMessageHandler` 可派生 `AppendPublicMessage`、`SessionPromptDelivery`。
+- 向有权查看的在会人类账号，排除作者派生 `RefreshAccountUnread`；其中被明确提及者另获 `ShowHumanMention`。各网页独立确认，激活状态和补投的弹窗规则沿用 004。
 
 载荷与接收动作见 [004 出站事件目录](../004-EventBus事件总线/design.md#出站事件目录)。
 

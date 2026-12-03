@@ -19,10 +19,15 @@ note bottom of PublicMessageHandler
 end note
 package "004 · 可复用出站事件" {
   class AppendPublicMessage <<出站事件>>
+  class RefreshAccountUnread <<出站事件>>
+  class ShowHumanMention <<出站事件>>
   class SessionPromptDelivery <<出站事件>>
 }
 PublicMessageHandler ..> AppendPublicMessage : 按授权目标派生
 PublicMessageHandler ..> SessionPromptDelivery : 需要会话行动时
+
+PublicMessageHandler ..> RefreshAccountUnread : 有权查看的在会人类账号，排除作者
+PublicMessageHandler ..> ShowHumanMention : 上述账号中的提及目标
 
 legend bottom
   Web · 追加公屏消息，呈现引用、提及和附件
