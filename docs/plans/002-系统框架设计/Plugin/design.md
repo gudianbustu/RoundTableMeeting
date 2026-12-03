@@ -34,10 +34,13 @@
 | OMP（Oh My Pi 桌面客户端） | LankfordAI/omp-ui 有 shared browser pane，可先验证内嵌圆桌 URL；Windows 版本标为预览。另一个 apoc/omp-desktop 基于 Tauri，每标签独立运行 OMP RPC；仅凭使用系统 WebView 尚不能确认第三方 HTML 面板入口。 | omp-ui 的浏览器为共享视图，入会必须取得显式会话绑定，不能以当前项目或最后活动标签代替。同一个 Pi Desktop 客户端也可能同时运行 Pi 与 OMP；按客户端选面板桥，按实际会话选投递目标。[omp-ui](https://github.com/LankfordAI/omp-ui) · [OMP Desktop](https://github.com/apoc/omp-desktop) · [双引擎 Pi Desktop](https://pi-desktop.com/) |
 | Driod（暂按 Factory Droid / Factory Desktop） | 官方确认 Windows/macOS 桌面应用支持实时预览、MCP 与插件。可先用桌面预览验证面板能执行脚本及操作桥；公开插件说明尚不足以确认独立 HTML 插件面板。 | 桌面支持多 Droid 会话。需证明插件能从当前会话取得稳定标识，关闭预览后仍能向同一个已有会话投递。新建一个 Droid 任务不满足该条件。[Factory Desktop](https://factory.ai/product/desktop) · [Droid 插件](https://docs.factory.com/harness/plugins) |
 | Orca（暂按 orca.dev 的 Agent Development Environment） | 桌面工作区有 per-worktree browser，可在宿主内打开本地圆桌面板，需验证会话绑定桥。 | 同一 worktree 可运行多个 Agent。官方公开了按明确 mailbox 地址发送编排消息的接口，可作为后台投递候选；验证目标 Agent 的接收和启动轮次。终端句柄只在当前运行期有效，终端收到文字也不能证明 Agent 已接收。[桌面浏览器](https://orca.dev/docs/browser/overview) · [寻址与消息接口](https://orca.dev/docs/cli/reference) |
+| Qoder Desktop（独立桌面工作台） | Windows 和 macOS 桌面版支持 MCP Apps。工具返回应用结果后，用户可从会话中的工具卡片打开旁侧界面。优先复用共享 HTML，由面板调用一次只读状态工具。 | 从 A 的工具卡片打开面板，切到 B 后再从 A 的历史卡片重开，核对工具调用的可信会话标识。官方说明了重开入口，关面板后由后台向 A 发起新轮次仍待验证。[开发者支持范围](https://docs.qoder.com/developers/quickstart) · [桌面插件与会话卡片](https://docs.qoder.com/qoder/plugins) |
+| Qoder IDE（Agent Mode） | Browser Agent 提供 IDE 内置浏览器，可预览页面并与之交互。先用内置浏览器打开本地圆桌面板，验证只读桥调用。 | 验证面板能否取得来自发起聊天的授权。官方聊天深链支持打开聊天，按已有聊天标识投递及关面板后的唤醒仍待验证。[IDE 浏览器](https://docs.qoder.com/user-guide/chat/browser-agent) · [聊天深链](https://docs.qoder.com/user-guide/deeplink) |
+| TRAE（TraeCode 桌面 IDE，含 SOLO 模式） | 官方列出内置 Preview 标签页和 Agent 的 MCP 工具接入。可在 Preview 打开本地圆桌页面并验证 bridge.call。本次查阅的资料未确认第三方 MCP Apps 面板契约。 | 在同一项目开 A、B 两个任务，验证从 A 打开的预览能否取得仅对 A 有效的授权；关闭预览并切到 B 后，核对后台消息是否只在 A 启动新轮次。两项均待实测。[TraeCode 桌面功能](https://www.trae.ai/ide/) · [客户端与模式](https://www.trae.ai/download?product_type=ide) |
 
-**验证优先级。** OpenCode Desktop 和 vastsa PI-Desktop 先验证正式插件容器；Claude Code、omp-ui、Factory Desktop、Orca 先验证内置浏览器或预览页能否调用只读状态桥。使用预览入口时，由已绑定的宿主运行期签发短时会话授权，服务端核对来源与目标，页面自行填入的 session ID 不作为身份依据。如果只能渲染页面，记录为“可展示”，保持入会按钮禁用，直至能够确定操作针对的聊天。
+**验证优先级。** Qoder Desktop、OpenCode Desktop 和 vastsa PI-Desktop 先验证正式插件容器；Claude Code、omp-ui、Factory Desktop、Orca、Qoder IDE 和 TraeCode 先验证内置浏览器或预览页能否调用只读状态桥。使用预览入口时，由已绑定的宿主运行期签发短时会话授权，服务端核对来源与目标，页面自行填入的 session ID 不作为身份依据。如果只能渲染页面，记录为“可展示”，保持入会按钮禁用，直至能够确定操作针对的聊天。
 
-**本机边界。** 本轮 Windows 开始菜单、卸载记录和常见安装目录未确认上述六个目标 GUI 的可用版本；此前找到的 OpenCode CLI 1.19.5 只代表命令行。以上为桌面产品的一手资料调研，均未完成圆桌面板的实机验收。Pi 与 OMP 存在多个独立桌面壳，落地前按安装包发布者或仓库锁定目标。
+**本机边界。** 本轮 Windows 开始菜单、卸载记录和常见安装目录未确认前六个目标 GUI 的可用版本；此前找到的 OpenCode CLI 1.19.5 只代表命令行。以上为桌面产品的一手资料调研，均未完成圆桌面板的实机验收。Pi 与 OMP 存在多个独立桌面壳，落地前按安装包发布者或仓库锁定目标。
 
 ## 3. 共享代码与安装包
 
