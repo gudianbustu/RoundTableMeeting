@@ -38,6 +38,8 @@ public sealed class SimpleMeetingTools
         public Guid Connection { get; set; }
         public DateTimeOffset RenewAfter { get; set; }
         public Guid? Pending { get; set; }
+        public Guid? OfferedToPlugin { get; set; }
+        public Guid? AcceptedByPlugin { get; set; }
         public Guid[] PendingEventIds { get; set; } = [];
         public Guid[] AcknowledgeEventIds { get; set; } = [];
         public bool PendingGroupReplyRequired { get; set; }
@@ -265,7 +267,7 @@ public sealed class SimpleMeetingTools
                 }, token), ct);
         }, ct);
 
-    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null)
+    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false)
         => Locked(async (s, sp) =>
         {
             RequireActive(s);
@@ -341,10 +343,32 @@ public sealed class SimpleMeetingTools
                 else
                     await tracker.EnterWaitAsync(meetingId, participantId, resolvedMode, CancellationToken.None);
             }
+            if (pluginStream && outcome.EventId is Guid eventId)
+            {
+                if (s.AcceptedByPlugin == eventId) return new Delivery("idle");
+                if (s.OfferedToPlugin != eventId)
+                {
+                    s.OfferedToPlugin = eventId;
+                    Save(s);
+                }
+            }
             return outcome;
         }, ct);
 
     // Persist the decision first. A crash before the idempotent database acknowledgement is repaired on retry.
+    internal Task<bool> AcceptPluginDelivery(Guid eventId, CancellationToken ct) =>
+        Locked((state, _) =>
+        {
+            RequireActive(state);
+            if (state.OfferedToPlugin != eventId) return Task.FromResult(false);
+            if (state.AcceptedByPlugin != eventId)
+            {
+                state.AcceptedByPlugin = eventId;
+                Save(state);
+            }
+            return Task.FromResult(true);
+        }, ct);
+
     private void FinishPending(State state)
     {
         state.AcknowledgeEventIds = state.PendingEventIds;

@@ -1,0 +1,147 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using ModelContextProtocol;
+using RoundTableMeeting.Authentication;
+
+namespace RoundTableMeeting.AgentCollaboration;
+
+/// <summary>插件通过本场私有绑定订阅会话事件，并分别确认宿主接收和业务处理。</summary>
+[ApiController, AllowAnonymous, NoStoreResponse, Route("api/agent/plugin")]
+public sealed class PluginParticipationController : ControllerBase
+{
+    /// <summary>邀请入会请求。</summary>
+    /// <param name="Link">完整邀请链接。</param>
+    /// <param name="AdmissionId">本次准入的稳定标识。</param>
+    public sealed record JoinInput(string Link, Guid AdmissionId);
+    /// <summary>房间订阅请求。</summary>
+    /// <param name="Room">私有参会句柄。</param>
+    public sealed record RoomInput(string Room);
+    /// <summary>宿主投递请求。</summary>
+    /// <param name="Room">私有参会句柄。</param>
+    /// <param name="EventId">服务端派生事件标识。</param>
+    public sealed record EventInput(string Room, Guid EventId);
+    /// <summary>会议回复请求。</summary>
+    /// <param name="Room">私有参会句柄。</param>
+    /// <param name="MessageId">原消息标识。</param>
+    /// <param name="Content">回复正文。</param>
+    public sealed record ReplyInput(string Room, Guid MessageId, string Content);
+    /// <summary>跳过待办请求。</summary>
+    /// <param name="Room">私有参会句柄。</param>
+    /// <param name="MessageId">原消息标识。</param>
+    public sealed record SkipInput(string Room, Guid MessageId);
+
+    private MultiMeetingTools Meetings => MultiMeetingTools.ForRequest(HttpContext);
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
+    private async Task<IActionResult> Execute(Func<Task<IActionResult>> action)
+    {
+        try { return await action(); }
+        catch (Exception ex) when (ex is McpException or McpOperationException)
+        {
+            var gone = ex.Message is "invalid_room" or "meeting_left" or "membership_left" or
+                "meeting_not_found" or "invitation_changed" or "participant_removed" or "participant_not_found";
+            return StatusCode(gone ? 410 : 409, new { error = ex.Message });
+        }
+    }
+
+    /// <summary>验证邀请并准入。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("join")]
+    public Task<IActionResult> Join(JoinInput input, CancellationToken ct) => Execute(async () =>
+    {
+        if (input.AdmissionId == Guid.Empty) return BadRequest();
+        var (site, ticket) = AgentInvitationLinks.Parse(input.Link);
+        if (site != PeerTransport.Normalize($"{Request.Scheme}://{Request.Host}{Request.PathBase}/")) return BadRequest();
+        var admission = await Meetings.AttendSigned(ticket, input.AdmissionId, ct, AgentActivityTracker.WakeupListenMode);
+        return Ok(new { admission.Room, admission.ParticipantId });
+    });
+
+    /// <summary>持续推送当前身份的会话事件。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("events")]
+    public Task<IActionResult> Events(RoomInput input, CancellationToken ct) => Execute(async () =>
+    {
+        var member = Meetings.Local(input.Room);
+        var item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
+        Response.ContentType = "application/x-ndjson";
+        Guid? sent = null;
+        var heartbeat = DateTimeOffset.MinValue;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (item.EventId is Guid id && sent != id)
+                {
+                    await Response.WriteAsync(JsonSerializer.Serialize(item, Wire) + "\n", ct);
+                    await Response.Body.FlushAsync(ct);
+                    sent = id;
+                }
+                if (DateTimeOffset.UtcNow >= heartbeat)
+                {
+                    await Response.WriteAsync("\n", ct);
+                    await Response.Body.FlushAsync(ct);
+                    heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
+                }
+                await Task.Delay(750, ct);
+                item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
+                if (item.State == "room_error") break;
+            }
+        }
+        catch (Exception ex) when (Response.HasStarted && ex is McpException or McpOperationException)
+        {
+            // 结束流；重连时用新的 HTTP 状态向运行期报告资格失效。
+        }
+        return new EmptyResult();
+    });
+
+    /// <summary>登记宿主接受回执。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("accepted")]
+    public Task<IActionResult> Accepted(EventInput input, CancellationToken ct) => Execute(async () =>
+        await Meetings.Local(input.Room).AcceptPluginDelivery(input.EventId, ct) ? NoContent() : Conflict());
+
+    /// <summary>复核资格并读取事件。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("read")]
+    public Task<IActionResult> Read(EventInput input, CancellationToken ct) => Execute(async () =>
+    {
+        var delivery = await Meetings.Local(input.Room).Poll(ct, AgentActivityTracker.WakeupListenMode);
+        return delivery.EventId == input.EventId ? Ok(delivery) : Conflict();
+    });
+
+    /// <summary>处理回复并确认待办。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("reply")]
+    public Task<IActionResult> Reply(ReplyInput input, CancellationToken ct) => Execute(async () =>
+        Ok(new { state = await Meetings.Reply(input.Room, input.MessageId, input.Content, ct) }));
+
+    /// <summary>跳过当前待办。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("skip")]
+    public Task<IActionResult> Skip(SkipInput input, CancellationToken ct) => Execute(async () =>
+        Ok(new { state = await Meetings.Skip(input.Room, input.MessageId, ct) }));
+
+    /// <summary>结束参会绑定。</summary>
+    /// <param name="input">本次插件请求。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>该参会身份的操作结果。</returns>
+    [HttpPost("leave")]
+    public Task<IActionResult> Leave(RoomInput input, CancellationToken ct) => Execute(async () =>
+        Ok(new { state = await Meetings.Leave(input.Room, ct) }));
+}

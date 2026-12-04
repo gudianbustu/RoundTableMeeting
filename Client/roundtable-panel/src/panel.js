@@ -155,7 +155,7 @@ export function mount(root,bridge){
   async function save(op,data,next='home'){await action(op,data);await go(next)}
   function externalLink(text,url,destination,cls){
     const a=el('a',text,cls);a.href=url;
-    a.onclick=e=>{e.preventDefault();run(()=>action('open_link',{destination}))};
+    a.onclick=e=>{e.preventDefault();run(()=>action('open_link',{destination,url}))};
     return a;
   }
   function header(title,siteSwitch=false){
@@ -418,7 +418,7 @@ export function mount(root,bridge){
     const identity=row(details);identity.classList.add('joined-identity');
     if(m.image)identity.prepend(avatar(m.image));main.append(identity);
     const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'正在监听':'通过 next 等待消息。'));
-    const toggle=el('input');toggle.type='checkbox';toggle.checked=m.wake;
+    const toggle=el('input');toggle.type='checkbox';toggle.checked=m.wake;toggle.disabled=Boolean(m.modeFixed);
     toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','来信唤醒');
     toggle.onchange=()=>run(async()=>{const enabled=toggle.checked;toggle.checked=!enabled;await action('set_mode',{enabled});await draw()});
     const wake=row(info,toggle);wake.classList.add('joined-wake');main.append(wake);

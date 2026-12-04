@@ -31,6 +31,7 @@ async function start(){
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const dispose=mount(root,{version:1,call(op,data){
+    if(op==='open_link')return rpc('ui/open-link',{url:data.url});
     if(op==='set_mode')return tool('set_mode',{enabled:data.enabled});
     return tool('workspace',{op:op==='state'?'overview':op,data});
   }});

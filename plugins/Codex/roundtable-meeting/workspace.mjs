@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+
+export function panelWorkspace(db, {attend, act, overview}) {
+  db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
+    CREATE TABLE IF NOT EXISTS preferences(thread TEXT PRIMARY KEY,site TEXT);
+    CREATE TABLE IF NOT EXISTS meeting_views(binding TEXT PRIMARY KEY,details TEXT);`);
+  if (db.prepare("INSERT OR IGNORE INTO preferences VALUES('','https://rtm.materalcmx.com:10028')").run().changes)
+    db.prepare('INSERT OR IGNORE INTO sites(url,name) VALUES(?,?)').run('https://rtm.materalcmx.com:10028','圆桌会议');
+  const selected=thread=>db.prepare('SELECT * FROM sites ORDER BY url=COALESCE((SELECT site FROM preferences WHERE thread=?),\'\') DESC,name LIMIT 1').get(thread);
+  function snapshot(thread) {
+    const site=selected(thread);
+    const bindings=overview(thread).pluginBindings;
+    const meetings=bindings.map(row=>({...JSON.parse(db.prepare('SELECT details FROM meeting_views WHERE binding=?').get(row.id)?.details || '{}'),
+      bindingId:row.id,site:row.site,wake:true,modeFixed:true}));
+    return {site:site?.url, sites:db.prepare('SELECT url,name,account FROM sites ORDER BY name').all(),
+      profiles:db.prepare('SELECT id,name,avatar,image FROM profiles WHERE site=? ORDER BY name').all(site?.url||''),
+      identity:site?.identity,meeting:meetings[0],meetings};
+  }
+  async function api(site,path,body) {
+    const response=await fetch(site.url+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(20000),
+      headers:{Origin:site.url,'Content-Type':'application/json',Cookie:site.cookie||''},body:body?JSON.stringify(body):undefined});
+    if (!response.ok) throw Error(response.status===401?'请重新登录':'站点请求失败（'+response.status+'）');
+    const text=await response.text();
+    return {value:text?JSON.parse(text):null,cookie:response.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')};
+  }
+  async function icon(site,path) {
+    const url=new URL(path,site.url);
+    if(url.origin!==site.url||!url.pathname.startsWith('/Avatars/')) throw Error('无效头像');
+    const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)});
+    const mime=r.headers.get('Content-Type')?.split(';')[0];
+    if(!r.ok||!['image/png','image/jpeg','image/webp','image/gif'].includes(mime))throw Error('无效头像格式');
+    const chunks=[];let size=0;
+    for await(const chunk of r.body){size+=chunk.length;if(size>2000000)throw Error('头像过大');chunks.push(chunk);}
+    return 'data:'+mime+';base64,'+Buffer.concat(chunks).toString('base64');
+  }
+  return async function workspace(thread,op,a={}) {
+    const site=selected(thread);
+    if(a.expectedSite && a.expectedSite!==site?.url)throw Error('站点已更改，请刷新');
+    const profile=id=>db.prepare('SELECT * FROM profiles WHERE site=? AND id=?').get(site.url,id||'');
+    const saveSite=url=>db.prepare('INSERT OR REPLACE INTO preferences VALUES(?,?)').run(thread,url);
+    const setProfile=id=>db.prepare('UPDATE sites SET identity=? WHERE url=?').run(id,site.url);
+    const get=async(path,body)=>(await api(site,path,body)).value;
+    switch(op) {
+      case 'overview':break;
+      case 'save_site': {
+        const u=new URL(a.url);
+        if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash||!a.name.trim())throw Error('请输入站点简称与完整地址');
+        if(a.old && a.old!==u.origin && db.prepare('SELECT 1 FROM sites WHERE url=?').get(u.origin))throw Error('站点已存在');
+        db.prepare('INSERT INTO sites(url,name) VALUES(?,?) ON CONFLICT(url) DO UPDATE SET name=excluded.name').run(u.origin,a.name.trim());
+        if(a.old && a.old!==u.origin){db.prepare('DELETE FROM sites WHERE url=?').run(a.old);db.prepare('DELETE FROM profiles WHERE site=?').run(a.old);}
+        saveSite(u.origin);break;
+      }
+      case 'select_site':
+        if(!db.prepare('SELECT 1 FROM sites WHERE url=?').get(a.url))throw Error('站点不存在');
+        saveSite(a.url);break;
+      case 'remove_site':db.prepare('DELETE FROM sites WHERE url=?').run(a.url);db.prepare('DELETE FROM profiles WHERE site=?').run(a.url);break;
+      case 'register':
+      case 'login': {
+        const auth=await api(site,'/api/auth/'+op,{username:a.username,password:a.password});
+        if(!auth.cookie)throw Error('站点未返回登录凭据');
+        db.prepare('UPDATE sites SET account=?,cookie=? WHERE url=?').run(auth.value.username,auth.cookie,site.url);break;
+      }
+      case 'logout':await get('/api/auth/logout',{});db.prepare("UPDATE sites SET account='',cookie='' WHERE url=?").run(site.url);break;
+      case 'avatars':return {items:await get('/api/avatars')};
+      case 'avatar_preview':return {image:await icon(site,a.path)};
+      case 'select_profile':if(!profile(a.id))throw Error('身份不存在');setProfile(a.id);break;
+      case 'remove_profile':
+        db.prepare('DELETE FROM profiles WHERE site=? AND id=?').run(site.url,a.id);
+        if(site.identity===a.id)setProfile('');break;
+      case 'save_profile': {
+        if(!a.name.trim() || (a.id && !profile(a.id)))throw Error('身份无效');
+        const entry=(await get('/api/avatars')).find(e=>e.id===a.avatar);
+        if(!entry)throw Error('请选择站点中的头像');
+        const id=a.id||randomUUID();
+        db.prepare('INSERT OR REPLACE INTO profiles VALUES(?,?,?,?,?)').run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl));setProfile(id);break;
+      }
+      case 'meetings':return {items:(await get('/api/meetings')).filter(m=>m.permissions?.canInvite)};
+      case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,initialDiscussionMode:a.mode})).meeting.meetingId};
+      case 'join': {
+        const person=profile(a.identity);
+        if(!person)throw Error('请先选择身份');
+        const path='/api/meetings/'+encodeURIComponent(a.meetingId);
+        const meeting=await get(path);
+        const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
+        const url=new URL('/agent/invite',site.url);url.searchParams.set('t',ticket.signedTicket);
+        const row=await attend(thread,url.href);
+        db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,JSON.stringify({meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name}));break;
+      }
+      case 'leave':await act(thread,'leave',{bindingId:a.bindingId||snapshot(thread).meeting?.bindingId});break;
+      default:throw Error('未知面板操作');
+    }
+    return snapshot(thread);
+  };
+}
