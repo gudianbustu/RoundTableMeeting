@@ -1,15 +1,31 @@
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
+import { createUuid } from '@/shared/utils/createUuid'
 
-type Listener = { connected?: () => void; humanMentioned?: (value: any) => void; meetingActivityChanged?: (value: any) => void }
+type Notice = { type: 'ShowHumanMention' | 'RefreshAccountUnread' | 'UpdateMeetingInfo' | 'SetMeetingAvailability'; eventId: string; meetingId: string; messageId?: string; visibleSequence?: number; name?: string; description?: string; availability?: 'deleting' | 'deleted'; deliveryGeneration: string; isReplay: boolean }
+type Listener = { connected?: () => void; humanMentioned?: (value: Notice) => void; meetingActivityChanged?: (value: Notice) => void | Promise<void> }
 function connect() {
   const listeners = new Set<Listener>()
+  const subscriptionId = createUuid()
+  let generations: (string | null)[] = [null]
+  let lastApplied: string | undefined
   const hub = new HubConnectionBuilder().withUrl(new URL('/hubs/mention-notifications', window.location.href).href, { withCredentials: true })
     .withAutomaticReconnect().configureLogging(LogLevel.Warning).build()
   let stopped = false, retry: ReturnType<typeof setTimeout> | undefined
   const ready = async () => {
     if (stopped) return
     try {
-      if ([...listeners].some(listener => listener.meetingActivityChanged)) await hub.invoke('SubscribeMeetingActivity')
+      const current = hub.connectionId
+      const candidates = [...generations]
+      if (!generations.includes(current)) generations.unshift(current)
+      for (const [index, previous] of candidates.entries()) {
+        try {
+          await hub.invoke('SubscribeAccount', subscriptionId, previous)
+          if (hub.connectionId === current) generations = [current]
+          break
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.includes('invalid_subscription') || index === candidates.length - 1) throw error
+        }
+      }
       if (!stopped) listeners.forEach(listener => listener.connected?.())
     } catch {
       if (!stopped) await hub.stop()
@@ -19,8 +35,24 @@ function connect() {
     if (!stopped && !retry) retry = setTimeout(() => { retry = undefined; start() }, 5000)
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
-  hub.on('humanMentioned', value => listeners.forEach(listener => listener.humanMentioned?.(value)))
-  hub.on('meetingActivityChanged', value => listeners.forEach(listener => listener.meetingActivityChanged?.(value)))
+  hub.on('accountEvent', async (value: Notice) => {
+    if (stopped || !value?.eventId || !value.meetingId || value.deliveryGeneration !== hub.connectionId) return
+    if (lastApplied !== value.eventId) {
+      if (value.type === 'SetMeetingAvailability' && (value.availability === 'deleting' || value.availability === 'deleted'))
+        window.dispatchEvent(new CustomEvent('roundtable:availability', { detail: value.meetingId }))
+      else if (value.type === 'UpdateMeetingInfo')
+        window.dispatchEvent(new CustomEvent('roundtable:meeting-info', { detail: value }))
+      else if (!value.messageId) return
+      else if (value.type === 'RefreshAccountUnread') {
+        try { await Promise.all([...listeners].map(listener => listener.meetingActivityChanged?.(value))) }
+        catch { return }
+      }
+      else if (value.type === 'ShowHumanMention') listeners.forEach(listener => listener.humanMentioned?.(value))
+      else return
+      lastApplied = value.eventId
+    }
+    await hub.invoke('AcknowledgeAccount', subscriptionId, value.deliveryGeneration, value.eventId)
+  })
   hub.onreconnected(ready)
   hub.onclose(schedule)
   // 等当前订阅周期结束后再协商，让同步撤销的订阅跳过启动。

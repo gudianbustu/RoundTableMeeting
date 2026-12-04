@@ -8,7 +8,6 @@ export async function nativeMeetingClient(request: APIRequestContext) {
     const response = await request.post(backend + '/mcp', {
       headers: {
         Accept: 'application/json, text/event-stream',
-        'X-RoundTable-Mode': 'rooms',
         ...(session ? { 'Mcp-Session-Id': session } : {}),
       },
       data: { jsonrpc: '2.0', id: randomUUID(), method, params },

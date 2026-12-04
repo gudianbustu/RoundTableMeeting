@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Abstraction.Services;
+using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Application.RealtimeChat;
 using RoundTableMeeting.Domain.Repositories;
 
@@ -51,12 +52,32 @@ public sealed class WebEventDispatcher(IServiceScopeFactory scopes, IHubContext<
         var now = Environment.TickCount64;
         if (lastSent.TryGetValue(binding.ConnectionId, out var previous) && previous.EventId == item.EventId
             && now - previous.SentAt < 2000) return;
-        if (await services.GetRequiredService<IMeetingRepository>().FindActiveByIdAsync(binding.MeetingId, ct) is null) return;
+        var meeting = await services.GetRequiredService<IMeetingRepository>().FindActiveByIdAsync(binding.MeetingId, ct);
+        if (meeting is null) return;
         object frame;
-        if (item.Type == "UpdateParticipant")
+        if (item.StatePayload is not null)
         {
             frame = new { item.EventId, binding.MeetingId, item.Type, deliveryGeneration = binding.ConnectionId,
-                payload = new { participantId = item.SubjectId } };
+                payload = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(item.StatePayload) };
+        }
+        else if (item.Type is "UpdateParticipant" or "ShowRequestPending")
+        {
+            frame = new { item.EventId, binding.MeetingId, item.Type, deliveryGeneration = binding.ConnectionId,
+                payload = item.Type == "ShowRequestPending"
+                    ? new ParticipationChange(item.SubjectId) { RequestId = item.RequestId, Action = "leave", State = "pending" }
+                    : new ParticipationChange(item.SubjectId) };
+        }
+        else if (item.Type == "UpdateMeetingInfo")
+        {
+            frame = new { item.EventId, binding.MeetingId, item.Type, deliveryGeneration = binding.ConnectionId,
+                payload = new { meeting.Name, meeting.Description } };
+        }
+        else if (item.Type == "UpdateDiscussionMode")
+        {
+            var change = await services.GetRequiredService<IMeetingDiscussionRepository>().FindChangeAsync(binding.MeetingId, item.SubjectId, ct)
+                ?? throw new InvalidOperationException("讨论模式投递缺少对应的生效边界。");
+            frame = new { item.EventId, binding.MeetingId, item.Type, deliveryGeneration = binding.ConnectionId,
+                payload = new { mode = change.FreeDiscussion ? "free" : "directed", effectiveSequence = change.Sequence } };
         }
         else
         {
@@ -69,8 +90,15 @@ public sealed class WebEventDispatcher(IServiceScopeFactory scopes, IHubContext<
                 return;
             }
             var payload = await services.GetRequiredService<VisibleMessageMapper>().MapAsync(row, ct);
-            frame = new { item.EventId, binding.MeetingId, item.Type, visibleSequence = payload.Sequence,
-                deliveryGeneration = binding.ConnectionId, payload };
+            var delivery = item.Type switch
+            {
+                "AppendPublicMessage" => bus.Project<PublicMessagePosted, MeetingDelivery<MessageDto>>(new(payload), binding.ReceiverId),
+                "AppendPrivateMessage" => bus.Project<PrivateMessagePosted, MeetingDelivery<MessageDto>>(new(payload), binding.ReceiverId),
+                _ => throw new InvalidOperationException("未登记的网页投递类型。")
+            };
+            if (delivery.EventId != item.EventId) throw new InvalidOperationException("网页投递与保存的事件标识不一致。");
+            frame = new { delivery.EventId, delivery.MeetingId, delivery.Type, delivery.VisibleSequence,
+                deliveryGeneration = binding.ConnectionId, delivery.Payload };
         }
         await hub.Clients.Client(binding.ConnectionId).SendAsync("meetingEvent", frame, ct);
         lastSent[binding.ConnectionId] = (item.EventId, now);

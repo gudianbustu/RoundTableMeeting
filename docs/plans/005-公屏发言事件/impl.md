@@ -13,3 +13,5 @@
 ## 联调
 
 [两个独立网页的公屏测试](../../../Client/roundTableMeeting/tests/e2e/publicMessageDelivery.spec.ts)验证 SignalR 实际出站帧与浏览器显示。[入会、重连、点名和回复用例](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts)覆盖一个会议中网页连接代次替换、使用原 room 领取指引及回复上屏。
+
+对每个有权接收的真人账号，发布器在同一事务登记未读刷新。被提及的真人另有提醒；各页面分别确认，同设备标签页独立判断前后台状态。

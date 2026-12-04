@@ -5,6 +5,19 @@ namespace RoundTableMeeting.Domain.Repositories;
 /// <summary>查询讨论模式和轮次，并判断消息在讨论中的归属。</summary>
 public interface IMeetingDiscussionRepository
 {
+    /// <summary>取得模式投递引用的已提交变更。</summary>
+    /// <param name="meetingId">当前授权会议。</param>
+    /// <param name="changeId">生效边界记录标识。</param>
+    /// <param name="ct">取消信号。</param>
+    /// <returns>对应的模式和生效位置。</returns>
+    Task<MeetingDiscussionChange?> FindChangeAsync(Guid meetingId, Guid changeId, CancellationToken ct);
+
+    /// <summary>在模式切换事务内撤销切换位置之前尚未完成的自由讨论待办。</summary>
+    /// <param name="meetingId">所属会议。</param>
+    /// <param name="sequence">点名模式的生效序号。</param>
+    /// <param name="ct">取消信号。</param>
+    Task CancelOptionalRepliesAsync(Guid meetingId, long sequence, CancellationToken ct);
+
     /// <summary>查询消息所属的讨论轮次。</summary>
     /// <param name="messageId">消息标识。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>

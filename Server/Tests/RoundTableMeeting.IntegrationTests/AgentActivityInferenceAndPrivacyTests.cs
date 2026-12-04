@@ -57,8 +57,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         await using var multiClient = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(human.BaseAddress!, "/mcp"),
-            TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
         var multiTools = await multiClient.ListToolsAsync(cancellationToken: ct);
         foreach (var forbidden in new[] { "set_status", "report_activity", "set_activity", "update_status", "update_activity" })
@@ -171,8 +170,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(human.BaseAddress!, "/mcp"),
-            TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
 
         var attendJson = await CallToolTextAsync(mcp, "attend", await SignedAgentInvite.Args(human, meeting.MeetingId, "FreeAgent"), ct);
@@ -217,14 +215,11 @@ public sealed class AgentActivityInferenceAndPrivacyTests
     {
         var ct = TestContext.Current.CancellationToken;
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
-        var hub = new TargetedCaptureHub();
         using var original = new TestApplicationFactory();
         using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(clock);
-            services.RemoveAll<IHubContext<MeetingChatHub>>();
-            services.AddSingleton<IHubContext<MeetingChatHub>>(hub);
         }));
 
         using var aliceClient = factory.CreateClient(new() { HandleCookies = true });
@@ -255,15 +250,6 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         var bobId = bobJoin.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var charlieId = charlieJoin.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
 
-        // Register SignalR connections for Alice (creator, uninvolved), Bob (private peer), Charlie (third party).
-        var presence = factory.Services.GetRequiredService<MeetingPresenceRegistry>();
-        const string aliceConn = "conn-alice-creator";
-        const string bobConn = "conn-bob-peer";
-        const string charlieConn = "conn-charlie-third";
-        presence.Register(aliceConn, meeting.MeetingId, aliceParticipant.ID, () => { });
-        presence.Register(bobConn, meeting.MeetingId, bobId, () => { });
-        presence.Register(charlieConn, meeting.MeetingId, charlieId, () => { });
-
         // Join AgentA via MCP.
         var session = await CurrentMcpTests.Initialize(mcpClient);
         var agentJoin = await CurrentMcpTests.Call(mcpClient, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(aliceClient, meeting.MeetingId, "AgentA") });
@@ -290,7 +276,10 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         Assert.Equal("standby", aliceBaseline.State);
         Assert.Equal("standby", charlieBaseline.State);
 
-        hub.Deliveries.Clear();
+        var targets = dbCtx.Set<WebEventTarget>().AsNoTracking().Where(e => e.MeetingId == meeting.MeetingId && e.Type == "ShowAgentActivity");
+        var cursor = await targets.MaxAsync(e => (long?)e.Position, ct) ?? 0;
+        Task<WebEventTarget[]> ReadAsync() => targets.Where(e => e.Position > cursor).OrderBy(e => e.Position).ToArrayAsync(ct);
+        static AgentActivityDto Payload(WebEventTarget entry) => JsonSerializer.Deserialize<AgentActivityDto>(entry.StatePayload!, JsonSerializerOptions.Web)!;
         clock.Advance(TimeSpan.FromSeconds(5));
 
         // Bob sends a private message to AgentA; AgentA receives it via wait_messages and calls renew_agent_lease.
@@ -307,17 +296,9 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         await CurrentMcpTests.Call(mcpClient, session.Session, "renew_agent_lease", new { connectionSessionId = agentConnId, activityNote = "正在分析私聊信息" });
 
         // Verify real-time push: private processing and working events were NEVER sent to Group, Alice, or Charlie — ONLY to Bob's connection!
-        var privateEvents = hub.Deliveries
-            .Where(d => d.Method == "agentActivityChangedV1")
-            .ToArray();
+        var privateEvents = await ReadAsync();
         Assert.Equal(2, privateEvents.Length);
-        foreach (var delivery in privateEvents)
-        {
-            Assert.Equal("Clients", delivery.TargetKind);
-            Assert.Equal([bobConn], delivery.ConnectionIds);
-            Assert.DoesNotContain(aliceConn, delivery.ConnectionIds);
-            Assert.DoesNotContain(charlieConn, delivery.ConnectionIds);
-        }
+        Assert.All(privateEvents, delivery => Assert.Equal(bobId, delivery.ReceiverId));
 
         var bobSnapshot = await SubscribeAsAsync(bobUserId);
         var bobSeenAgent = Assert.Single(bobSnapshot.AgentActivities, a => a.ParticipantId == agentId);
@@ -343,14 +324,9 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         clock.Advance(TimeSpan.FromSeconds(5));
         await CurrentMcpTests.Call(mcpClient, session.Session, "send_message",
             new { connectionSessionId = agentConnId, request = new { visibility = "private", recipientParticipantId = bobId, clientSubmissionId = Guid.NewGuid(), content = "ack" } });
-        var afterReplyEvents = hub.Deliveries.Where(d => d.Method == "agentActivityChangedV1").ToArray();
+        var afterReplyEvents = await ReadAsync();
         Assert.Equal(3, afterReplyEvents.Length);
-        Assert.All(afterReplyEvents, delivery =>
-        {
-            Assert.Equal("Clients", delivery.TargetKind);
-            Assert.Equal([bobConn], delivery.ConnectionIds);
-        });
-        Assert.DoesNotContain(hub.Deliveries, d => d.Method == "agentActivityChangedV1" && d.TargetKind == "Group");
+        Assert.All(afterReplyEvents, delivery => Assert.Equal(bobId, delivery.ReceiverId));
 
         var afterReplySnapshot = await SubscribeAsAsync(bobUserId);
         var afterReply = Assert.Single(afterReplySnapshot.AgentActivities, a => a.ParticipantId == agentId);
@@ -367,7 +343,7 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         }
 
         // Private TTL auto-decay via AgentConnectionStartupReconciler: 0 pushes to outsiders/Group, snapshot revision/changedAt unchanged!
-        hub.Deliveries.Clear();
+        cursor = await targets.MaxAsync(e => e.Position, ct);
         clock.Advance(TimeSpan.FromSeconds(5));
         using var privPost2 = new HttpRequestMessage(HttpMethod.Post, $"/api/meetings/{meeting.MeetingId}/messages")
         {
@@ -382,16 +358,11 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         var reconciler = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<AgentConnectionStartupReconciler>().Single();
         await reconciler.ReconcileAsync(ct);
 
-        var ttlEvents = hub.Deliveries.Where(d => d.Method == "agentActivityChangedV1").ToArray();
+        var ttlEvents = await ReadAsync();
         Assert.Equal(2, ttlEvents.Length);
-        Assert.Equal("processing", ((AgentActivityDto)ttlEvents[0].Payload!).State);
-        Assert.Equal("standby", ((AgentActivityDto)ttlEvents[1].Payload!).State);
-        Assert.All(ttlEvents, delivery =>
-        {
-            Assert.Equal("Clients", delivery.TargetKind);
-            Assert.Equal([bobConn], delivery.ConnectionIds);
-        });
-        Assert.DoesNotContain(hub.Deliveries, d => d.Method == "agentActivityChangedV1" && d.TargetKind == "Group");
+        Assert.Equal("processing", Payload(ttlEvents[0]).State);
+        Assert.Equal("standby", Payload(ttlEvents[1]).State);
+        Assert.All(ttlEvents, delivery => Assert.Equal(bobId, delivery.ReceiverId));
         foreach (var (outsiderUserId, baseline) in new[] { (aliceUserId, aliceBaseline), (charlieUserId, charlieBaseline) })
         {
             var outsiderAfterTtl = Assert.Single((await SubscribeAsAsync(outsiderUserId)).AgentActivities, a => a.ParticipantId == agentId);
@@ -401,23 +372,23 @@ public sealed class AgentActivityInferenceAndPrivacyTests
         }
 
         // Subsequent public @mention after private history: GroupExcept sees baseline.Revision + 1 (no jump!), while Bob gets higher internal revision.
-        hub.Deliveries.Clear();
+        cursor = await targets.MaxAsync(e => e.Position, ct);
         clock.Advance(TimeSpan.FromSeconds(5));
         await PostMentionAsync(aliceClient, meeting.MeetingId, agentId, "@AgentA public check", ct);
         var deliveredPublic = await CurrentMcpTests.Call(mcpClient, session.Session, "wait_messages", new { connectionSessionId = agentConnId, afterSequence = 3, timeoutSeconds = 2 });
         Assert.Single(deliveredPublic.GetProperty("items").EnumerateArray());
 
-        var publicGroupDelivery = Assert.Single(hub.Deliveries, d => d.Method == "agentActivityChangedV1" && d.TargetKind == "GroupExcept");
-        var publicGroupDto = Assert.IsType<AgentActivityDto>(publicGroupDelivery.Payload);
-        Assert.Equal("processing", publicGroupDto.State);
-        Assert.Equal(aliceBaseline.Revision + 1, publicGroupDto.Revision);
-        Assert.Contains(bobConn, publicGroupDelivery.ConnectionIds);
-
-        var bobPublicDelivery = Assert.Single(hub.Deliveries, d => d.Method == "agentActivityChangedV1" && d.TargetKind == "Clients");
-        var bobPublicDto = Assert.IsType<AgentActivityDto>(bobPublicDelivery.Payload);
-        Assert.Equal("processing", bobPublicDto.State);
-        Assert.Equal([bobConn], bobPublicDelivery.ConnectionIds);
-        Assert.True(bobPublicDto.Revision > ((AgentActivityDto)ttlEvents[1].Payload!).Revision);
+        var publicEvents = await ReadAsync();
+        Assert.Equal(3, publicEvents.Length);
+        foreach (var outsider in new[] { aliceParticipant.ID, charlieId })
+        {
+            var visible = Payload(Assert.Single(publicEvents, e => e.ReceiverId == outsider));
+            Assert.Equal("processing", visible.State);
+            Assert.Equal(aliceBaseline.Revision + 1, visible.Revision);
+        }
+        var bobPublic = Payload(Assert.Single(publicEvents, e => e.ReceiverId == bobId));
+        Assert.Equal("processing", bobPublic.State);
+        Assert.True(bobPublic.Revision > Payload(ttlEvents[1]).Revision);
 
         var aliceAfterPublic = Assert.Single((await SubscribeAsAsync(aliceUserId)).AgentActivities, a => a.ParticipantId == agentId);
         Assert.Equal("processing", aliceAfterPublic.State);
@@ -508,37 +479,6 @@ public sealed class AgentActivityInferenceAndPrivacyTests
             return Task.CompletedTask;
         }
         public AgentActivityDto[] Snapshot => Events.ToArray();
-    }
-
-    private sealed record HubDelivery(string TargetKind, string[] ConnectionIds, string? GroupName, string Method, object? Payload);
-
-    private sealed class TargetedCaptureHub : IHubContext<MeetingChatHub>
-    {
-        public ConcurrentQueue<HubDelivery> Deliveries { get; } = new();
-        public IHubClients Clients => new TargetedClients(Deliveries);
-        public IGroupManager Groups => new DummyGroups();
-    }
-
-    private sealed class TargetedClients(ConcurrentQueue<HubDelivery> deliveries) : IHubClients
-    {
-        public IClientProxy All => new RecordingProxy(deliveries, "All", [], null);
-        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => new RecordingProxy(deliveries, "AllExcept", [], null);
-        public IClientProxy Client(string connectionId) => new RecordingProxy(deliveries, "Client", [connectionId], null);
-        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => new RecordingProxy(deliveries, "Clients", connectionIds.ToArray(), null);
-        public IClientProxy Group(string groupName) => new RecordingProxy(deliveries, "Group", [], groupName);
-        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => new RecordingProxy(deliveries, "GroupExcept", excludedConnectionIds.ToArray(), groupName);
-        public IClientProxy Groups(IReadOnlyList<string> groupNames) => new RecordingProxy(deliveries, "Groups", [], null);
-        public IClientProxy User(string userId) => new RecordingProxy(deliveries, "User", [], null);
-        public IClientProxy Users(IReadOnlyList<string> userIds) => new RecordingProxy(deliveries, "Users", [], null);
-    }
-
-    private sealed class RecordingProxy(ConcurrentQueue<HubDelivery> deliveries, string kind, string[] connectionIds, string? groupName) : IClientProxy
-    {
-        public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
-        {
-            deliveries.Enqueue(new(kind, connectionIds, groupName, method, args.FirstOrDefault()));
-            return Task.CompletedTask;
-        }
     }
 
     private sealed class DummyGroups : IGroupManager

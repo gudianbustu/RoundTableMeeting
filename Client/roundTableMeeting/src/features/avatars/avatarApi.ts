@@ -41,8 +41,8 @@ export const selectPersonalAvatar = (avatarId: string) => getApiClient().api.acc
   .catch(cause => { throw avatarError(cause) })
 
 /** 为指定会议登记 Agent 的显示名和头像，返回生成邀请指令所需的邀请密钥。 */
-export async function bindAgentAvatar(meetingId: string, displayName: string, avatarId: string) {
-  const result = await getApiClient().api.meetings.byMeetingId(meetingId as never).agentInvitations.post({ displayName, avatarId })
+export async function bindAgentAvatar(meetingId: string, displayName: string, avatarId: string, temporary: boolean) {
+  const result = await getApiClient().api.meetings.byMeetingId(meetingId as never).agentInvitations.post({ displayName, avatarId, temporary })
     .catch(cause => { throw avatarError(cause) })
   if (!result?.signedTicket) throw new Error('invalid_invitation')
   return result.signedTicket

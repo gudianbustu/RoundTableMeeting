@@ -2,15 +2,17 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Caching.Memory;
 using ModelContextProtocol;
 using RoundTableMeeting.Application.Avatars;
 using RoundTableMeeting.Repository.Sqlite.Configuration;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
-/// <summary>使用持久站点密钥签发并验证无到期时间的邀请。</summary>
+/// <summary>签发与解析内存短码和永久签名邀请。</summary>
 /// <param name="options">包含站点数据目录的数据库配置。</param>
-internal sealed class AgentInvitationLinks(IOptions<SqliteDatabaseOptions> options)
+/// <param name="cache">本站临时邀请缓存，每次命中续期。</param>
+internal sealed class AgentInvitationLinks(IOptions<SqliteDatabaseOptions> options, IMemoryCache cache)
 {
     private readonly Lazy<byte[]> key = new(() => LoadKey(options.Value.ConnectionString));
 
@@ -44,8 +46,14 @@ internal sealed class AgentInvitationLinks(IOptions<SqliteDatabaseOptions> optio
         return bytes;
     }
 
-    internal string Issue(AgentInvitation invite)
+    internal string Issue(AgentInvitation invite, bool temporary = false)
     {
+        if (temporary)
+        {
+            var code = "s-" + RandomNumberGenerator.GetString("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", 20);
+            cache.Set(code, invite, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(15) });
+            return code;
+        }
         var payload = JsonSerializer.SerializeToUtf8Bytes(invite);
         return WebEncoders.Base64UrlEncode(payload) + "." + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(key.Value, payload));
     }
@@ -63,6 +71,9 @@ internal sealed class AgentInvitationLinks(IOptions<SqliteDatabaseOptions> optio
 
     internal AgentInvitation Verify(string ticket)
     {
+        if (ticket.StartsWith("s-", StringComparison.Ordinal) && !ticket.Contains('.'))
+            return cache.Get<AgentInvitation>(ticket) ?? throw new McpException("temporary_invitation_expired");
+
         var parts = ticket.Split('.');
         if (parts.Length != 2 || ticket.Length > 8192) throw new McpException("invalid_invitation");
         try

@@ -10,6 +10,16 @@ namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 public sealed class MeetingDiscussionRepository(RoundTableMeetingDbContext db) : IMeetingDiscussionRepository, IScopedDependency<IMeetingDiscussionRepository>
 {
     /// <inheritdoc/>
+    public Task<MeetingDiscussionChange?> FindChangeAsync(Guid meetingId, Guid changeId, CancellationToken ct)
+        => db.Set<MeetingDiscussionChange>().SingleOrDefaultAsync(c => c.MeetingId == meetingId && c.ID == changeId, ct);
+
+    /// <inheritdoc/>
+    public Task CancelOptionalRepliesAsync(Guid meetingId, long sequence, CancellationToken ct)
+        => db.Set<SessionInboxEntry>().Where(e => e.MeetingId == meetingId && !e.Withdrawn && e.Purpose == "OptionalResponse"
+            && db.MeetingMessages.Any(m => m.MeetingId == meetingId && m.ID == e.MessageId && m.Sequence < sequence))
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.Completed, true).SetProperty(e => e.Withdrawn, true), ct);
+
+    /// <inheritdoc/>
     public Task<bool> WasInterruptedAsync(Guid meetingId, long sequence, CancellationToken ct)
         => db.Set<MeetingDiscussionChange>().AnyAsync(change => change.MeetingId == meetingId
             && !change.FreeDiscussion && change.Sequence > sequence, ct);

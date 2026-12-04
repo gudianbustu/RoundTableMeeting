@@ -11,6 +11,25 @@ namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 /// <param name="db">本次操作的数据上下文。</param>
 public sealed class SessionInboxRepository(RoundTableMeetingDbContext db) : ISessionInboxRepository, IScopedDependency<ISessionInboxRepository>
 {
+    /// <inheritdoc/>
+    public Task<Dictionary<Guid, string>> ReadPurposesAsync(Guid meetingId, Guid participantId, Guid[] messageIds, CancellationToken ct)
+        => (from e in db.Set<SessionInboxEntry>()
+            join p in db.MeetingParticipants on e.ParticipantId equals p.ID
+            where e.MeetingId == meetingId && p.MeetingId == meetingId && p.ID == participantId
+                && p.MembershipState == MeetingMembershipState.Joined && e.RemovalEpoch == p.RemovalEpoch
+                && !e.Withdrawn && messageIds.Contains(e.MessageId)
+            select new { e.MessageId, e.Purpose }).ToDictionaryAsync(row => row.MessageId, row => row.Purpose, ct);
+
+    /// <inheritdoc/>
+    public Task<SessionLeaveDelivery?> PendingLeaveAsync(Guid meetingId, Guid participantId, long removalEpoch, CancellationToken ct)
+        => (from delivery in db.Set<SessionLeaveDelivery>().AsNoTracking()
+            join member in db.MeetingParticipants on delivery.ParticipantId equals member.ID
+            where delivery.MeetingId == meetingId && delivery.ParticipantId == participantId && delivery.RemovalEpoch == removalEpoch
+                && member.MeetingId == meetingId && member.RemovalEpoch == removalEpoch && member.MembershipState == MeetingMembershipState.Joined
+                && member.AgentRequestId == delivery.RequestId && member.AgentRequest == "leave"
+                && db.Meetings.Any(m => m.ID == meetingId && m.LifecycleState == MeetingLifecycleState.Active)
+            select delivery).SingleOrDefaultAsync(ct);
+
     private IQueryable<SessionInboxEntry> Pending(Guid meetingId, Guid participantId, long removalEpoch) =>
         db.Set<SessionInboxEntry>().Where(e => e.MeetingId == meetingId && e.ParticipantId == participantId
             && e.RemovalEpoch == removalEpoch && !e.Completed

@@ -1,0 +1,5 @@
+Other MCP hosts
+
+HTTP MCP endpoint: <mcp-url>
+
+Identify this host and its version. Check its installed configuration schema or official documentation for the MCP tool-call timeout field, scope and units. Configure the RoundTable connection for 31 minutes (1860 seconds or 1860000 milliseconds). If the host lacks a suitable setting or caps calls below 31 minutes, report its actual limit to the user.

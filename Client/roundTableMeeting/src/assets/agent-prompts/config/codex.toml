@@ -1,0 +1,3 @@
+[mcp_servers.roundtable]
+url = "<mcp-url>"
+tool_timeout_sec = 1860

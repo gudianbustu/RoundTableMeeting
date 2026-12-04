@@ -315,6 +315,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             p.Leave(await visibility.HighWatermarkAsync(r.MeetingId, p.ID, token));
             c.DisconnectBinding(c.BindingVersion, "membership_left", time.GetUtcNow());
             unitOfWork.RegisterEdit(c); unitOfWork.RegisterEdit(p); unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(p, operationId));
+            eventBus.Publish(new MembershipEnded(p, await participants.ListAsync(r.MeetingId, token), false));
             return new MeetingMembershipDto(p.ID, "left", p.LeftThroughSequence, p.MembershipRevision);
         }, ct);
         using (tracker?.SuppressTerminationOffline(r.MeetingId, p.ID))

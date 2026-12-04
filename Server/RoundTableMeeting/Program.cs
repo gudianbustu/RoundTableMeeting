@@ -47,6 +47,7 @@ try
         });
     });
     builder.AddRoundTableMeetingServices();
+    builder.Services.AddMemoryCache();
     builder.Services.AddSingleton<RoundTableMeeting.AgentCollaboration.AgentInvitationLinks>();
     builder.Services.AddSingleton<RoundTableMeeting.Avatars.PublicAvatarLibrary>();
 
@@ -97,6 +98,7 @@ try
     app.UseMiddleware<OriginValidationMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseMiddleware<McpPostKeepAliveMiddleware>();
     app.MapOpenApi().AllowAnonymous();
     app.MapGet(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Path, () => Results.Text(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Text, "text/plain; charset=utf-8")).AllowAnonymous();
     app.MapControllers();

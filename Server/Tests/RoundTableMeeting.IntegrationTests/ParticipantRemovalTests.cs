@@ -62,8 +62,7 @@ public sealed class ParticipantRemovalTests
         using var http = factory.CreateClient();
         await using var agent = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(http.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(http.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, http), cancellationToken: TestContext.Current.CancellationToken);
         var invite = await SignedAgentInvite.Args(owner, id, "Test agent");
         async Task<string> Attend()

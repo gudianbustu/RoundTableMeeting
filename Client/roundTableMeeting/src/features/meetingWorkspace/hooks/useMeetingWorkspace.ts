@@ -255,5 +255,35 @@ export function useMeetingWorkspace() {
     void requestList()
   }, [navigate, requestList])
 
+  useEffect(() => {
+    const availability = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id === activeRoute.current) handleMeetingUnavailable()
+      else {
+        setDetailsCache(previous => {
+          if (!(id in previous)) return previous
+          const next = { ...previous }
+          delete next[id]
+          return next
+        })
+        void requestList()
+      }
+    }
+    const info = (event: Event) => {
+      const { meetingId, name } = (event as CustomEvent<{ meetingId: string; name: string }>).detail
+      if (typeof name !== 'string') return
+      setLists(previous => {
+        const update = (items: typeof previous.active) => items.map(item => item.meetingId === meetingId ? { ...item, name } : item)
+        return { active: update(previous.active), history: update(previous.history) }
+      })
+    }
+    window.addEventListener('roundtable:meeting-info', info)
+    window.addEventListener('roundtable:availability', availability)
+    return () => {
+      window.removeEventListener('roundtable:availability', availability)
+      window.removeEventListener('roundtable:meeting-info', info)
+    }
+  }, [handleMeetingUnavailable, requestList])
+
   return { lists, listReady, listError, view, setView, updateHistory, leave, membershipChanged, meetings, selectedId: routeId, details, invitation, loading, detailLoading, error, joinError, preview, previewLoading, operationLoading, createSucceeded, joinSucceeded, select, refresh, refreshDetails, create, previewCode, clearJoin, join, remove, handleMeetingUnavailable, clearError: () => setError(undefined) }
 }

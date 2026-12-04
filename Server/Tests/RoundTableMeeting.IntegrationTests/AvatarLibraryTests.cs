@@ -16,6 +16,70 @@ namespace RoundTableMeeting.IntegrationTests;
 
 public sealed class AvatarLibraryTests
 {
+    private sealed class InvitationClock : Microsoft.Extensions.Internal.ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+    }
+
+    [Fact]
+    public async Task ReadingEachGuideRenewsTemporaryInvitationForFifteenMinutes()
+    {
+        using var original = new TestApplicationFactory();
+        var clock = new InvitationClock();
+        using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<Microsoft.Extensions.Caching.Memory.MemoryCacheOptions>(options => options.Clock = clock)));
+        using var owner = factory.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+        owner.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        using var login = await owner.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, ct);
+        login.EnsureSuccessStatusCode();
+        using var create = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "临时邀请" }, ct);
+        create.EnsureSuccessStatusCode();
+        var meeting = (await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
+        using var issue = await owner.PostAsJsonAsync($"/api/meetings/{meeting}/agent-invitations",
+            new { displayName = "短码助手", avatarId = SignedAgentInvite.Avatar, temporary = true }, ct);
+        issue.EnsureSuccessStatusCode();
+        var ticket = (await issue.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("signedTicket").GetString();
+        var path = "/agent/invite?t=" + ticket;
+        foreach (var step in new[] { "plugin", "next", "script" })
+        {
+            clock.UtcNow += TimeSpan.FromMinutes(14);
+            var guide = await owner.GetStringAsync(path + "&step=" + step, ct);
+            Assert.Contains(ticket!, guide);
+        }
+        foreach (var language in new[] { "en", "zh" })
+        {
+            var page = await owner.GetStringAsync(path + "&step=next&lang=" + language, ct);
+            var prefix = $"/agent/invite/config/{language}/";
+            var entry = await owner.GetStringAsync(path + "&lang=" + language, ct);
+            foreach (var instructions in new[] { entry, page })
+            {
+                Assert.Contains(language == "zh" ? "31 分钟" : "31 minutes", instructions);
+                foreach (var host in new[] { "codex", "dsh", "zcode", "antigravity", "workbuddy", "generic" })
+                    Assert.Contains(prefix + host, instructions);
+            }
+            var url = new Uri(owner.BaseAddress!, "mcp").AbsoluteUri;
+            var codex = await owner.GetStringAsync(prefix + "codex", ct);
+            Assert.Equal($"[mcp_servers.roundtable]\nurl = \"{url}\"\ntool_timeout_sec = 1860", codex.ReplaceLineEndings("\n").TrimEnd());
+            var dsh = await owner.GetStringAsync(prefix + "dsh", ct);
+            Assert.Contains($"transport: streamable-http\n        url: \"{url}\"\n        toolCallTimeoutMs: 1860000", dsh.ReplaceLineEndings("\n"));
+            foreach (var (host, address, timeout, value) in new[] {
+                ("zcode", "url", "timeoutMs", 1860000), ("antigravity", "serverUrl", "timeoutSeconds", 1860),
+                ("workbuddy", "url", "timeout", 1860000) })
+            {
+                var json = await owner.GetFromJsonAsync<JsonElement>(prefix + host, ct);
+                var settings = json.GetProperty("mcpServers").GetProperty("roundtable");
+                if (host == "workbuddy") Assert.Equal("streamableHttp", settings.GetProperty("type").GetString());
+                Assert.Equal(url, settings.GetProperty(address).GetString());
+                Assert.Equal(value, settings.GetProperty(timeout).GetInt32());
+            }
+            Assert.Contains(url, await owner.GetStringAsync(prefix + "generic", ct));
+        }
+        clock.UtcNow += TimeSpan.FromMinutes(15);
+        using var expired = await owner.GetAsync(path, ct);
+        Assert.Equal(HttpStatusCode.Gone, expired.StatusCode);
+    }
+
     [Fact]
     public async Task FailedUploadRollsBackAccountSelection()
     {
@@ -81,8 +145,7 @@ public sealed class AvatarLibraryTests
         {
             await using var client = await McpClient.CreateAsync(new HttpClientTransport(new()
             {
-                Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+                Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
             }, factory.CreateClient()));
             var result = await client.CallToolAsync("attend", arguments);
             if (expectOnline)
@@ -193,8 +256,7 @@ public sealed class AvatarLibraryTests
         var key = (await invitation.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("signedTicket").GetString();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: TestContext.Current.CancellationToken);
         var attended = await mcp.CallToolAsync("attend", new Dictionary<string, object?> {
             ["link"] = new Uri(owner.BaseAddress!, "/agent/invite?t=" + key).AbsoluteUri

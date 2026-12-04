@@ -3,6 +3,13 @@ namespace RoundTableMeeting.Abstraction.Contracts.EventBus;
 /// <summary>处理网页订阅恢复、按身份领取出站事件与送达确认。</summary>
 public interface IWebEventSubscriptions
 {
+    /// <summary>在断开离场连接前，读取该页面原成员代次的终止指令。</summary>
+    /// <param name="binding">即将关闭的网页连接。</param>
+    /// <param name="factId">已经提交的离场事实。</param>
+    /// <param name="ct">取消信号。</param>
+    /// <returns>只包含关闭指令的投递；连接或代次不匹配时为空。</returns>
+    Task<WebEventReference?> ClosureAsync(WebEventBinding binding, Guid factId, CancellationToken ct);
+
     /// <summary>在当前参会资格下登记网页。首次以快照为起点；重连保留已确认位置。</summary>
     /// <param name="binding">认证后的订阅绑定。</param>
     /// <param name="previousConnectionId">恢复时页面此前使用的连接代次。</param>

@@ -66,9 +66,13 @@ test('退会请求只发给请求方和目标会话，成员离场后各网页�
     const firstUpdate = ownerStream.events.find(e => e.type === 'UpdateParticipant' && e.payload.participantId === bob)!
     await expect(await post(observer, path + '/leave', repeatedLeave)).toBeOK()
     await expect(await post(observer, path + '/leave', repeatedLeave)).toBeOK()
-    await expect.poll(() => ownerStream.events.filter(e => e.type === 'UpdateParticipant' && e.payload.participantId === bob).length).toBeGreaterThan(1)
-    expect(ownerStream.events.filter(e => e.type === 'UpdateParticipant' && e.payload.participantId === bob).every(e => e.eventId === firstUpdate.eventId)).toBe(true)
     await expect(await post(observer, '/api/meetings/join', { meetingCode: created.invitation.meetingCode, displayName: 'Bob' })).toBeOK()
+    // 正式重入产生新的事实。其投递到达表明该页已确认先前的离场事件和所有更早的待办。
+    const memberEventIds = () => new Set(ownerStream.events
+      .filter(e => e.type === 'UpdateParticipant' && e.payload.participantId === bob)
+      .map(e => e.eventId))
+    await expect.poll(() => memberEventIds().size).toBe(2)
+    expect(memberEventIds().has(firstUpdate.eventId)).toBe(true)
     await expect(await post(observer, path + '/leave', repeatedLeave)).toBeOK()
     const rejoined = await (await observer.request.get(path)).json()
     expect(rejoined.membershipState).toBe('joined')

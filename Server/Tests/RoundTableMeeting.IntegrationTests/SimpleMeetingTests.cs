@@ -11,11 +11,25 @@ namespace RoundTableMeeting.IntegrationTests;
 
 public sealed class SimpleMeetingTests
 {
+    // Accelerate only the first native next deadline. Later waits exercise normal delivery.
+    private sealed class FirstIdleDeadlineClock : ManualTimeProvider
+    {
+        private int deadlines;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime == TimeSpan.FromMinutes(30) && Interlocked.Increment(ref deadlines) == 1)
+                dueTime = TimeSpan.FromSeconds(1);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+
+        public bool NativeDeadlineUsed => Volatile.Read(ref deadlines) > 0;
+    }
+
     [Fact]
     public async Task InvitationRecoversAcrossSessionsAndLeaseExpiryAndRepliesOnce()
     {
         using var original = new TestApplicationFactory();
-        var clock = new ManualTimeProvider();
+        var clock = new FirstIdleDeadlineClock();
         using var factory = original.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
         {
             s.RemoveAll<TimeProvider>();
@@ -31,8 +45,7 @@ public sealed class SimpleMeetingTests
         var code = meeting.GetProperty("invitation").GetProperty("meetingCode").GetString()!;
         Task<McpClient> Host() => McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(human.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string,string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(human.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()));
         static async Task<string> Call(McpClient client, string name, Dictionary<string,object?>? args = null)
         {
@@ -71,6 +84,7 @@ public sealed class SimpleMeetingTests
         }
         var idle = JsonDocument.Parse(await Call(first, "next", new() { ["room"] = room, ["waitAttempt"] = 0 })
             .WaitAsync(TimeSpan.FromSeconds(29), TestContext.Current.CancellationToken)).RootElement;
+        Assert.True(clock.NativeDeadlineUsed);
         Assert.Equal("idle", idle.GetProperty("state").GetString());
         var attempt = idle.GetProperty("nextWaitAttempt").GetInt32();
         Assert.True(attempt > 0);
@@ -113,8 +127,7 @@ public sealed class SimpleMeetingTests
         login.EnsureSuccessStatusCode();
         Task<McpClient> Host() => McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(human.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(human.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()));
         await using var host = await Host();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

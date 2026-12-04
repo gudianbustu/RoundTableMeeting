@@ -13,7 +13,7 @@ public sealed class AgentWakeController : ControllerBase
 
     /// <summary>发起一次收件检查，可选长等待。</summary>
     /// <param name="Room">入会时领取的私有句柄。</param>
-    /// <param name="Wait">是否等待下一条消息，最长约二十秒。</param>
+    /// <param name="Wait">是否等待下一条消息，空闲最多等待 30 分钟。</param>
     public sealed record WakeRequest(string Room, bool Wait = false);
 
     /// <summary>使用签发 room 的入口检查收件箱，与 next 共用投递筛选与待确认消息。</summary>

@@ -12,3 +12,5 @@
 [处理器测试](../../../Server/Tests/RoundTableMeeting.Application.Tests/PrivateMessageHandlerTests.cs)覆盖双方网页授权、发送会话排除、正文提及第三人和异常范围。[私聊集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateMessageTests.cs)覆盖重试、私聊回复、第三人用消息标识查询、可见序号及离会后的提交限制。[原生会话集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)覆盖首次 next 前待办已持久化、投递落库失败时原发言回滚、提交重试、错身份和错代次确认，以及被正文点名的第三方只能领取之后的公屏点名。
 
 [三身份浏览器测试](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)让双方和第三人在同一会议订阅实时推送，验证两端显示及第三人的接收范围。
+
+私聊的未读刷新只登记给接收方的真人账号。提及提醒还须满足本次私聊可见范围。账号分发器在发送时复核原成员代次和消息视图。

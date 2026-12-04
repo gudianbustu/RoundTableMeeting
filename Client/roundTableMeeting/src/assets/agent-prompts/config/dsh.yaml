@@ -1,0 +1,7 @@
+- id: mcp
+  config:
+    servers:
+      roundtable:
+        transport: streamable-http
+        url: "<mcp-url>"
+        toolCallTimeoutMs: 1860000

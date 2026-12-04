@@ -17,8 +17,9 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="peers">用于跨站调用的传输服务。</param>
 /// <param name="localSite">本地站点。</param>
 /// <param name="pathBase">路径基础。</param>
+/// <param name="clock">用于限制收件等待时长的时钟。</param>
 /// <param name="httpAccessor">HTTP 上下文访问器。</param>
-public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase, IHttpContextAccessor? httpAccessor = null)
+public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string directory, string? address, IDataProtectionProvider protection, PeerTransport peers, Uri localSite, string pathBase, TimeProvider clock, IHttpContextAccessor? httpAccessor = null)
 {
     private readonly byte[] admissionSecret = RandomNumberGenerator.GetBytes(32);
     private readonly IDataProtector handles = protection.CreateProtector("RoundTableMeeting.ShortRoom.v1");
@@ -36,7 +37,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         var local = PeerTransport.Normalize($"{request.Scheme}://{request.Host}{request.PathBase}/");
         return new(services.GetRequiredService<IServiceScopeFactory>(), directory, http.Connection.RemoteIpAddress?.ToString(),
             services.GetRequiredService<IDataProtectionProvider>(), services.GetRequiredService<PeerTransport>(), local, request.PathBase.Value ?? "",
-            services.GetService<IHttpContextAccessor>());
+            services.GetRequiredService<TimeProvider>(), services.GetService<IHttpContextAccessor>());
     }
 
     private string? CurrentListenMode()
@@ -98,6 +99,8 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <param name="Guide">使用说明。</param>
     public sealed record Admission(string State, string Room, string? Guide = null)
     {
+        /// <summary>用于宿主确认当前获准身份的成员标识。</summary>
+        public Guid? ParticipantId { get; init; }
         /// <summary>插件唤醒模式下签发私有 room 的 MCP 入口站点，供监听器核对已配置的地址。</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? WakeSite { get; init; }
@@ -123,7 +126,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         else
         {
             var admitted = await peers.Call<Admission>(site.AbsoluteUri, "attend", new(SignedInvitation: ticket, AdmissionSession: sessionId, ListenMode: listenMode), ct);
-            admission = new("joined", IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId), admitted.Guide);
+            admission = admitted with { Room = IssueHandle(new(Remote: new(site.AbsoluteUri, admitted.Room)), sessionId) };
         }
         return step == "plugin" ? admission with { Guide = AgentWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
     }
@@ -134,7 +137,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         Func<CancellationToken, Task<SimpleMeetingTools.Delivery>> poll = binding.Remote is { } remote
             ? token => peers.Call<SimpleMeetingTools.Delivery>(remote.Site, "poll", new(Room: remote.Handle, ListenMode: listenMode), token)
             : token => Bind(binding.Member!).Poll(token, listenMode);
-        return wait ? SimpleMeetingTools.WaitForMessage(poll, ct) : poll(ct);
+        return wait ? SimpleMeetingTools.WaitForMessage(poll, clock, ct) : poll(ct);
     }
 
     internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct, string? listenMode = null)
@@ -148,7 +151,8 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     {
         var session = Bind(id);
         await session.Attend(ct, listenMode);
-        return new("joined", IssueHandle(new(Member: id with { RemovalEpoch = session.AdmissionEpoch, ParticipantId = session.AdmittedParticipantId }), id.Key), NativeMeetingGuide.Text);
+        return new("joined", IssueHandle(new(Member: id with { RemovalEpoch = session.AdmissionEpoch, ParticipantId = session.AdmittedParticipantId }), id.Key), NativeMeetingGuide.Text)
+            { ParticipantId = session.AdmittedParticipantId };
     }
 
     /// <summary>返回当前房间的下一次可处理投递。</summary>
@@ -157,7 +161,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <param name="ct">取消等待的令牌。</param>
     /// <returns>房间投递和下一次调用的建议编号。</returns>
     [McpServerTool(Name = "next")]
-    [Description("Wait in one room. Start with waitAttempt=0 and normally copy nextWaitAttempt. After a lost response you can reuse the previous input. Use the same room to reply or skip the pending message. Keep attending after each task or topic. Idle returns after about 20 seconds.")]
+    [Description("Wait in one room. Start with waitAttempt=0 and normally copy nextWaitAttempt. After a lost response you can reuse the previous input. Use the same room to reply or skip the pending message. Keep attending after each task or topic. An available delivery returns immediately. An idle call waits up to 30 minutes.")]
     public async Task<SimpleMeetingTools.Delivery> Next(string room, int waitAttempt, CancellationToken ct)
     {
         SimpleMeetingTools.Delivery delivery;

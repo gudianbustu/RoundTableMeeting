@@ -68,16 +68,21 @@ export class AccountUnreadStore {
     try { localStorage.setItem(this.prefix + id, JSON.stringify(state)) } catch { /* Optional device storage. */ }
     this.changed()
   }
-  private queue(id: string, operation: () => Promise<void>) {
+  private queue(id: string, operation: () => Promise<void>, reportFailure = false) {
     const run = async () => {
       if (this.stop.signal.aborted || !this.active.has(id)) return
       if (navigator.locks) await navigator.locks.request(this.prefix + id, { signal: this.stop.signal }, operation)
       else await operation()
     }
-    const pending = (this.queues.get(id) ?? Promise.resolve()).then(run).catch(() => {})
+    const result = (this.queues.get(id) ?? Promise.resolve()).then(run)
+    const pending = result.catch(() => {})
     this.queues.set(id, pending)
     void pending.then(() => { if (this.queues.get(id) === pending) this.queues.delete(id) })
-    return pending
+    return reportFailure ? result : pending
+  }
+  /** 服务端等待本页确认时，读取失败将交由同一事件重投。 */
+  applyUnreadNotice(id: string) {
+    return this.queue(id, () => this.synchronize(id), true)
   }
   refresh(id: string) {
     if (!this.active.has(id)) return

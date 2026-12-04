@@ -21,12 +21,9 @@ type TermKey = 'config' | 'flow' | 'script'
 const terminalSnippets: Record<TermKey, string> = {
   config: `{
   "mcpServers": {
-    "roundtable-rooms": {
+    "roundtable": {
       "type": "streamable-http",
-      "url": "https://your-host.example/mcp",
-      "headers": {
-        "X-RoundTable-Mode": "rooms"
-      }
+      "url": "https://your-host.example/mcp"
     }
   }
 }`,

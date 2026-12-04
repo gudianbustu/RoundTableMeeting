@@ -107,24 +107,16 @@ public sealed class PrivateMessageTests
         Guid historicalId;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            Assert.Equal(new[] { "realtime-broadcast-v1" }, scope.ServiceProvider.GetRequiredService<IMessageEventConsumerCatalog>().ConsumerNames);
+            Assert.Empty(scope.ServiceProvider.GetRequiredService<IMessageEventConsumerCatalog>().ConsumerNames);
             var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
             var evt = await db.MessageAppendedEvents.SingleAsync(x => x.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken);
             var old = MessageEventDelivery.Create(evt.ID, "agent-mention-task-v1", DateTimeOffset.UtcNow.AddDays(-1));
             historicalId = old.ID; db.Add(old); await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
         await Body(await Post(a, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alice second" }), HttpStatusCode.Created);
-        var completed = false;
-        for (var i = 0; i < 100; i++)
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            if (await db.MessageEventDeliveries.CountAsync(x => x.ConsumerName == "realtime-broadcast-v1" && x.State == MessageEventDeliveryState.Completed, cancellationToken: TestContext.Current.CancellationToken) == 2) { completed = true; break; }
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        Assert.True(completed);
         await using var final = factory.Services.CreateAsyncScope();
         var data = final.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+        Assert.False(await data.MessageEventDeliveries.AnyAsync(x => x.ConsumerName == "realtime-broadcast-v1", TestContext.Current.CancellationToken));
         Assert.Equal(MessageEventDeliveryState.Pending, (await data.MessageEventDeliveries.SingleAsync(x => x.ID == historicalId, cancellationToken: TestContext.Current.CancellationToken)).State);
         Assert.Empty(await data.AgentReplyTasks.ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
         var current = await CurrentMcpTests.Initialize(a);

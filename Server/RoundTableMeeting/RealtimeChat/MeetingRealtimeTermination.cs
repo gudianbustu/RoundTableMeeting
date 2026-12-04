@@ -7,12 +7,8 @@ using RoundTableMeeting.AgentCollaboration;
 namespace RoundTableMeeting.RealtimeChat;
 
 /// <inheritdoc/>
-public sealed class MeetingRealtimeTermination(IHubContext<MeetingChatHub> hub, MeetingPresenceRegistry presence, IAgentConnectionRegistry agents, IServiceScopeFactory scopes, AgentActivityTracker? activityTracker = null) : IMeetingRealtimeTermination
+public sealed class MeetingRealtimeTermination(IHubContext<MeetingChatHub> hub, MeetingPresenceRegistry presence, IAgentConnectionRegistry agents, IServiceScopeFactory scopes, MemberStateEvents stateEvents, AgentActivityTracker? activityTracker = null) : IMeetingRealtimeTermination
 {
-    /// <inheritdoc/>
-    public Task NotifyDeletingAsync(Guid meetingId, CancellationToken cancellationToken = default)
-        => hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("meetingDeleting", new { meetingId }, cancellationToken);
-
     /// <inheritdoc/>
     public async Task TerminateParticipantAsync(Guid meetingId, Guid participantId, Guid factId, CancellationToken cancellationToken = default)
     {
@@ -22,12 +18,13 @@ public sealed class MeetingRealtimeTermination(IHubContext<MeetingChatHub> hub, 
         {
             using var scope = scopes.CreateScope();
             var bus = scope.ServiceProvider.GetRequiredService<IEventBus>();
-            var left = new ParticipantLeft(meetingId, factId, participantId);
-            foreach (var receiver in presence.GetOnline(meetingId))
+            var dispatcher = scope.ServiceProvider.GetRequiredService<WebEventDispatcher>();
+            foreach (var connection in connections)
             {
-                var active = presence.GetConnections(meetingId, new HashSet<Guid> { receiver });
-                if (active.Count > 0)
-                    await hub.Clients.Clients(active).SendAsync("meetingEvent", bus.Project<ParticipantLeft, ParticipationDelivery>(left, receiver), cancellationToken);
+                if (dispatcher.Find(connection) is not { } binding) continue;
+                if (await bus.Web.ClosureAsync(binding, factId, cancellationToken) is { } closure)
+                    await hub.Clients.Client(connection).SendAsync("meetingEvent", new ParticipationDelivery(closure.EventId,
+                        meetingId, participantId, closure.Type, new(closure.SubjectId)), cancellationToken);
             }
             foreach (var connection in connections)
                 await hub.Groups.RemoveFromGroupAsync(connection, MeetingChatHub.Group(meetingId), cancellationToken);
@@ -35,28 +32,15 @@ public sealed class MeetingRealtimeTermination(IHubContext<MeetingChatHub> hub, 
         finally { presence.AbortParticipant(meetingId, participantId); }
         if (activityTracker?.TryMarkOfflineLocalNotification(meetingId, participantId) is { } offline)
         {
-            if (offline.PrivateDto is { } privateOffline && offline.TargetParticipants is { Count: > 0 } peers)
-            {
-                var excluded = presence.GetConnections(meetingId, peers);
-                var publicTarget = excluded.Count > 0
-                    ? hub.Clients.GroupExcept(MeetingChatHub.Group(meetingId), excluded)
-                    : hub.Clients.Group(MeetingChatHub.Group(meetingId));
-                await publicTarget.SendAsync("agentActivityChangedV1", offline.Dto, cancellationToken);
-                if (excluded.Count > 0)
-                    await hub.Clients.Clients(excluded).SendAsync("agentActivityChangedV1", privateOffline, cancellationToken);
-            }
-            else
-            {
-                await hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("agentActivityChangedV1", offline.Dto, cancellationToken);
-            }
+            await stateEvents.PublishAsync(meetingId, participantId, null, offline.Dto, offline.PrivateDto,
+                offline.TargetParticipants?.ToHashSet(), cancellationToken);
         }
     }
 
     /// <inheritdoc/>
-    public async Task NotifyAndTerminateAsync(Guid meetingId, DateTimeOffset deletedAtUtc, CancellationToken cancellationToken = default)
+    public void TerminateMeeting(Guid meetingId)
     {
         activityTracker?.RemoveMeeting(meetingId);
-        await hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("meetingDeleted", new MeetingDeletedDto(meetingId, deletedAtUtc), cancellationToken);
         presence.AbortMeeting(meetingId);
         presence.RemoveMeeting(meetingId);
     }

@@ -27,8 +27,7 @@ public sealed class PrivateSessionDeliveryTests
         await using var host = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
             Endpoint = new Uri(web.BaseAddress!, "/mcp"),
-            TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
         async Task<JsonElement> Call(string name, Dictionary<string, object?> args)
         {

@@ -15,6 +15,8 @@ public sealed class WebEventSubscription
     public string ConnectionId { get; set; } = "";
     /// <summary>此前已应用或由首次授权快照覆盖的位置。</summary>
     public long AppliedThrough { get; set; }
+    /// <summary>本次登记时由在线与活动快照覆盖的最后位置。</summary>
+    public long StateSnapshotThrough { get; set; }
     /// <summary>当前连接已经领取、等待网页确认的内部位置。</summary>
     public long? OfferedPosition { get; set; }
 }

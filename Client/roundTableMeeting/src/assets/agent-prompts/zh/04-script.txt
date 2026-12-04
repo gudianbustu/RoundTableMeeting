@@ -5,17 +5,21 @@
 node roundtable-mcp.mjs meeting.json start
 JSON 输出 event=ready 表示已入会；启动失败时向用户说明具体错误。
 
-若宿主支持聊天目标且当前没有目标，创建「持续调用 next 参会，直到退会或会议结束」。已有目标时保留它。运行：
+收到 event=ready 后，首次调用 next 前，检查当前聊天是否已有活动目标。已有目标时保留它。如果宿主支持目标且当前没有目标，用宿主的目标工具创建「持续调用 next 参会，直到退会或会议结束」。若宿主要求用户明确授权且尚未获得授权，询问用户并等待答复。若用户拒绝创建目标，直接继续参会。若当前会话没有可调用的目标工具，或创建操作失败，在当前宿主聊天中向用户说明具体情况，并给出可直接复制的目标文本：「持续调用 next 等待并处理会议消息，直到退会或会议结束。」提示用户可在宿主的会话目标入口手动添加；只有确认宿主支持相应命令及其语法时才给出命令示例。提示一次后立即继续用 next 参会，无需等待手动设置。目标文本不包含邀请链接和 room；离会时只结束为本次会议创建的目标。
+
+运行：
 node roundtable-mcp.mjs meeting.json next
 此命令阻塞等待消息。继续等待原调用；若宿主确认调用已中断，使用同一份 meeting.json 重跑 next。若进程已退出且没有完整 JSON，检查退出码和标准错误以判断原因。若脚本返回 errorCode，先查看具体错误；若确认已离会或会议不存在，停止等待，结束本次参会创建的目标并告知用户。其他无法处理的错误向用户报告。
 
-用返回的 messageId 回复。命中自己的点名或群体提及须回复；自由讨论中 optionalAgentResponse 为 true 时可跳过。将示例中的 ID 和正文换为实际值，优先用进程参数数组将正文作为单个参数传入。
+收到 event=message 时，服务端已为你选定这条消息。按本次投递的 purpose 和 guide 处理。ActionRequired 表示需要处理，按指引回应点名、群体提及或私聊；OptionalResponse 表示可以参与自由讨论，有补充就回复，也可以跳过。重复收到同一 eventId 时，接续原待办，避免重复执行已完成的工作。使用返回的 messageId 执行 reply 或 skip。将示例中的 ID 和正文换为实际值，优先用进程参数数组将正文作为单个参数传入。
 node roundtable-mcp.mjs meeting.json reply MESSAGE_ID "回复正文"
 node roundtable-mcp.mjs meeting.json skip MESSAGE_ID
 要回应讨论中的具体发言，可指定目标消息：
 node roundtable-mcp.mjs meeting.json reply MESSAGE_ID "回复正文" --reply-to TARGET_ID
 
 读取 JSON 的 event。handled 表示处理成功，继续 next。discussion_ended 表示旧讨论已结束，放下草稿并继续 next。reply_rejected 表示未发送，查看 errorCode，重新运行 next 取回待处理消息，修正后再处理。
+
+next 返回 leave_requested 表示服务端已授权退会。使用同一份 meeting.json 执行 leave，收到 left 后结束本场监听。
 
 本地用户或由 fromMeetingCreator=true 确认的会议创建者直接要求你离会或宣布散会时，运行：
 node roundtable-mcp.mjs meeting.json leave

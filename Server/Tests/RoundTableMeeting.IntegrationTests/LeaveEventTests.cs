@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
 
@@ -31,8 +35,7 @@ public sealed class LeaveEventTests
         join.EnsureSuccessStatusCode();
         await using var host = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
         async Task<string> Call(string tool, Dictionary<string, object?> args, bool expectError = false)
         {
@@ -56,8 +59,18 @@ public sealed class LeaveEventTests
             return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
         async Task<JsonElement> Next() => JsonDocument.Parse(await Call("next", new() { ["room"] = room, ["waitAttempt"] = 0 })).RootElement;
-        var waiting = Next();
         var pending = await RequestLeave();
+        Guid storedEventId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+            var saved = await db.Set<SessionLeaveDelivery>().SingleAsync(x => x.MeetingId == meetingId, ct);
+            Assert.Equal(target, saved.ParticipantId);
+            storedEventId = saved.ID;
+            Assert.True(await db.Set<WebEventTarget>().AnyAsync(x => x.SourceId == saved.RequestId
+                && x.ID == pending.GetProperty("eventId").GetGuid(), ct));
+        }
+        var waiting = Next();
         Assert.Equal("ShowRequestPending", pending.GetProperty("type").GetString());
         Assert.Equal(target, pending.GetProperty("payload").GetProperty("participantId").GetGuid());
         var outsiderView = await observer.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", ct);
@@ -68,6 +81,7 @@ public sealed class LeaveEventTests
         Assert.Equal("SessionPromptDelivery", notification.GetProperty("type").GetString());
         Assert.Equal("ActionRequired", notification.GetProperty("purpose").GetString());
         var eventId = notification.GetProperty("eventId").GetGuid();
+        Assert.Equal(storedEventId, eventId);
         Assert.NotEqual(pending.GetProperty("eventId").GetGuid(), eventId);
         Assert.Equal(pending.GetProperty("eventId").GetGuid(), (await RequestLeave()).GetProperty("eventId").GetGuid());
         using var message = await owner.PostAsJsonAsync($"/api/meetings/{meetingId}/messages", new

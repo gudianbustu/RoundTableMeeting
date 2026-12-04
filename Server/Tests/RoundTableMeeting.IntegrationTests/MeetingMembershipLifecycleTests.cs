@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Entities;
@@ -112,6 +113,16 @@ public sealed class MeetingMembershipLifecycleTests
         var joined = await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Member" }), HttpStatusCode.OK);
         var participantId = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         await Message(owner, id, "destroy this content");
+        var ct = TestContext.Current.CancellationToken;
+        await using var accountScope = factory.Services.CreateAsyncScope();
+        using var info = new HttpRequestMessage(HttpMethod.Put, $"/api/meetings/{id}/information")
+            { Content = JsonContent.Create(new { name = "Delete all", description = "to be removed" }) };
+        info.Headers.Add("Origin", "http://localhost:5173");
+        (await owner.SendAsync(info, ct)).EnsureSuccessStatusCode();
+        var account = (await accountScope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>().MeetingParticipants.SingleAsync(p => p.ID == participantId, ct)).UserId!.Value;
+        var subscriptions = accountScope.ServiceProvider.GetRequiredService<IEventBus>().Accounts;
+        var page = new AccountPageBinding(account, Guid.NewGuid(), "offline-page");
+        Assert.True(await subscriptions.RegisterAsync(page, null, ct));
         string proof;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -125,6 +136,22 @@ public sealed class MeetingMembershipLifecycleTests
         var statusUrl = deletion.GetProperty("statusUrl").GetString()!;
         Assert.Equal(HttpStatusCode.NotFound, (await member.GetAsync(statusUrl, TestContext.Current.CancellationToken)).StatusCode);
         await WaitDeleted(owner, statusUrl);
+        var restored = page with { ConnectionId = "restored-page" };
+        Assert.True(await subscriptions.RegisterAsync(restored, page.ConnectionId, ct));
+        foreach (var state in new[] { "deleting", "deleted" })
+        {
+            var notice = Assert.IsType<AccountNotice>(await subscriptions.NextAsync(restored, ct));
+            Assert.True(notice.IsReplay);
+            Assert.Equal("SetMeetingAvailability", notice.Type);
+            Assert.Equal(state, notice.Availability);
+            Assert.Null(notice.MessageId);
+            Assert.False(await subscriptions.CanSendAsync(page, notice.EventId, ct));
+            Assert.True(await subscriptions.CanSendAsync(restored, notice.EventId, ct));
+            Assert.True(await subscriptions.AcknowledgeAsync(restored, notice.EventId, ct));
+        }
+        Assert.Null(await subscriptions.NextAsync(restored, ct));
+        Assert.False(await accountScope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>().Set<AccountEventTarget>()
+            .AnyAsync(e => e.MeetingId == id && e.Type != "SetMeetingAvailability", ct));
         Assert.Equal(HttpStatusCode.NoContent, (await Post(owner, $"/api/meetings/{id}/deletion", new { confirmationName = "Delete all", operationId = Guid.NewGuid() })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await member.GetAsync($"/api/meetings/{id}/messages", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Empty((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);

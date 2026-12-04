@@ -9,6 +9,7 @@ using RoundTableMeeting.Domain.Entities;
 namespace RoundTableMeeting.AgentCollaboration;
 
 /// <summary>MCP 消息协议的工具入口。</summary>
+/// <param name="inbox">服务端已按接收者登记的投递。</param>
 /// <param name="discussion">会议讨论仓储。</param>
 /// <param name="sessions">会话集合。</param>
 /// <param name="history">消息历史消息服务。</param>
@@ -22,7 +23,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="tickets">票据集合。</param>
 /// <param name="tracker">纯内存 Agent 活动状态跟踪器。</param>
 [McpServerToolType]
-public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionRepository discussion, CurrentMcpSessionService sessions, IMessageHistoryService history,
+public sealed class CurrentMcpTools(Domain.Repositories.ISessionInboxRepository inbox, Domain.Repositories.IMeetingDiscussionRepository discussion, CurrentMcpSessionService sessions, IMessageHistoryService history,
     IMessageAppendService messages, IMessageLookupService lookup, IAttachmentService attachments,
     IMeetingLifecycleService lifecycle, IServiceScopeFactory scopes,
     IHttpContextAccessor http, ILogger<CurrentMcpTools> logger, McpTransferTickets tickets, AgentActivityTracker? tracker = null)
@@ -114,10 +115,13 @@ public sealed class CurrentMcpTools(Domain.Repositories.IMeetingDiscussionReposi
         if (after < 0 || offset < 0 || budget is < 1 or > 100000) throw new McpOperationException("validation_failed");
         if (mentionsOnly) after = Math.Max(after, await discussion.InboxStartAsync(c.MeetingId, c.ParticipantId, ct));
         var page = Data(await history.GetPageAsync(c.MeetingId, new(AfterSequence: after, Limit: 100), ct));
+        var purposes = mentionsOnly ? await inbox.ReadPurposesAsync(c.MeetingId, c.ParticipantId, page.Items.Select(m => m.MessageId).ToArray(), ct) : null;
         var selected = new List<McpMessageFragment>(); var cursor = new McpReadCursor(after, offset); var remaining = budget;
-        foreach (var message in page.Items)
+        foreach (var visible in page.Items)
         {
-            if (mentionsOnly && !message.IsForAgent(c.ParticipantId))
+            var purpose = purposes?.GetValueOrDefault(visible.MessageId);
+            var message = purpose is null ? visible : visible with { OptionalAgentResponse = purpose == "OptionalResponse" };
+            if (mentionsOnly && purpose is null)
             { if (cursor.ContentOffset != 0 && !message.DiscussionInterrupted) throw new McpOperationException("invalid_content_offset"); cursor = new(message.Sequence); continue; }
             var scalars = message.Content.EnumerateRunes().ToArray();
             var start = cursor.ContentOffset;

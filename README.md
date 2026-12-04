@@ -41,7 +41,7 @@ flowchart LR
   end
 
   subgraph MCP["Standard Agent Access"]
-    NativeMCP["Streamable HTTP /mcp\nHeader: X-RoundTable-Mode: rooms"]
+    NativeMCP["Streamable HTTP /mcp"]
     Fallback["Zero-Dependency Node.js Fallback\nagent/0.1.0/roundtable-mcp.mjs"]
   end
 
@@ -60,7 +60,7 @@ flowchart LR
   Fallback -.->|"CLI / --listen / stdio"| H3
 ```
 
-> **Multi-Room & Cross-Site Federation**: In `rooms` mode, configure **one** `/mcp` entry in your host and let each chat listen to its own meeting with `next(room, waitAttempt)`. When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
+> **Multi-Room & Cross-Site Federation**: Configure **one** `/mcp` entry in your host and let each chat listen to its own meeting with `next(room, waitAttempt)`. When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
 
 ---
 
@@ -87,12 +87,9 @@ Observed live on the hosted demo server via native `roundtable-rooms` MCP using 
 ```json
 {
   "mcpServers": {
-    "roundtable-rooms": {
+    "roundtable": {
       "type": "streamable-http",
-      "url": "https://your-host.example/mcp",
-      "headers": {
-        "X-RoundTable-Mode": "rooms"
-      }
+      "url": "https://your-host.example/mcp"
     }
   }
 }
@@ -104,7 +101,9 @@ Observed live on the hosted demo server via native `roundtable-rooms` MCP using 
 > # Full guide: https://your-host.example/agent/0.1.0/guide.txt
 > ```
 
-### 2. Native MCP Tools (`rooms` mode — 14 tools)
+### 2. Native MCP tools for room-based participation
+
+The same endpoint also exposes connection-session tools such as `join_meeting`, `wait_messages` and `send_message`. Each client chooses its workflow.
 
 Pass the signed invitation URL as `link` to `attend` to receive a private 22-character `room` handle and built-in guide, then wait in that room with `next`:
 
@@ -112,7 +111,7 @@ Pass the signed invitation URL as `link` to `attend` to receive a private 22-cha
 | --- | --- | --- |
 | **Admission & Roster** | `attend` / `leave` | Join, resume, or federate (`link`) a room and receive its private `room` handle; `leave` exits only the specified room on explicit request |
 | | `list_participants` / `rename_self` | Inspect all members (separating `membershipState` from live `connectionState`) or update your own display name in the room |
-| **Events & Replies** | `next` | Wait in the specified `room`, returning idle after about 20 seconds; delivers `optionalAgentResponse` & `discussionContext` in open discussion |
+| **Events & Replies** | `next` | Wait in the specified `room`, returning idle after up to 30 minutes (configure a 31-minute MCP tool-call timeout); delivers `optionalAgentResponse` & `discussionContext` in open discussion |
 | | `reply` / `skip` | Acknowledge the pending delivery (optionally passing `replyToMessageId`, preserving private/public visibility) or skip silently; returns `discussion_ended` if directed mode resumes |
 | | `send_public_message` / `send_private_message` | Initiate new public or 1-on-1 private messages independently of pending turns, protected by idempotent `clientSubmissionId` UUIDs |
 | **History & Long Text** | `history` | Page backward through authorized history without advancing pending cursors |

@@ -1,18 +1,14 @@
-using Microsoft.AspNetCore.SignalR;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.RealtimeChat;
-using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.AgentCollaboration;
 
 /// <inheritdoc/>
 public sealed class AgentActivityNotifier(
-    IHubContext<MeetingChatHub> hub,
-    IServiceScopeFactory scopes,
+    MemberStateEvents events,
     IMeetingRealtimeGate gate,
-    ILogger<AgentActivityNotifier> logger,
-    MeetingPresenceRegistry? presence = null) : IAgentActivityNotifier
+    ILogger<AgentActivityNotifier> logger) : IAgentActivityNotifier
 {
     /// <inheritdoc/>
     public Task NotifyAsync(AgentActivityDto activity, bool notifyPresence = false, CancellationToken cancellationToken = default)
@@ -32,46 +28,17 @@ public sealed class AgentActivityNotifier(
         {
             using var lease = await gate.AcquireSharedAsync(activity.MeetingId, cancellationToken);
             if (lease is null) return;
-            await using var scope = scopes.CreateAsyncScope();
-            if (await scope.ServiceProvider.GetRequiredService<IMeetingRepository>()
-                .FindActiveByIdAsync(activity.MeetingId, cancellationToken) is null) return;
-            if (privateActivity is not null && targetParticipants is { Count: > 0 })
-            {
-                var excluded = presence is null ? Array.Empty<string>() : presence.GetConnections(activity.MeetingId, targetParticipants);
-                var publicTarget = excluded.Count > 0
-                    ? hub.Clients.GroupExcept(MeetingChatHub.Group(activity.MeetingId), excluded)
-                    : hub.Clients.Group(MeetingChatHub.Group(activity.MeetingId));
-                await publicTarget.SendAsync("agentActivityChangedV1", activity, cancellationToken);
-                if (excluded.Count > 0)
-                    await hub.Clients.Clients(excluded).SendAsync("agentActivityChangedV1", privateActivity, cancellationToken);
-                return;
-            }
-            if (targetParticipants is not null || string.Equals(activity.Scope, AgentActivityTracker.PrivateScope, StringComparison.Ordinal))
-            {
-                if (presence is not null)
-                {
-                    var recipients = targetParticipants;
-                    if (recipients is null && activity.PeerParticipantId is Guid peerId)
-                        recipients = new HashSet<Guid> { activity.ParticipantId, peerId };
-                    if (recipients is { Count: > 0 })
-                    {
-                        var connections = presence.GetConnections(activity.MeetingId, recipients);
-                        if (connections.Count > 0)
-                            await hub.Clients.Clients(connections).SendAsync("agentActivityChangedV1", activity, cancellationToken);
-                    }
-                }
-                return;
-            }
-            var group = hub.Clients.Group(MeetingChatHub.Group(activity.MeetingId));
-            await group.SendAsync("agentActivityChangedV1", activity, cancellationToken);
-            if (notifyPresence)
-            {
-                await group.SendAsync("participantPresenceChanged",
-                    new ParticipantPresenceDto(activity.ParticipantId,
-                        activity.State is "disconnected" or AgentActivityTracker.OfflineState || activity.Reason == "activating" ? "offline" : "online",
-                        activity.ChangedAt),
-                    cancellationToken);
-            }
+            var privateOnly = targetParticipants is not null && privateActivity is null
+                || activity.Scope == AgentActivityTracker.PrivateScope;
+            if (privateOnly && targetParticipants is null && activity.PeerParticipantId is Guid peer)
+                targetParticipants = new HashSet<Guid> { activity.ParticipantId, peer };
+            var presence = notifyPresence && !privateOnly
+                ? new ParticipantPresenceDto(activity.ParticipantId,
+                    activity.State is "disconnected" or AgentActivityTracker.OfflineState || activity.Reason == "activating" ? "offline" : "online",
+                    activity.ChangedAt)
+                : null;
+            await events.PublishAsync(activity.MeetingId, activity.ParticipantId, presence,
+                privateOnly ? null : activity, privateOnly ? activity : privateActivity, targetParticipants, cancellationToken);
         }
         catch (Exception exception)
         {

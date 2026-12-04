@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoundTableMeeting.Domain.Enums;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.IntegrationTests;
@@ -19,17 +20,21 @@ public sealed class RealtimeChatContractTests
         await LoginAsync(client);
         using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Delivery" });
         var meetingId = (await (await client.SendAsync(create, TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var ct = TestContext.Current.CancellationToken;
+        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+        var member = await db.MeetingParticipants.SingleAsync(p => p.MeetingId == meetingId, ct);
+        var binding = new WebEventBinding(meetingId, member.ID, Guid.NewGuid(), "page");
+        var web = scope.ServiceProvider.GetRequiredService<IEventBus>().Web;
+        Assert.True(await web.RegisterAsync(binding, null, ct));
         using var message = JsonPost($"/api/meetings/{meetingId}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "dispatch me" });
         Assert.Equal(HttpStatusCode.Created, (await client.SendAsync(message, TestContext.Current.CancellationToken)).StatusCode);
 
-        for (var attempt = 0; attempt < 50; attempt++)
-        {
-            await using var scope = factory.Services.CreateAsyncScope();
-            var context = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            if (await context.MessageEventDeliveries.AnyAsync(delivery => delivery.State == MessageEventDeliveryState.Completed, cancellationToken: TestContext.Current.CancellationToken)) return;
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-        }
-        Assert.Fail("The durable message delivery was not completed by the dispatcher.");
+        var offered = Assert.IsType<WebEventReference>(await web.NextAsync(binding, ct));
+        Assert.Equal("AppendPublicMessage", offered.Type);
+        Assert.Equal(offered, await web.NextAsync(binding, ct));
+        Assert.True(await web.AcknowledgeAsync(binding, offered.EventId, ct));
+        Assert.Null(await web.NextAsync(binding, ct));
     }
 
     [Fact]

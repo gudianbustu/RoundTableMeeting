@@ -53,6 +53,7 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddSingleton<IAgentConnectionRegistry, AgentConnectionRegistry>();
 		builder.Services.AddSingleton<IAgentJoinCoordinator, AgentJoinCoordinator>();
 		builder.Services.AddSingleton<IAgentConnectionCompensator, AgentConnectionCompensator>();
+		builder.Services.AddSingleton<MemberStateEvents>();
 		builder.Services.AddSingleton<IAgentActivityNotifier, AgentActivityNotifier>();
 		builder.Services.AddSingleton<AgentActivityTracker>();
 		builder.Services.AddScoped<MeetingAgentContext>();
@@ -158,8 +159,8 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddScoped((Func<IServiceProvider, IMessageHistoryService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
 		builder.Services.AddScoped((Func<IServiceProvider, IMeetingChatSubscriptionService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
 		builder.Services.AddSingleton<IMessageEventConsumerCatalog, MessageEventConsumerCatalog>();
-		builder.Services.AddScoped<RealtimeMessageBroadcastConsumer>();
-		builder.Services.AddSingleton(new MessageEventConsumerDescriptor("realtime-broadcast-v1", typeof(RealtimeMessageBroadcastConsumer)));
+		builder.Services.AddSingleton<AccountEventDispatcher>();
+		builder.Services.AddHostedService(sp => sp.GetRequiredService<AccountEventDispatcher>());
 
 		builder.Services.AddSingleton<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
 		builder.Services.AddSingleton<PasswordVerificationService>();

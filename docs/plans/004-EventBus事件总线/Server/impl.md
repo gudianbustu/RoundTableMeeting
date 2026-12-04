@@ -7,9 +7,9 @@
 | 输入事实 | 受众与持久化结果 |
 | --- | --- |
 | ParticipantJoined | 创建者自动入会、首次准入或正式重入产生一条 MeetingJoinFact；按当时的在会人类身份生成 UpdateParticipant。无传输连接的成员仍可成为接收者。资格恢复与重复打开页面见 [008 入会实现](../../008-成员入会事件/impl.md)。 |
-| MessageRecorded | [发布处理器](../../../../Server/RoundTableMeeting.Application/EventBus/MessageRecordedPublisher.cs)读取同一事务中的成员、发送者、提及和讨论轮次。网页目标保存在 WebEventTargets。目标会话、成员代次、稳定 eventId、用途、可信指引和授权的消息引用保存在 SessionInboxEntries。系统通知只产生网页目标，私聊只涉及双方。 |
+| MessageRecorded | [发布处理器](../../../../Server/RoundTableMeeting.Application/EventBus/MessageRecordedPublisher.cs)读取同一事务中的成员、发送者、提及和讨论轮次。网页目标保存在 WebEventTargets。目标会话、成员代次、稳定 eventId、用途、可信指引和授权的消息引用保存在 SessionInboxEntries。系统通知只产生网页侧投递，私聊只涉及双方。 |
 
-WebEventTargets 保存接收者、成员代次、来源、类型和授权业务引用。Web 展示和会话处理同一发言有不同的 eventId。网页投递的 visibleSequence 来自该身份的消息视图，数据库内部派发顺序不向客户端暴露。消息正文和附件仍从授权视图读取。账户级未读及提及提示保留各自的通知入口。
+WebEventTargets 保存接收者、成员代次、来源、类型和授权业务引用。Web 展示和会话处理同一发言有不同的 eventId。网页投递的 visibleSequence 来自该身份的消息视图，数据库内部派发顺序不向客户端暴露。消息正文和附件仍从授权视图读取。账号未读和人类提及由同一消息事实派生，保存在 AccountEventTargets。
 
 ## 网页登记、重连与确认
 
@@ -19,8 +19,20 @@ WebEventTargets 保存接收者、成员代次、来源、类型和授权业务�
 
 ## 原生 MCP 的领取与业务确认
 
-签名准入返回私有 room。恢复原绑定沿用成员代次及收件箱。next 通过 [IEventBus.Sessions 的实现](../../../../Server/RoundTableMeeting.Application/EventBus/SessionEventSubscriptions.cs) 在该身份的持久化待办中领取消息；发送事务已经决定是否点名、是否可选。领取时复核资格、可见范围及可选讨论的撤销状态，按原有话题规则合并可选发言。重复领取沿用原 eventId 和业务 messageId。reply 与 skip 使用实际领取的事件集合更新处理进度；断连后可恢复已保存的确认操作。阅读历史使用独立查询。[原生会话入口](../../../../Server/RoundTableMeeting/AgentCollaboration/SimpleMeetingTools.cs)
+原生 MCP 的 next 空闲最多等待 30 分钟，检测到该会话的待办即返回；等待中继续在服务端检查收件箱并续租，客户端断开或取消时停止等待。各宿主的圆桌 MCP 工具调用超时设为 31 分钟。POST 的 SSE 响应立即发送响应头，空闲等待期间每分钟发送 SSE 注释以保持连接。注释不产生会议事件，也不完成工具调用；开发代理透传响应头和数据流。插件来信检查在 wait=true 时复用同一等待上限，wait=false 时立即检查一次。
+
+签名准入返回私有 room。恢复原绑定沿用成员代次及收件箱。next 通过 [IEventBus.Sessions 的实现](../../../../Server/RoundTableMeeting.Application/EventBus/SessionEventSubscriptions.cs) 在该身份的持久化待办中领取消息；发送事务已经决定是否点名、是否可选。领取时复核资格和可见范围，按原有话题规则合并可选发言。重复领取沿用原 eventId 和业务 messageId。reply 与 skip 使用实际领取的事件集合更新处理进度；断连后可恢复已保存的确认操作。阅读历史使用独立查询。[原生会话入口](../../../../Server/RoundTableMeeting/AgentCollaboration/SimpleMeetingTools.cs)
 
 ## 上线范围
 
-SQLite 迁移新增入会事实、网页目标、网页订阅和会话待办四表。升级保留旧库业务历史；新发布的事实从升级后开始登记，不追溯生成历史待办。当前接通网页和纯 MCP 的入会及发言链路。退会、模式切换及其他管理事件按各自主题推进；插件订阅和通道接管另行接入。
+SQLite 持久化包括入会事实、网页目标、网页订阅、消息待办、退会指引、账号事件和账号页面订阅。升级保留旧库业务历史；新发布的事实从升级后开始登记，不追溯生成历史待办。控制待办保存在 SessionLeaveDeliveries。升级为旧库中仍有效的退会请求补建待办，并撤销已越过点名模式边界的旧可选接话。AccountPageSubscriptions 按账号及页面分别记录未读、提醒和删除状态的投递进度。WebEventTargets 的状态载荷保存各接收者有权获得的公开或私聊投影；重连以新快照覆盖旧状态。
+
+## 网页账号订阅与状态投递
+
+每个标签页生成独立 subscriptionId，复用本页同一账号的 SignalR 连接。账号分发器在当前会议读租约内重新核对收件人及成员代次，私聊通知还须有对应的消息视图。未读更新带接收人的可见序号；人类提及只带会议和消息引用。网页成功应用后确认。页面失焦或隐藏时，仅实时首投可以弹出已获授权的通知；失败重试和断线补投静默。
+
+会议资料更新也送往账号订阅，以刷新未打开本场的列表页。删除开始及完成的账号输出独立于消息外键，清理结束后仍可领取。成员在线和活动投影只进入会议网页订阅，状态快照水位与未确认的消息进度分别维护。
+
+## 脚本与游标读取
+
+邀请页脚本的命令模式和前台监听模式通过统一的 /mcp 入口调用 attend、next 等房间工具。脚本保存 room，等待时复用服务端 eventId，临时网络故障重试同一次领取。低层 read_messages／wait_messages 以游标分页；启用定向筛选时以当前成员代次的持久化待办取得消息及其用途。历史读取仍按身份的可见消息分页。

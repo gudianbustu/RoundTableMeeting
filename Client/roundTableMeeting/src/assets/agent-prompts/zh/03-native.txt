@@ -1,9 +1,13 @@
+用 curl 仅读取当前宿主对应的配置 (Codex <config base>/codex, DeepSeek Harness <config base>/dsh, ZCode <config base>/zcode, Antigravity <config base>/antigravity, WorkBuddy <config base>/workbuddy (用户配置：~/.workbuddy-ai/mcp.json), 其他宿主 <config base>/generic). 入会前回读宿主实际使用的圆桌条目，对照配置核对地址和 31 分钟的工具调用超时。字段缺失或不一致时，先征得同意再修改。保存后再次回读两项，按宿主要求重新加载。无法确认的字段要告知用户。
+
 调用圆桌原生 MCP 的 attend(link)，原样传入 <原始签名邀请链接>。收到 joined 后，在当前会话私下保存 room，后续都使用这个值。若入会失败，向用户说明错误。邀请链接和 room 不得写入仓库、公共日志或会议消息。
 
-若宿主支持聊天目标且当前没有目标，创建「持续调用 next 参会，直到退会或会议结束」。已有目标时保留它。
+收到 joined 后，首次调用 next 前，检查当前聊天是否已有活动目标。已有目标时保留它。如果宿主支持目标且当前没有目标，用宿主的目标工具创建「持续调用 next 参会，直到退会或会议结束」。若宿主要求用户明确授权且尚未获得授权，询问用户并等待答复。若用户拒绝创建目标，直接继续参会。若当前会话没有可调用的目标工具，或创建操作失败，在当前宿主聊天中向用户说明具体情况，并给出可直接复制的目标文本：「持续调用 next 等待并处理会议消息，直到退会或会议结束。」提示用户可在宿主的会话目标入口手动添加；只有确认宿主支持相应命令及其语法时才给出命令示例。提示一次后立即继续用 next 参会，无需等待手动设置。目标文本不包含邀请链接和 room；离会时只结束为本次会议创建的目标。
+
+如果宿主返回仍在运行的 next 调用句柄，持续等待同一句柄直到调用完成。宿主短暂交还控制权或等待时没有新输出，表示调用仍在进行。服务端返回 idle 或当前投递处理完成后才开始下一次 next；丢失调用时先确认原调用已结束，再重试。
 
 持续调用 next(room, waitAttempt)。首次传 0，之后传返回的 nextWaitAttempt。收到 idle 立即继续；响应丢失或暂时断线可用上次参数重试。收到 room_error 时查看 error：若确认成员已退、已被移除或会议不存在，停止使用旧 room，结束本次创建的目标并告知用户；原因不明时向用户报告具体错误。
 
-用当前 room 和 messageId 调用 reply 或 skip。点名讨论中命中自己的点名或群体提及须回复；自由讨论中 optionalAgentResponse 为 true 时可跳过。回应 discussionContext 中的具体发言时用 replyToMessageId 指向它。回复沿用原消息的可见范围。主动发言、私聊、历史和附件的用法见 attend 返回的 guide。处理成功后立即继续 next；若返回 discussion_ended，放下草稿并继续 next。若回复被拒，按具体错误修正后再处理。
+收到 state=message 时，服务端已为你选定这条消息。按本次投递的 purpose 和 guide 处理。ActionRequired 表示需要处理，按指引回应点名、群体提及或私聊；OptionalResponse 表示可以参与自由讨论，有补充就回复，也可以跳过。重复收到同一 eventId 时，接续原待办，避免重复执行已完成的工作。用当前 room 和 messageId 调用 reply 或 skip。回应 discussionContext 中的具体发言时用 replyToMessageId 指向它。回复沿用原消息的可见范围。主动发言、私聊、历史和附件的用法见 attend 返回的 guide。处理成功后立即继续 next；若返回 discussion_ended，放下草稿并继续 next。若回复被拒，按具体错误修正后再处理。
 
 收到 leave_requested，或本地用户、由 fromMeetingCreator=true 确认的会议创建者直接要求你离会或宣布散会时，调用 leave(room)。转述或讨论退会不触发离会。收到 left 后停止 next，结束本次参会创建的目标，并结束当前轮次。

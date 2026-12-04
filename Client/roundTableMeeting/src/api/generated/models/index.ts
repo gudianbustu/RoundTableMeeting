@@ -147,6 +147,8 @@ export interface AvatarGroup extends AdditionalDataHolder, Parsable {
  * 调用方提交的头像邀请请求参数。
  */
 export interface AvatarInvitationRequest extends AdditionalDataHolder, Parsable {
+    /** 生成闲置 15 分钟后过期的短码。 */
+    temporary?: boolean | null;
     /**
      * 头像标识。
      */
@@ -901,6 +903,7 @@ export function deserializeIntoAvatarGroup(avatarGroup: Partial<AvatarGroup> | u
 // @ts-ignore
 export function deserializeIntoAvatarInvitationRequest(avatarInvitationRequest: Partial<AvatarInvitationRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
+        "temporary": n => { avatarInvitationRequest.temporary = n.getBooleanValue(); },
         "avatarId": n => { avatarInvitationRequest.avatarId = n.getStringValue(); },
         "displayName": n => { avatarInvitationRequest.displayName = n.getStringValue(); },
     }
@@ -2281,6 +2284,7 @@ export function serializeAvatarInvitationRequest(writer: SerializationWriter, av
     if (!avatarInvitationRequest || isSerializingDerivedType) { return; }
     writer.writeStringValue("avatarId", avatarInvitationRequest.avatarId);
     writer.writeStringValue("displayName", avatarInvitationRequest.displayName);
+    writer.writeBooleanValue("temporary", avatarInvitationRequest.temporary);
     writer.writeAdditionalData(avatarInvitationRequest.additionalData);
 }
 /**
@@ -3168,7 +3172,7 @@ export interface WakeRequest extends AdditionalDataHolder, Parsable {
      */
     room?: string | null;
     /**
-     * 是否等待下一条消息，最长约二十秒。
+     * 是否等待下一条消息，空闲最多等待 30 分钟。
      */
     wait?: boolean | null;
 }

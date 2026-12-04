@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
 export type MentionPermission = NotificationPermission | 'unsupported'
-/** 检查安全上下文、通知接口和浏览器锁支持，返回可用于桌面提醒的权限状态。 */
+/** 检查安全上下文和通知接口，返回可用于桌面提醒的权限状态。 */
 export function mentionPermission(): MentionPermission {
-  return window.isSecureContext && 'Notification' in window && navigator.locks
+  return window.isSecureContext && 'Notification' in window
     ? Notification.permission : 'unsupported'
 }
 

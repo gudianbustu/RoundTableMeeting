@@ -1,6 +1,4 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.SignalR;
-using RoundTableMeeting.RealtimeChat;
 using Microsoft.AspNetCore.Mvc;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -22,21 +20,16 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
     /// <summary>更新会议名称和说明。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="request">更新会议信息请求。</param>
-    /// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>包含更新会议名称和说明结果的 HTTP 响应。</returns>
     [HttpPut("{meetingId:guid}/information")]
     [RequireBrowserOrigin(true)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> UpdateInformation(Guid meetingId, UpdateMeetingInformationRequest request,
-        [FromServices] IHubContext<MeetingChatHub> hub, CancellationToken ct)
+    public async Task<IActionResult> UpdateInformation(Guid meetingId, UpdateMeetingInformationRequest request, CancellationToken ct)
     {
         var result = await service.UpdateInformationAsync(meetingId, request, ct);
         if (result.Status == MeetingOperationStatus.Success)
-        {
-            await hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("meetingInformationChanged", cancellationToken: ct);
             return NoContent();
-        }
         return result.Status switch
         {
             MeetingOperationStatus.CreatorRequired => ApiProblemDetailsWriter.CreateResult(HttpContext, 403, "meeting_creator_required"),

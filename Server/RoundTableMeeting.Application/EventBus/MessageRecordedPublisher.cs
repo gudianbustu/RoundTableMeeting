@@ -31,6 +31,12 @@ public sealed class MessageRecordedPublisher(IUnitOfWork unitOfWork)
                 var eventId = MeetingDeliveryId.Create(message.MeetingId, message.ID, member.ID, type);
                 unitOfWork.RegisterAdd(WebEventTarget.Create(message.MeetingId, message.ID, member.ID,
                     member.MembershipRevision, type, message.ID, eventId));
+                if (!isSender && member.UserId is Guid account)
+                {
+                    RegisterAccountNotice(message, member, account, "RefreshAccountUnread");
+                    if (targets.Contains(member.ID))
+                        RegisterAccountNotice(message, member, account, "ShowHumanMention");
+                }
                 continue;
             }
             if (isSender || message.AuthorKind == MessageAuthorKind.System) continue;
@@ -39,4 +45,11 @@ public sealed class MessageRecordedPublisher(IUnitOfWork unitOfWork)
             unitOfWork.RegisterAdd(new SessionInboxEntry(sessionEventId, message, member, purpose, guide));
         }
     }
+
+    private void RegisterAccountNotice(MeetingMessage message, MeetingParticipant member, Guid account, string type)
+        => unitOfWork.RegisterAdd(new AccountEventTarget(MeetingDeliveryId.Create(message.MeetingId, message.ID, account, type))
+        {
+            UserId = account, MeetingId = message.MeetingId, MessageId = message.ID,
+            ParticipantId = member.ID, MembershipRevision = member.MembershipRevision, Type = type
+        });
 }

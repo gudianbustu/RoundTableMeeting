@@ -1,4 +1,5 @@
-using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
+using RoundTableMeeting.Application.EventBus;
 using RoundTableMeeting.Abstraction.Enums;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Entities;
@@ -6,7 +7,6 @@ using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Domain.Exceptions;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
-using RoundTableMeeting.RealtimeChat;
 
 namespace RoundTableMeeting.Meetings;
 
@@ -15,9 +15,9 @@ namespace RoundTableMeeting.Meetings;
 /// <param name="members">会议中的参会身份及成员状态仓储。</param>
 /// <param name="transactions">会议事务执行器。</param>
 /// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
-/// <param name="hub">用于向订阅者发送实时事件的通信上下文。</param>
+/// <param name="bus">在改名事务内登记网页投递。</param>
 public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeetingParticipantRepository members,
-    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IHubContext<MeetingChatHub> hub)
+    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IEventBus bus)
 {
     /// <summary>修改真人参会者在会议中的显示名。</summary>
     /// <param name="meetingId">会议标识。</param>
@@ -39,26 +39,25 @@ public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeeting
 
     private async Task<MeetingOperationStatus> RenameAsync(Guid meetingId, Func<MeetingParticipant, bool> isSelf, string name, CancellationToken ct)
     {
-        MeetingOperationStatus result;
         try
         {
-            result = await transactions.RunAsync(async token =>
+            return await transactions.RunAsync(async token =>
             {
                 if (await meetings.FindActiveByIdAsync(meetingId, token) is null) return MeetingOperationStatus.MeetingNotFound;
                 var roster = await members.ListAsync(meetingId, token);
                 var self = roster.SingleOrDefault(isSelf);
                 if (self?.MembershipState != MeetingMembershipState.Joined) return MeetingOperationStatus.MeetingNotFound;
+                var oldName = self.DisplayName;
                 self.Rename(name);
+                if (oldName == self.DisplayName) return MeetingOperationStatus.Success;
                 if (roster.Any(other => other.ID != self.ID && other.NormalizedDisplayName == self.NormalizedDisplayName))
                     return MeetingOperationStatus.DisplayNameTaken;
                 unitOfWork.RegisterEdit(self);
+                bus.Publish(new ParticipantRenamed(self, roster));
                 return MeetingOperationStatus.Success;
             }, ct);
         }
         catch (ArgumentException) { return MeetingOperationStatus.ValidationFailed; }
         catch (MeetingJoinConflictException) { return MeetingOperationStatus.DisplayNameTaken; }
-        if (result == MeetingOperationStatus.Success)
-            await hub.Clients.Group(MeetingChatHub.Group(meetingId)).SendAsync("participantRenamed", cancellationToken: ct);
-        return result;
     }
 }

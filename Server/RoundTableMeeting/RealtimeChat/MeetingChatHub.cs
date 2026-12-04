@@ -13,7 +13,6 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="subscriptions">会议聊天订阅服务。</param>
 /// <param name="presence">在线状态。</param>
 /// <param name="realtimeGate">会议实时并发访问控制。</param>
-/// <param name="timeProvider">提供当前时间的时钟。</param>
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
 /// <param name="bus">会议事件总线。</param>
 /// <param name="dispatcher">当前节点的推送连接。</param>
@@ -22,7 +21,7 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="accounts">账号集合。</param>
 /// <param name="activityTracker">纯内存 Agent 活动状态跟踪器。</param>
 [Authorize]
-public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, TimeProvider timeProvider, ILogger<MeetingChatHub> logger, IEventBus bus, WebEventDispatcher dispatcher, IMessageVisibilityRepository visibility, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null, AgentActivityTracker? activityTracker = null) : Hub
+public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions, MeetingPresenceRegistry presence, IMeetingRealtimeGate realtimeGate, ILogger<MeetingChatHub> logger, IEventBus bus, WebEventDispatcher dispatcher, IMessageVisibilityRepository visibility, CurrentMcpSessionService? mcp = null, HumanAccountPresence? accounts = null, AgentActivityTracker? activityTracker = null) : Hub
 {
     /// <summary>订阅会议实时事件并取得当前快照。</summary>
     /// <param name="meetingId">会议标识。</param>
@@ -56,12 +55,10 @@ public sealed class MeetingChatHub(IMeetingChatSubscriptionService subscriptions
             presence.UnregisterImmediately(Context.ConnectionId);
         }
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(meetingId), cancellationToken);
-        var becameOnline = presence.Register(Context.ConnectionId, meetingId, result.Data.ParticipantId, Context.Abort);
+        presence.Register(Context.ConnectionId, meetingId, result.Data.ParticipantId, Context.Abort);
         if (accounts is not null) await accounts.ConnectAsync(userId, Context.ConnectionId);
         var accountMembers = accounts is null ? Array.Empty<Guid>() : await accounts.OnlineParticipantsAsync(meetingId, cancellationToken);
         var online = presence.GetOnline(meetingId).Concat(accountMembers).Concat(mcp is null ? [] : await mcp.GetOnlineAsync(meetingId, cancellationToken)).Distinct().ToArray();
-        if (becameOnline)
-            await Clients.Group(Group(meetingId)).SendAsync("participantPresenceChanged", new ParticipantPresenceDto(result.Data.ParticipantId, "online", timeProvider.GetUtcNow()), cancellationToken);
         var activities = activityTracker is null ? [] : activityTracker.GetSnapshot(meetingId, result.Data.ParticipantId);
         dispatcher.Attach(binding);
         return new MeetingChatSubscriptionDto(online, highWater, activities);

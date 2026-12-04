@@ -28,7 +28,11 @@
   <ItemGroup>
     <Content Remove="AvatarSeed/**/*" />
     <Content Include="AvatarSeed/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/en/0?-*.txt" LogicalName="RoundTableMeeting.Prompts.%(Filename)" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/en/0?-*.txt" LogicalName="RoundTableMeeting.Prompts.en.%(Filename)" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/zh/0?-*.txt" LogicalName="RoundTableMeeting.Prompts.zh.%(Filename)" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/en/timeouts/generic.txt" LogicalName="RoundTableMeeting.Timeouts.en.%(Filename)" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/zh/timeouts/generic.txt" LogicalName="RoundTableMeeting.Timeouts.zh.%(Filename)" />
+    <EmbeddedResource Include="$(SpaRoot)src/assets/agent-prompts/config/*" LogicalName="RoundTableMeeting.Config.%(Filename)%(Extension)" />
     <EmbeddedResource Include="AgentCollaboration/native-guide.txt" LogicalName="RoundTableMeeting.NativeGuide.v0.1.0" />
   </ItemGroup>
 

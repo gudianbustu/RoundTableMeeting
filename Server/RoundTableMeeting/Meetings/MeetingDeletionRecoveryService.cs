@@ -1,4 +1,6 @@
 using RoundTableMeeting.Abstraction.Services;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
+using RoundTableMeeting.Application.EventBus;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.UnitOfWork;
@@ -60,7 +62,6 @@ public sealed class MeetingDeletionRecoveryService(
         {
             var deletedAt = timeProvider.GetUtcNow();
             agentConnections.TerminateMeeting(meetingId);
-            await realtimeTermination.NotifyDeletingAsync(meetingId, cancellationToken);
             await using var scope = scopeFactory.CreateAsyncScope();
             var meetings = scope.ServiceProvider.GetRequiredService<IMeetingRepository>();
             var participants = scope.ServiceProvider.GetRequiredService<IMeetingParticipantRepository>();
@@ -87,7 +88,8 @@ public sealed class MeetingDeletionRecoveryService(
                 await agents.DeleteForMeetingAsync(meetingId, deletedAt, token);
                 await messages.DeleteForMeetingAsync(meetingId, token);
                 foreach (var leave in await lifecycle.ListLeavesAsync(meetingId, token)) unitOfWork.RegisterDelete(leave);
-                foreach (var participant in await participants.ListAsync(meetingId, token)) unitOfWork.RegisterDelete(participant);
+                var roster = await participants.ListAsync(meetingId, token);
+                foreach (var participant in roster) unitOfWork.RegisterDelete(participant);
                 var receipt = await meetings.FindActiveReceiptByMeetingIdAsync(meetingId, token);
                 if (receipt is not null)
                 {
@@ -96,9 +98,10 @@ public sealed class MeetingDeletionRecoveryService(
                 }
                 unitOfWork.RegisterDelete(meeting);
                 deletion.Complete(timeProvider.GetUtcNow());
+                scope.ServiceProvider.GetRequiredService<IEventBus>().Publish(new MeetingAvailabilityChanged(deletion, roster));
                 return true;
             }, cancellationToken);
-            await realtimeTermination.NotifyAndTerminateAsync(meetingId, timeProvider.GetUtcNow(), cancellationToken);
+            realtimeTermination.TerminateMeeting(meetingId);
             realtimeGate.Forget(meetingId);
         }
         catch (Exception exception)

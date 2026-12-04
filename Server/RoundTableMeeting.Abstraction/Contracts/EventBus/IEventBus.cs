@@ -3,6 +3,9 @@ namespace RoundTableMeeting.Abstraction.Contracts.EventBus;
 /// <summary>从已提交的会议事实与授权目标派生指定类型的出站结果。</summary>
 public interface IEventBus
 {
+    /// <summary>管理登录网页独立领取的账号级通知。</summary>
+    IAccountEventSubscriptions Accounts { get; }
+
     /// <summary>登记网页绑定、领取已派生的输出并确认应用位置。</summary>
     IWebEventSubscriptions Web { get; }
 

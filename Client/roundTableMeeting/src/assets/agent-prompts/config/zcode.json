@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "roundtable": {
+      "type": "http",
+      "url": "<mcp-url>",
+      "timeoutMs": 1860000
+    }
+  }
+}

@@ -2,8 +2,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import fs from 'node:fs/promises';
 import { fork } from 'node:child_process';
-import { createServer } from 'node:http';
-import { PassThrough } from 'node:stream';
+import { createServer, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { PassThrough, Readable } from 'node:stream';
 import { openAsBlob } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -15,6 +16,24 @@ import { isDeepStrictEqual } from 'node:util';
 /** 用稳定的错误码标识客户端失败原因，调用方可通过 code 区分配置、会话和协议错误。 */
 export class ClientError extends Error {
   constructor(code) { super(code); this.code = code; }
+}
+
+// Node fetch has its own idle transport deadlines. Let the caller's signal bound a long POST.
+function longPost(url, { headers, body, signal }) {
+  const request = new URL(url).protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method: 'POST', headers, signal }, response => {
+      const responseHeaders = new Headers();
+      for (let i = 0; i < response.rawHeaders.length; i += 2)
+        responseHeaders.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
+      const status = response.statusCode;
+      const empty = [204, 205, 304].includes(status);
+      if (empty) response.resume();
+      resolve(new Response(empty ? null : Readable.toWeb(response), { status, headers: responseHeaders }));
+    });
+    req.on('error', cause => reject(signal?.aborted ? signal.reason : new TypeError('HTTP request failed', { cause })));
+    req.end(body);
+  });
 }
 
 /** 向指定的 MCP 地址发送请求，并在后续请求中沿用协商的协议版本和会话标识。 */
@@ -30,7 +49,8 @@ export class Transport {
   }
   async request(method, params, timeout = 20000, notification = false, signal) {
     const id = ++this.sequence;
-    const response = await this.fetch(this.url, {
+    const send = params?.name === 'next' && this.fetch === fetch ? longPost : this.fetch;
+    const response = await send(this.url, {
       method: 'POST', headers: this.headers(), redirect: 'error',
       body: JSON.stringify({ jsonrpc: '2.0', ...(!notification ? { id } : {}), method, params }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
@@ -505,49 +525,201 @@ export async function listen(client, lines, emit, { hostResponseTimeout = 0 } = 
   }
 }
 
-// A single identity owns the MCP connection. Short-lived CLI processes only talk to this loopback endpoint.
-async function serveCommands(client, rejoin) {
-  await client.open(rejoin ? 'reconnect' : client.config.joinMode ?? 'auto', !rejoin);
-  const endpointFile = path.join(client.directory, 'commands.json');
-  const token = randomUUID();
-  const input = new PassThrough();
-  const lines = createInterface({ input });
-  const waiting = new Set();
-  let current, active, stopResponse, leaveRequested = false;
-  let lastConsumer = Date.now();
-  const watchdog = setInterval(() => {
-    if (waiting.size || active || stopResponse) return;
-    if (Date.now() - lastConsumer >= 300000) lines.close();
-  }, 1000);
-  watchdog.unref();
-  function finish(res, value) {
-    if (!res.destroyed) res.end(JSON.stringify(value));
+
+/** 下载脚本与原生宿主使用同一套 room 工具。服务端负责决定收件者、可选回复和退会优先级。 */
+class RoomClient extends MeetingClient {
+  constructor(config) {
+    super(config);
+    this.file = path.join(this.directory, 'room.json');
   }
-  function deliver(res) {
-    finish(res, { ...current, deliveredAt: new Date().toISOString() });
+
+  async initialize() {
+    this.transport.session = null;
+    this.transport.version = '2025-11-25';
+    const init = await this.transport.request('initialize', {
+      protocolVersion: this.transport.version, capabilities: {}, clientInfo: { name: 'roundtable-script', version: '1' },
+    });
+    this.transport.version = init.protocolVersion;
+    await this.transport.request('notifications/initialized', {}, 20000, true);
   }
-  function onEvent(event) {
-    if (event.event === 'message') {
-      current = event;
-      for (const res of waiting) deliver(res);
-      waiting.clear();
-    } else {
-      if (event.event === 'handled' || event.event === 'discussion_ended' || event.event === 'reply_rejected') current = null;
-      if (active) finish(active, event);
-      active = null;
-      lastConsumer = Date.now();
-      if (current) {
-        for (const res of waiting) deliver(res);
-        waiting.clear();
+
+  async callRoom(name, args, signal) {
+    const timeoutMs = name === 'next' ? 31 * 60 * 1000 : 55000;
+    const request = () => this.transport.request('tools/call', { name, arguments: args }, timeoutMs, false, signal);
+    let result;
+    try { result = await request(); }
+    catch (error) {
+      if (error.code !== 'http_404' || !this.transport.session) throw error;
+      await this.initialize();
+      result = await request();
+    }
+    const value = result.content?.find(part => part.type === 'text')?.text;
+    if (result.isError) throw new ClientError(value?.match(/([a-z_]+)\s*$/)?.[1] ?? 'tool_failed');
+    if (typeof value !== 'string') throw new ClientError('invalid_room_result');
+    if (value.startsWith('{') || value.startsWith('[')) return JSON.parse(value);
+    return value;
+  }
+
+  async openRoom(rejoin) {
+    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
+    try { this.lock = await fs.open(path.join(this.directory, 'client.lock'), 'wx', 0o600); }
+    catch (error) { if (error.code === 'EEXIST') throw new ClientError('state_locked'); throw error; }
+    try {
+      try { this.state = JSON.parse(await fs.readFile(this.file, 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      this.state ??= { meetingKey: this.invitationHash, waitAttempt: 0 };
+      if (this.state.meetingKey !== this.invitationHash) throw new ClientError('state_identity_mismatch');
+      if (this.state.membershipLeft && !rejoin) throw new ClientError('explicit_rejoin_required');
+      await this.initialize();
+      if (!this.state.room || (rejoin && this.state.membershipLeft)) {
+        const admission = await this.callRoom('attend', { link: this.config.link });
+        if (admission.state !== 'joined' || !admission.room) throw new ClientError('invalid_admission');
+        this.state = { meetingKey: this.invitationHash, room: admission.room, participantId: admission.participantId, waitAttempt: 0 };
+        await this.save();
+      }
+    } catch (error) { await this.release(); throw error; }
+  }
+
+  tool(name, args) {
+    if (name !== 'prepare_attachment_transfer') throw new ClientError('unsupported_room_operation');
+    return this.callRoom('attachment_transfer', { room: this.state.room, attachmentId: args.attachmentId });
+  }
+
+  async nextDelivery(signal) {
+    let backoff = 500;
+    while (!signal.aborted) {
+      let item;
+      try {
+        item = await this.callRoom('next', { room: this.state.room, waitAttempt: this.state.waitAttempt }, signal);
+        backoff = 500;
+      } catch (error) {
+        if (!(error.name === 'TimeoutError' || error instanceof TypeError && error.cause ||
+            ['http_429', 'http_502', 'http_503', 'http_504', 'incomplete_sse_response'].includes(error.code))) throw error;
+        await delay(backoff, undefined, { signal });
+        backoff = Math.min(backoff * 2, 10000);
+        continue;
+      }
+      this.state.waitAttempt = item.nextWaitAttempt;
+      if (item.state === 'idle') continue;
+      if (item.state === 'room_error') throw new ClientError(item.error ?? 'room_error');
+      const common = { eventId: item.eventId, guide: item.guide, type: item.type, purpose: item.purpose };
+      if (item.state === 'leave_requested') return { event: 'leave_requested', ...common };
+      if (item.state !== 'message' || !item.message?.messageId) throw new ClientError('invalid_delivery');
+      const message = item.message;
+      return { ...message, ...common, event: 'message', from: message.author?.displayName,
+        fromMeetingCreator: item.fromMeetingCreator, discussionContext: item.discussionContext,
+        optionalAgentResponse: item.purpose === 'OptionalResponse', receivedAt: new Date().toISOString() };
+    }
+    signal.throwIfAborted();
+  }
+
+  async decide(cmd, pending) {
+    if (cmd.command === 'download') {
+      const file = pending?.attachments?.find(a => a.attachmentId === cmd.attachmentId);
+      if (!file || pending.messageId !== cmd.messageId) throw new ClientError('attachment_not_in_message');
+      return { event: 'downloaded', messageId: cmd.messageId, ...await this.download(file.attachmentId, cmd.output, file.name) };
+    }
+    const args = { room: this.state.room, messageId: cmd.messageId };
+    if (cmd.command === 'reply') {
+      args.content = cmd.content;
+      args.replyToMessageId = cmd.replyToMessageId;
+      args.attachmentIds = [];
+      for (const file of cmd.files ?? []) {
+        const attachment = await this.upload(file, cmd.messageId);
+        if (!args.attachmentIds.includes(attachment.attachmentId)) args.attachmentIds.push(attachment.attachmentId);
       }
     }
+    const outcome = await this.callRoom(cmd.command, args);
+    if (!['handled', 'discussion_ended'].includes(outcome)) throw new ClientError('invalid_decision_result');
+    return { event: outcome, messageId: cmd.messageId, eventAt: new Date().toISOString() };
   }
+
+  async leaveRoom() {
+    const receipt = await this.callRoom('leave', { room: this.state.room });
+    if (receipt !== 'left') throw new ClientError('leave_unconfirmed');
+    this.state.membershipLeft = { membershipState: 'left' };
+    await this.save();
+    return { event: 'left', ...this.state.membershipLeft };
+  }
+}
+
+/** 前台宿主用 JSON Lines 驱动同一份会话待办，显式离场命令可以结束在途等待。 */
+async function listenRoom(client, lines, output) {
+  const controller = new AbortController();
+  const inputs = lines[Symbol.asyncIterator]();
+  let leaveRequested = false;
+  const stop = () => { controller.abort(); lines.close(); };
+  const onLine = line => {
+    let cmd;
+    try { cmd = JSON.parse(line); } catch { return; }
+    if (cmd.command === 'leave' && cmd.confirm === 'user_requested_leave') {
+      leaveRequested = true;
+      stop();
+    }
+  };
+  lines.on('line', onLine);
+  lines.once('close', stop);
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    while (!controller.signal.aborted) {
+      const item = await client.nextDelivery(controller.signal);
+      output(item);
+      let handled = false;
+      while (!handled && !controller.signal.aborted) {
+        const timeout = setTimeout(() => {
+          output({ event: 'host_unavailable', messageId: item.messageId });
+          lines.close();
+        }, 300000);
+        let input;
+        try { input = await inputs.next(); } finally { clearTimeout(timeout); }
+        if (input.done || controller.signal.aborted) break;
+        let cmd;
+        try { cmd = JSON.parse(input.value); } catch { output({ errorCode: 'invalid_json' }); continue; }
+        if (item.event !== 'message' || cmd.messageId !== item.messageId || !['reply', 'skip', 'download'].includes(cmd.command)) {
+          output({ errorCode: 'expected_current_message', messageId: item.messageId });
+          continue;
+        }
+        try {
+          const result = await client.decide(cmd, item);
+          output(result);
+          handled = result.event !== 'downloaded';
+        } catch (error) { output({ event: 'reply_rejected', messageId: item.messageId, errorCode: error.code ?? error.name }); }
+      }
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+  } finally {
+    lines.off('line', onLine);
+    lines.off('close', stop);
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    lines.close();
+    try { if (leaveRequested) output(await client.leaveRoom()); } finally { await client.release(); }
+  }
+}
+
+// 本地控制端口仅串行提交宿主决定；多次 next 共享在途长轮询，重领时重新核对服务端待办。
+async function serveCommands(client, rejoin) {
+  await client.openRoom(rejoin);
+  const token = randomUUID();
+  const endpointFile = path.join(client.directory, 'commands.json');
+  const stop = new AbortController();
+  const waiting = new Set();
+  let reading, deciding, pending, lastConsumer = Date.now();
+  let finish;
+  const stopped = new Promise(resolve => { finish = resolve; });
+  const watchdog = setInterval(() => {
+    if (!waiting.size && !deciding && Date.now() - lastConsumer >= 300000) finish();
+  }, 1000);
+  watchdog.unref();
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'POST' || req.url !== '/' || req.headers.authorization !== `Bearer ${token}` || req.headers.origin) {
       res.writeHead(403).end(); return;
     }
+    const send = obj => { if (!res.destroyed) res.end(JSON.stringify(obj)); };
     try {
       const parts = []; let size = 0;
       for await (const part of req) {
@@ -556,68 +728,57 @@ async function serveCommands(client, rejoin) {
         parts.push(part);
       }
       const cmd = JSON.parse(Buffer.concat(parts).toString('utf8'));
-      if (stopResponse) throw new ClientError('listener_stopping');
-      if (cmd.command === 'status') return finish(res, { event: 'status', waitingHost: waiting.size > 0,
-        commandInProgress: Boolean(active), pendingMessageId: current?.messageId ?? null });
       lastConsumer = Date.now();
-      if (cmd.command === 'start' || cmd.command === 'rejoin') return finish(res, { event: 'ready', participantId: client.state.identity.participantId });
+      if (cmd.command === 'status') return send({ event: 'status', waitingHost: waiting.size > 0,
+        commandInProgress: Boolean(deciding), pendingMessageId: pending?.messageId ?? null });
+      if (cmd.command === 'start' || cmd.command === 'rejoin') return send({ event: 'ready', participantId: client.state.participantId });
       if (cmd.command === 'stop' || cmd.command === 'leave') {
-        if (active) throw new ClientError('command_in_progress');
-        leaveRequested = cmd.command === 'leave';
-        stopResponse = res; lines.close(); return;
-      }
-      // Whitespace keeps a blocking JSON response alive across long idle periods.
-      res.flushHeaders();
-      const keepalive = setInterval(() => res.write(' '), 30000);
-      res.once('close', () => clearInterval(keepalive));
-      if (cmd.command === 'next') {
-        const candidate = current;
-        if (candidate?.optionalAgentResponse && !active) {
-          const live = await client.tool('get_message', { messageId: candidate.messageId });
-          if (current === candidate && !active && !live.optionalAgentResponse) {
-            current = null;
-            input.write(JSON.stringify({ command: 'skip', messageId: candidate.messageId }) + '\n');
-          }
+        if (deciding) throw new ClientError('command_in_progress');
+        let result = { event: 'stopped' };
+        if (cmd.command === 'leave') {
+          deciding = client.leaveRoom();
+          try { result = await deciding; } finally { deciding = null; }
         }
-        if (current && !active) return deliver(res);
-        waiting.add(res); res.once('close', () => { waiting.delete(res); lastConsumer = Date.now(); }); return;
+        send(result);
+        finish();
+        return;
       }
-      if (!['download', 'reply', 'skip'].includes(cmd.command)) throw new ClientError('unknown_command');
-      if (!current || current.messageId !== cmd.messageId) throw new ClientError('expected_current_message');
-      if (active) throw new ClientError('command_in_progress');
-      active = res;
-      input.write(JSON.stringify(cmd) + '\n');
-    } catch (error) { finish(res, { errorCode: error.code ?? 'invalid_command' }); }
+      if (cmd.command === 'next') {
+        if (deciding) await deciding;
+        waiting.add(res);
+        res.once('close', () => { waiting.delete(res); lastConsumer = Date.now(); });
+        if (!reading) reading = client.nextDelivery(stop.signal).finally(() => { reading = null; });
+        pending = await reading;
+        send({ ...pending, deliveredAt: new Date().toISOString() });
+        return;
+      }
+      if (!['reply', 'skip', 'download'].includes(cmd.command)) throw new ClientError('unknown_command');
+      if (deciding) throw new ClientError('command_in_progress');
+      // 服务端保存已处理决定，丢失本地回执的同一提交可安全重试。
+      deciding = client.decide(cmd, pending);
+      try {
+        const result = await deciding;
+        if (result.event !== 'downloaded') pending = null;
+        send(result);
+      } finally { deciding = null; }
+    } catch (error) { send({ errorCode: stop.signal.aborted ? 'listener_stopped' : error.code ?? error.name }); }
   });
   try {
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const endpoint = { pid: process.pid, port: server.address().port, token, identity: commandIdentity(client) };
-    const temp = endpointFile + '.tmp';
-    await fs.writeFile(temp, JSON.stringify(endpoint), { mode: 0o600 });
-    await fs.rename(temp, endpointFile);
-    if (process.connected) process.send({ ready: true }, () => {
-      if (process.connected) process.disconnect();
-    });
-    await listen(client, lines, onEvent);
+    await fs.writeFile(endpointFile + '.tmp', JSON.stringify(endpoint), { mode: 0o600 });
+    await fs.rename(endpointFile + '.tmp', endpointFile);
+    if (process.connected) process.send({ ready: true }, () => { if (process.connected) process.disconnect(); });
+    await stopped;
   } finally {
     clearInterval(watchdog);
-    for (const res of waiting) finish(res, { errorCode: 'listener_stopped' });
-    if (active) finish(active, { errorCode: 'listener_stopped' });
+    stop.abort();
+    await reading?.catch(() => {});
     server.close();
-    lines.close();
     await fs.rm(endpointFile, { force: true });
-    try {
-      let receipt;
-      try { if (leaveRequested) receipt = await client.leave(); }
-      finally { await client.close(); }
-      if (stopResponse) finish(stopResponse, receipt ? { event: 'left', ...receipt } : { event: 'stopped' });
-    } catch (error) {
-      if (stopResponse) finish(stopResponse, { errorCode: error.code ?? 'disconnect_failed' });
-      throw error;
-    }
+    await client.release();
   }
 }
-
 function commandIdentity(client) {
   return client.invitationHash;
 }
@@ -672,15 +833,15 @@ async function runCommand(client, args) {
     let state;
     try { state = JSON.parse(await fs.readFile(client.file, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') throw new ClientError('not_joined'); throw error; }
-    if (state.url !== client.url || state.version !== 2 ||
-        state.meetingKey !== client.invitationHash) throw new ClientError('state_identity_mismatch');
+    if (state.meetingKey !== client.invitationHash) throw new ClientError('state_identity_mismatch');
     if (state.membershipLeft) {
       process.stdout.write(JSON.stringify({ event: 'left', ...state.membershipLeft }) + '\n'); return;
     }
-    if (!state.identity) throw new ClientError('not_joined');
+    if (!state.room) throw new ClientError('not_joined');
   }
   const endpoint = await commandEndpoint(client, ['start', 'next', 'leave', 'rejoin'].includes(command));
-  const response = await fetch(`http://127.0.0.1:${endpoint.port}/`, { method: 'POST', redirect: 'error',
+  const post = command === 'next' ? longPost : fetch;
+  const response = await post(`http://127.0.0.1:${endpoint.port}/`, { method: 'POST', redirect: 'error',
     headers: { Authorization: `Bearer ${endpoint.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request),
   });
   if (!response.ok) throw new ClientError('local_command_failed');
@@ -692,31 +853,22 @@ async function runCommand(client, args) {
 async function main() {
   if (!process.argv[2]) throw new ClientError('usage_node_roundtable_mcp_config_json');
   const config = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
-  const client = new MeetingClient(config);
   const mode = process.argv[3];
+  const client = mode ? new RoomClient(config) : new MeetingClient(config);
   if (mode === '--serve') return serveCommands(client, process.argv[4] === 'rejoin');
   if (mode && mode !== '--listen') return runCommand(client, process.argv.slice(3));
-  const managed = mode === '--listen';
-  await client.open(config.joinMode ?? (managed ? 'auto' : undefined), managed);
   const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
-  output({ event: 'ready', participantId: client.state.identity.participantId });
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  if (managed) {
-    let requested = false;
-    // Handle an explicit host command even while the message pump is idle.
-    lines.on('line', line => {
-      let cmd;
-      try { cmd = JSON.parse(line); } catch { return; }
-      if (cmd?.command === 'leave' && cmd.confirm === 'user_requested_leave') {
-        requested = true; lines.close();
-      }
-    });
-    try {
-      await listen(client, lines, output, { hostResponseTimeout: 300000 });
-      if (requested) output({ event: 'left', ...await client.leave() });
-    } finally { await client.close(); }
+  if (mode === '--listen') {
+    await client.openRoom(false);
+    const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    output({ event: 'ready', participantId: client.state.participantId });
+    try { await listenRoom(client, lines, output); }
+    finally { process.stdin.destroy(); }
     return;
   }
+  await client.open(config.joinMode);
+  output({ event: 'ready', participantId: client.state.identity.participantId });
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const stop = async () => { lines.close(); await client.close(); };
   process.once('SIGINT', () => { void stop(); });
   process.once('SIGTERM', () => { void stop(); });

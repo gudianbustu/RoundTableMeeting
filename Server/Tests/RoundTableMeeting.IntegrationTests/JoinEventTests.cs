@@ -38,8 +38,7 @@ public sealed class JoinEventTests
 
         await using var host = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
         async Task<string> Tool(string name, Dictionary<string,object?> args)
         {

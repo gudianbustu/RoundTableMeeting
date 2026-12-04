@@ -2,7 +2,7 @@ import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection 
 import type { AgentActivity, AgentActivityState, ChatMessage, ConnectionState, PresenceState } from '../types/realtimeChat'
 import { mapMessage } from './listMessages'
 import { createUuid } from '@/shared/utils/createUuid'
-export type ChatConnectionCallbacks = { onState: (state: ConnectionState) => void; onMessage: (message: ChatMessage) => void; onPresence: (participantId: string, state: PresenceState) => void; onAgentActivity: (activity: AgentActivity) => void; onDeleted: () => void; onMembershipChanged?: () => void | boolean | Promise<boolean>; onMembershipLeft?: (participantId?: string) => void; onInformationChanged?: () => void; onParticipantRenamed?: () => void; onResubscribed?: (subscription: Subscription) => void }
+export type ChatConnectionCallbacks = { onState: (state: ConnectionState) => void; onMessage: (message: ChatMessage) => void; onPresence: (participantId: string, state: PresenceState) => void; onAgentActivity: (activity: AgentActivity) => void; onDeleted: () => void; onMembershipChanged?: () => void | boolean | Promise<boolean>; onMembershipLeft?: (participantId?: string) => void; onInformationChanged?: () => void | boolean | Promise<boolean>; onResubscribed?: (subscription: Subscription) => void }
 export type Subscription = { onlineParticipantIds: string[]; highWatermarkSequence: number; agentActivities: AgentActivity[] }
 const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const isGuid = (value: unknown): value is string => typeof value === 'string' && guidPattern.test(value)
@@ -75,11 +75,25 @@ export function dispatchMeetingEvent(event: WebMessageDelivery, callbacks: ChatC
     case 'AppendPrivateMessage':
       callbacks.onMessage(mapDeliveredMessage(event))
       return
+    case 'ShowAgentActivity': {
+      const activity = mapAgentActivity(event.payload)
+      if (activity.meetingId !== event.meetingId) throw new Error('invalid_agent_activity')
+      callbacks.onAgentActivity(activity)
+      return
+    }
+    case 'UpdateMeetingInfo':
+    case 'UpdateDiscussionMode':
+      return callbacks.onInformationChanged?.()
     case 'UpdateParticipant':
     case 'ShowRequestPending':
     case 'CloseParticipation': {
       const participantId = (event.payload as { participantId?: unknown } | null)?.participantId
       if (!isGuid(participantId)) throw new Error('invalid_participant_delivery')
+      const state = (event.payload as { state?: unknown }).state
+      if (event.type === 'UpdateParticipant' && (state === 'online' || state === 'offline')) {
+        callbacks.onPresence(participantId, state)
+        return
+      }
       if (event.type === 'CloseParticipation') callbacks.onMembershipLeft?.(participantId)
       else return callbacks.onMembershipChanged?.()
       return
@@ -107,9 +121,6 @@ export class MeetingChatConnection {
     this.callbacks = callbacks
     this.connection = new HubConnectionBuilder().withUrl('/hubs/meeting-chat', { withCredentials: true }).withAutomaticReconnect([0, 1000, 3000, 10000]).configureLogging(LogLevel.Warning).build()
     this.connection.onreconnecting(() => callbacks.onState('reconnecting')); this.connection.onreconnected(async () => { if (!this.meetingId) return; try { const subscription = await this.subscribe(this.meetingId); callbacks.onResubscribed?.(subscription); callbacks.onState('connected') } catch (error) { if ((error as { message?: string }).message?.includes('meeting_not_found')) { callbacks.onState('rejected'); callbacks.onDeleted() } else callbacks.onState('disconnected') } }); this.connection.onclose(() => callbacks.onState('disconnected'))
-    this.connection.on('membershipChanged', () => callbacks.onMembershipChanged?.())
-    this.connection.on('meetingInformationChanged', () => callbacks.onInformationChanged?.())
-    this.connection.on('participantRenamed', () => callbacks.onParticipantRenamed?.())
     this.connection.on('meetingEvent', async (event: WebMessageDelivery) => {
       const meetingId = this.meetingId
       if (this.stopRequested || !meetingId || event?.meetingId !== meetingId) return
@@ -131,7 +142,6 @@ export class MeetingChatConnection {
         }
       }
     })
-    this.connection.on('participantPresenceChanged', (event: any) => callbacks.onPresence(event.participantId, event.state === 'online' ? 'online' : 'offline')); this.connection.on('agentActivityChangedV1', (value: any) => callbacks.onAgentActivity(mapAgentActivity(value))); this.connection.on('meetingDeleted', callbacks.onDeleted); this.connection.on('meetingDeleting', callbacks.onDeleted)
   }
   private async subscribe(meetingId: string): Promise<Subscription> {
     const generation = this.connection.connectionId

@@ -9,6 +9,9 @@ namespace RoundTableMeeting.Application.EventBus;
 public sealed class MeetingEventBus(IServiceProvider services) : IEventBus, IScopedDependency<IEventBus>
 {
     /// <inheritdoc/>
+    public IAccountEventSubscriptions Accounts => services.GetRequiredService<IAccountEventSubscriptions>();
+
+    /// <inheritdoc/>
     public IWebEventSubscriptions Web => services.GetRequiredService<IWebEventSubscriptions>();
 
     /// <inheritdoc/>

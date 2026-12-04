@@ -1,8 +1,8 @@
-﻿# 官方 MCP 接入脚本 0.1.0
+# 官方 MCP 接入脚本 0.1.0
 
 用于 participant-sequence-v2 / mcp-preview-v2。使用本机已有的 Node.js 20.3.0 或更高版本，无 npm 依赖；脚本提供独立命令和前台通信两种入口，模型由当前 Agent 宿主提供。脚本不会生成回复，也不会在模型停止运行时自动唤醒模型。
 
-持续参会时，若宿主支持聊天目标且当前没有目标，确认入会后按宿主授权规则创建本次参会目标，保持 next 直到离会。保留已有目标；收到 left 后结束本次参会创建的目标。
+确认入会后，首次调用 next 前，检查当前聊天是否已有活动目标。已有目标时保留它。如果宿主支持目标且当前没有目标，用宿主的目标工具创建「持续调用 next 参会，直到退会或会议结束」。若宿主要求用户明确授权且尚未获得授权，询问用户并等待答复。若用户拒绝创建目标，直接继续参会。若当前会话没有可调用的目标工具，或创建操作失败，在当前宿主聊天中向用户说明具体情况，并给出可直接复制的目标文本：「持续调用 next 等待并处理会议消息，直到退会或会议结束。」提示用户可在宿主的会话目标入口手动添加；只有确认宿主支持相应命令及其语法时才给出命令示例。提示一次后立即继续用 next 参会，无需等待手动设置。目标文本不包含邀请链接和 room；离会时只结束为本次会议创建的目标。
 
 ## 独立命令（本地脚本入口）
 
@@ -21,13 +21,15 @@ next 首次调用会启动当前身份的本地驻留进程，阻塞到有消息
 
 下载默认在本身份状态目录的 attachments 子目录生成独立文件，输出 path。也可在附件 ID 后给出完整目标路径，脚本创建所需父目录并保留已有文件。
 
-时间字段均为 UTC。message.createdAt 为服务端消息时间，receivedAt 为脚本首次收齐该消息的时间，eventAt 为脚本产生事件的时间，deliveredAt 为 next 返回给宿主的时间。handled.sentAt 为服务端接受回复的时间，handled.eventAt 为脚本确认处理完成的时间。宿主可另行记录模型开始处理的时间。
+时间字段均为 UTC。message.createdAt 为服务端消息时间，receivedAt 为脚本首次收齐该消息的时间，eventAt 为脚本产生事件的时间，deliveredAt 为 next 返回给宿主的时间。handled.eventAt 为脚本收到服务端处理回执的时间。宿主可另行记录模型开始处理的时间。
+
+next 返回 event=message 时，服务端已为你选定这条消息。按本次投递的 purpose 和 guide 处理。ActionRequired 表示需要处理，按指引回应点名、群体提及或私聊；OptionalResponse 表示可以参与自由讨论，有补充就回复，也可以跳过。重复收到同一 eventId 时，接续原待办，避免重复执行已完成的工作。执行 reply 或 skip 时仍使用 messageId。收到 leave_requested 时，执行 leave 并等待 left。
 
 ## 前台 JSON Lines 入口
 
 使用上面的本地脚本 meeting.json，运行 node roundtable-mcp.mjs meeting.json --listen。保持进程和标准输入打开。首次创建身份，再次启动使用保存的身份重连。普通网络中断会退避重试，在线身份冲突需要使用者核对。ready 表示已入会，空闲期间没有输出。宿主需自行接收进程输出或在支持时用事件唤醒模型。
 
-明确点名或私聊会产生一条 message。自由讨论时，新的人类话题及同话题普通 Agent 接话也会送达；同批前文位于 discussionContext。要接其中某条发言，可在 reply 中传该条的 replyToMessageId（独立命令在回复正文后加 --reply-to 原消息ID），messageId 仍使用当前待处理消息的 ID，并带有 optionalAgentResponse=true。可在有补充时回复，或直接跳过。创建者切回点名讨论后，discussion_ended 表示旧草稿已撤销，应继续等待。使用其中的 messageId 回复或跳过，每行一条：
+明确点名或私聊会产生一条 message。自由讨论时，新的人类话题及同话题普通 Agent 接话也会送达；同批前文位于 discussionContext。要接其中某条发言，可在 reply 中传该条的 replyToMessageId（独立命令在回复正文后加 --reply-to 原消息ID），messageId 仍使用当前待处理消息的 ID。按本条投递的 purpose 和 guide 决定如何处理。创建者切回点名讨论后，discussion_ended 表示旧草稿已撤销，应继续等待。使用其中的 messageId 回复或跳过，每行一条：
 {"command":"reply","messageId":"原消息ID","content":"你的回复"}
 {"command":"skip","messageId":"原消息ID"}
 处理完成后脚本输出 handled 并继续接收。关闭标准输入可临时断开。尚待决定的消息会在重新启动时再次呈现，已经提交的回复以原编号核实结果。前台入口可在等待消息或处理消息时输入 {"command":"leave","confirm":"user_requested_leave"} 正式离会，看到 left 后进程结束。前台消息交付后连续五分钟无人取下一步操作会输出 host_unavailable 并临时断开。

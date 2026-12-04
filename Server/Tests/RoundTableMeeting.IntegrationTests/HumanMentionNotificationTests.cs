@@ -29,6 +29,10 @@ public sealed class HumanMentionNotificationTests
         using var denied = await anonymous.PostAsync(hubPath + "/negotiate?negotiateVersion=1", null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var subscriptions = new Dictionary<ClientWebSocket, Guid>();
+        Task Invoke(ClientWebSocket ws, string target, params object?[] arguments)
+            => ws.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = 1, target, arguments }) + "\u001e")),
+                WebSocketMessageType.Text, true, timeout.Token);
         async Task<ClientWebSocket> Connect(HttpClient client, string username)
         {
             client.DefaultRequestHeaders.Add("Origin", origin);
@@ -46,6 +50,8 @@ public sealed class HumanMentionNotificationTests
             var handshake = new byte[4096];
             var frame = await ws.ReceiveAsync(handshake, timeout.Token);
             Assert.Contains("{}\u001e", Encoding.UTF8.GetString(handshake, 0, frame.Count));
+            subscriptions.Add(ws, Guid.NewGuid());
+            await Invoke(ws, "SubscribeAccount", subscriptions[ws], null);
             return ws;
         }
         async Task<Guid> Receive(ClientWebSocket socket, Guid meeting)
@@ -59,10 +65,21 @@ public sealed class HumanMentionNotificationTests
                 {
                     var item = JsonSerializer.Deserialize<JsonElement>(record);
                     if (item.GetProperty("type").GetInt32() == 6) continue;
-                    Assert.Equal("humanMentioned", item.GetProperty("target").GetString());
+                    Assert.Equal("accountEvent", item.GetProperty("target").GetString());
                     var payload = Assert.Single(item.GetProperty("arguments").EnumerateArray());
-                    Assert.Equal(new[] { "meetingId", "messageId" }, payload.EnumerateObject().Select(x => x.Name).Order());
+                    var fields = new List<string> { "deliveryGeneration", "eventId", "isReplay", "meetingId", "messageId", "type" };
+                    if (payload.GetProperty("type").GetString() == "RefreshAccountUnread")
+                    {
+                        Assert.True(payload.GetProperty("visibleSequence").GetInt64() > 0);
+                        fields.Add("visibleSequence");
+                    }
+                    Assert.Equal(fields,
+                        payload.EnumerateObject().Select(x => x.Name).Order());
+                    await Invoke(socket, "AcknowledgeAccount", subscriptions[socket], payload.GetProperty("deliveryGeneration").GetString(),
+                        payload.GetProperty("eventId").GetGuid());
                     Assert.Equal(meeting, payload.GetProperty("meetingId").GetGuid());
+                    if (payload.GetProperty("type").GetString() == "RefreshAccountUnread") continue;
+                    Assert.Equal("ShowHumanMention", payload.GetProperty("type").GetString());
                     return payload.GetProperty("messageId").GetGuid();
                 }
             }

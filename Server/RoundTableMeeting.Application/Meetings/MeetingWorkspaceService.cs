@@ -101,9 +101,14 @@ public sealed class MeetingWorkspaceService(
             if (meeting is null || member?.MembershipState != Domain.Enums.MeetingMembershipState.Joined)
                 return new(MeetingOperationStatus.MeetingNotFound);
             if (meeting.CreatorUserId != userId) return new(MeetingOperationStatus.CreatorRequired);
+            var originalName = meeting.Name;
+            var originalDescription = meeting.Description;
             try { meeting.UpdateInformation(request.Name, request.Description); }
             catch (ArgumentException) { return new(MeetingOperationStatus.ValidationFailed); }
+            if (meeting.Name == originalName && meeting.Description == originalDescription)
+                return new(MeetingOperationStatus.Success);
             unitOfWork.RegisterEdit(meeting);
+            eventBus.Publish(new MeetingInformationChanged(meeting, await participants.ListAsync(meetingId, token)));
             return new(MeetingOperationStatus.Success);
         }, ct);
     }
@@ -126,7 +131,10 @@ public sealed class MeetingWorkspaceService(
             {
                 var notification = await appendCore.AppendAsync(meetingId, new(null, "会议", Abstraction.Contracts.RealtimeChat.MessageAuthorKind.System),
                     enabled ? "已开启自由讨论" : "已切回点名讨论", Guid.NewGuid(), cancellationToken: token);
-                unitOfWork.RegisterAdd(MeetingDiscussionChange.Create(meetingId, notification.Sequence, enabled));
+                var change = MeetingDiscussionChange.Create(meetingId, notification.Sequence, enabled);
+                unitOfWork.RegisterAdd(change);
+                if (!enabled) await discussion.CancelOptionalRepliesAsync(meetingId, change.Sequence, token);
+                eventBus.Publish(new DiscussionModeChanged(change, await participants.ListAsync(meetingId, token)));
             }
             return MeetingOperationStatus.Success;
         }, ct);
@@ -313,7 +321,9 @@ public sealed class MeetingWorkspaceService(
                 return MeetingOperationStatus.ValidationFailed;
             meeting.BeginDeleting();
             unitOfWork.RegisterEdit(meeting);
-            unitOfWork.RegisterAdd(MeetingDeletionOperation.Create(meetingId, userId, operationId));
+            var operation = MeetingDeletionOperation.Create(meetingId, userId, operationId);
+            unitOfWork.RegisterAdd(operation);
+            eventBus.Publish(new MeetingAvailabilityChanged(operation, await participants.ListAsync(meetingId, token)));
             return MeetingOperationStatus.Accepted;
         }, cancellationToken);
         if (outcome == MeetingOperationStatus.Accepted)
@@ -348,6 +358,8 @@ public sealed class MeetingWorkspaceService(
                     agent.PluginSeenAt < DateTimeOffset.UtcNow.AddSeconds(-75))) return new(MeetingOperationStatus.JoinConflict);
                 agent.RequestAgentAction(action);
                 unitOfWork.RegisterEdit(agent);
+                if (action == "leave" && agent.AgentRequestId is Guid newRequestId)
+                    eventBus.Publish(new AgentLeaveRequested(new(meetingId, newRequestId, agent.ID, requester.ID), agent, requester));
             }
             var pending = action == "leave" && agent.AgentRequestId is Guid requestId
                 ? eventBus.Project<LeaveRequested, ParticipationDelivery>(new(meetingId, requestId, agent.ID, requester.ID), requester.ID)

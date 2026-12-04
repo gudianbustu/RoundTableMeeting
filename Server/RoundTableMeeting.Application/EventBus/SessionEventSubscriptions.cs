@@ -15,19 +15,16 @@ public sealed class SessionEventSubscriptions(ISessionInboxRepository inbox, Vis
     public async Task<PendingSessionEvents> ReadAsync(SessionEventBinding binding, CancellationToken ct)
     {
         const int pageSize = 8;
+        var leave = await inbox.PendingLeaveAsync(binding.MeetingId, binding.ParticipantId, binding.RemovalEpoch, ct);
+        if (leave is not null) return new([], false, new(leave.ID, "SessionPromptDelivery", "ActionRequired", leave.Guide));
         var rows = await inbox.PendingAsync(binding.MeetingId, binding.ParticipantId, binding.RemovalEpoch, pageSize, ct);
         var deliveries = new List<MeetingDelivery<SessionPrompt>>(rows.Count);
-        var withdrawn = new List<Guid>();
         foreach (var row in rows)
         {
             var message = await mapper.MapAsync(row.View, ct);
-            if (row.Purpose == "OptionalResponse" && message.DiscussionInterrupted)
-                withdrawn.Add(row.EventId);
-            else
-                deliveries.Add(new(row.EventId, binding.MeetingId, message.Sequence, "SessionPromptDelivery",
-                    new SessionPrompt(row.Purpose, row.Guide, message)));
+            deliveries.Add(new(row.EventId, binding.MeetingId, message.Sequence, "SessionPromptDelivery",
+                new SessionPrompt(row.Purpose, row.Guide, message)));
         }
-        if (withdrawn.Count > 0) await CompleteAsync(binding, withdrawn, ct);
         return new(deliveries, rows.Count == pageSize);
     }
 

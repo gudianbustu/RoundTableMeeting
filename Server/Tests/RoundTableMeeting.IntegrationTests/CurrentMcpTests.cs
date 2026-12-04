@@ -57,9 +57,22 @@ public sealed class CurrentMcpTests
         var init = await Initialize(c); Assert.Equal("mcp-preview-v2", init.Result.GetProperty("serverInfo").GetProperty("version").GetString());
         using var response = await Rpc(c, init.Session, "tools/list", new { });
         var tools = (await Json(response)).GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "wait_messages");
+        string[] connectionTools = [
+            "join_meeting", "get_meeting_info", "read_messages", "wait_messages",
+            "send_message", "get_message", "get_submission", "list_attachments",
+            "renew_agent_lease", "disconnect_agent", "leave_meeting", "get_meeting_status",
+            "prepare_attachment_transfer"
+        ];
+        string[] roomTools = [
+            "attend", "next", "stage_text_part", "submit_staged_text",
+            "read_message_text", "rename_self", "list_participants", "history",
+            "reply", "send_public_message", "send_private_message", "skip",
+            "attachment_transfer", "leave"
+        ];
+        var names = tools.Select(t => t.GetProperty("name").GetString()!).ToArray();
+        Assert.Equal(connectionTools.Concat(roomTools).Order(), names.Order());
         Assert.DoesNotContain(tools, t => t.GetProperty("name").GetString() is "wait_for_mention" or "reply_to_mention" or "confirm_context");
-        Assert.All(tools, t => Assert.True(t.TryGetProperty("outputSchema", out _), t.ToString()));
+        Assert.All(tools.Where(t => connectionTools.Contains(t.GetProperty("name").GetString())), t => Assert.True(t.TryGetProperty("outputSchema", out _), t.ToString()));
     }
     [Fact]
     public async Task JoinPrivateVisibilityReplayFragmentWaitTakeoverFilesAndLeave()
@@ -73,6 +86,11 @@ public sealed class CurrentMcpTests
         var humanId = workspace.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var a = await Initialize(c); var b = await Initialize(c);
         var ja = await Call(c, a.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA") });
+        using var roomResponse = await Rpc(c, a.Session, "tools/call", new { name = "attend",
+            arguments = new { link = await SignedAgentInvite.Link(human, meetingId, "Room agent") } });
+        var roomContent = (await Json(roomResponse)).GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString();
+        using var admission = JsonDocument.Parse(roomContent!);
+        Assert.Equal("joined", admission.RootElement.GetProperty("state").GetString());
         var jb = await Call(c, b.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentB") });
         var aid = ja.GetProperty("connectionSessionId").GetGuid(); var ap = ja.GetProperty("participantId").GetGuid();
         var bid = jb.GetProperty("connectionSessionId").GetGuid();
@@ -258,6 +276,15 @@ public sealed class CurrentMcpTests
         var details = await peer.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}", cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(details.GetProperty("freeDiscussion").GetBoolean());
         Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "directed"));
+        // 在任何下一次领取之前核实撤销已经和模式切换共同提交。
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+            var todos = await db.Set<SessionInboxEntry>().Where(e => e.MeetingId == id).ToArrayAsync(TestContext.Current.CancellationToken);
+            Assert.Contains(todos, e => e.Purpose == "OptionalResponse");
+            Assert.All(todos.Where(e => e.Purpose == "OptionalResponse"), e => Assert.True(e.Completed && e.Withdrawn));
+            Assert.Contains(todos, e => e.Purpose == "ActionRequired" && !e.Withdrawn && !e.Completed);
+        }
         var stopped = await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
             request = new { clientSubmissionId = Guid.NewGuid(), content = "stale draft", replyToMessageId = topic } }, false);
         Assert.Equal("discussion_ended", stopped.GetProperty("errorCode").GetString());

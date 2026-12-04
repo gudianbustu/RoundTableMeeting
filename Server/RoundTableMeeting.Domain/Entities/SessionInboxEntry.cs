@@ -18,6 +18,9 @@ public sealed class SessionInboxEntry : BaseEntity
     /// <summary>业务动作已完成或待办已撤销。</summary>
     public bool Completed { get; private set; }
 
+    /// <summary>讨论切回点名后，此可选接话已失效，游标读取也跳过该项。</summary>
+    public bool Withdrawn { get; private set; }
+
     private SessionInboxEntry() { }
 
     /// <summary>为当前成员代次登记一份待投递消息指引。</summary>

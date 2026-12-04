@@ -219,7 +219,7 @@ async function setupAgentActivityMocks(
         const msg = JSON.parse(frame) as { protocol?: string; type?: number; invocationId?: string; target?: string }
         if (msg.protocol === 'json') {
           ws.send('{}\x1e')
-        } else if (msg.type === 1 && msg.target === 'SubscribeMeetingActivity' && msg.invocationId) {
+        } else if (msg.type === 1 && msg.target === 'SubscribeAccount' && msg.invocationId) {
           ws.send(JSON.stringify({ type: 3, invocationId: msg.invocationId, result: null }) + '\x1e')
         }
       }
@@ -376,7 +376,7 @@ async function setupAgentActivityMocks(
         ...(extra?.activityText !== undefined ? { activityText: extra.activityText } : {}),
       }
       activities.set(participantId, dto)
-      broadcast('agentActivityChangedV1', dto)
+      broadcast('meetingEvent', { eventId: crypto.randomUUID(), meetingId, type: 'ShowAgentActivity', payload: dto })
       return dto
     },
     pushAgentMessage(

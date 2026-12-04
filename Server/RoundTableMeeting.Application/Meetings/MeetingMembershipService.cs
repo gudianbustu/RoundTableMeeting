@@ -1,4 +1,5 @@
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
+using RoundTableMeeting.Application.EventBus;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -13,7 +14,7 @@ namespace RoundTableMeeting.Application.Meetings;
 /// <inheritdoc/>
 public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IMessageVisibilityRepository visibility, IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner,
-    IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options)
+    IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options, IEventBus bus)
     : IMeetingMembershipService, IScopedDependency<IMeetingMembershipService>
 {
     /// <inheritdoc/>
@@ -33,7 +34,8 @@ public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeeti
         var result = await runner.RunAsync(async token =>
         {
             var meeting = await meetings.FindActiveByIdAsync(meetingId, token);
-            var participant = (await participants.ListAsync(meetingId, token)).SingleOrDefault(p => p.ID == participantId);
+            var roster = await participants.ListAsync(meetingId, token);
+            var participant = roster.SingleOrDefault(p => p.ID == participantId);
             if (meeting is null || participant is null) return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.MeetingNotFound), false);
             if (requesterUserId.HasValue && meeting.CreatorUserId != requesterUserId.Value)
             {
@@ -57,12 +59,14 @@ public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeeti
             else participant.Leave(sequence);
             unitOfWork.RegisterEdit(participant);
             unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(participant, operationId));
+            bus.Publish(new MembershipEnded(participant, roster, requesterUserId.HasValue));
             return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.Success,
                 new(participantId, "left", participant.LeftThroughSequence, participant.MembershipRevision)), true);
         }, cancellationToken);
         if (result.Item2 && result.Item1.Data is { } receipt)
         {
-            var factId = ParticipantLeft.FactIdFor(meetingId, participantId, receipt.MembershipRevision);
+            var factId = requesterUserId.HasValue ? ParticipantRemoved.FactIdFor(meetingId, participantId, receipt.MembershipRevision)
+                : ParticipantLeft.FactIdFor(meetingId, participantId, receipt.MembershipRevision);
             await termination.TerminateParticipantAsync(meetingId, participantId, factId, CancellationToken.None);
         }
         return result.Item1;

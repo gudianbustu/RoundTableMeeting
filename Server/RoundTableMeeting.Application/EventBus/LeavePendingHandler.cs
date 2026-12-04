@@ -13,6 +13,6 @@ public sealed class LeavePendingHandler : IEventHandler<LeaveRequested, Particip
             throw new InvalidOperationException("无权读取该退会请求。");
         const string type = "ShowRequestPending";
         return new(MeetingDeliveryId.Create(fact.MeetingId, fact.RequestId, participantId, type),
-            fact.MeetingId, participantId, type, new(fact.TargetParticipantId));
+            fact.MeetingId, participantId, type, new(fact.TargetParticipantId) { RequestId = fact.RequestId, Action = "leave", State = "pending" });
     }
 }

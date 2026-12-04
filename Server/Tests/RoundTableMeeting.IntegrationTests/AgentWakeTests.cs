@@ -40,8 +40,7 @@ public sealed class AgentWakeTests
 
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, factory.CreateClient()), cancellationToken: ct);
         async Task<JsonElement> Call(string name, Dictionary<string, object?> args)
         {
@@ -57,9 +56,9 @@ public sealed class AgentWakeTests
         var standard = await Call("attend", new() { ["link"] = link });
         Assert.Equal(room, standard.GetProperty("room").GetString());
         Assert.False(standard.TryGetProperty("wakeSite", out _));
-        async Task<JsonElement> Poll()
+        async Task<JsonElement> Poll(bool wait = false)
         {
-            var response = await owner.PostAsJsonAsync("/api/agent/wake", new { room }, ct);
+            var response = await owner.PostAsJsonAsync("/api/agent/wake", new { room, wait }, ct);
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
@@ -84,9 +83,11 @@ public sealed class AgentWakeTests
         Assert.Equal(requestId, (await Report("wake", Guid.NewGuid())).GetProperty("requestId").GetGuid());
         Assert.Equal(JsonValueKind.Null, (await Report("wake", requestId)).GetProperty("action").ValueKind);
         var other = await Call("attend", new() { ["link"] = await SignedAgentInvite.Link(owner, meeting, "发信助手") });
+        var waiting = Poll(wait: true);
+        Assert.False(waiting.IsCompleted);
         await Call("send_private_message", new() { ["room"] = other.GetProperty("room").GetString(),
             ["recipientDisplayName"] = "唤醒助手", ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "来信" });
-        var notice = await Poll();
+        var notice = await waiting.WaitAsync(TimeSpan.FromSeconds(10), ct);
         Assert.Equal("message", notice.GetProperty("state").GetString());
         var message = (await Call("next", new() { ["room"] = room, ["waitAttempt"] = 0 })).GetProperty("message");
         Assert.Equal(message.GetProperty("messageId").GetGuid(), notice.GetProperty("messageId").GetGuid());

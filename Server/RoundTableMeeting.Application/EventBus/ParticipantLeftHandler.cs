@@ -8,9 +8,12 @@ public sealed class ParticipantLeftHandler : IEventHandler<ParticipantLeft, Part
 {
     /// <inheritdoc/>
     public ParticipationDelivery Handle(ParticipantLeft fact, Guid participantId)
+        => ForReceiver(fact.MeetingId, fact.FactId, fact.ParticipantId, participantId);
+
+    internal static ParticipationDelivery ForReceiver(Guid meetingId, Guid factId, Guid subject, Guid participantId)
     {
-        var type = participantId == fact.ParticipantId ? "CloseParticipation" : "UpdateParticipant";
-        return new(MeetingDeliveryId.Create(fact.MeetingId, fact.FactId, participantId, type),
-            fact.MeetingId, participantId, type, new(fact.ParticipantId));
+        var type = participantId == subject ? "CloseParticipation" : "UpdateParticipant";
+        return new(MeetingDeliveryId.Create(meetingId, factId, participantId, type),
+            meetingId, participantId, type, new(subject));
     }
 }

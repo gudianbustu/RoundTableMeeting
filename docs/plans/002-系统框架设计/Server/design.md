@@ -10,6 +10,7 @@
 - 使用 `global.json` 锁定实施验证通过的 .NET 10 SDK 小版本，NuGet 包使用精确版本。
 - 启动项目命名为 `RoundTableMeeting`，不添加 `.Web` 后缀。
 - HTTP API 使用 Controller。
+- MCP 使用单一 Streamable HTTP 入口 `/mcp`。每个传输会话都注册按连接身份和按房间句柄调用的全部工具。宿主只需配置服务地址；客户端从工具清单选择操作，服务端在每次调用时校验对应身份。
 - Application 使用普通应用服务，不引入 MediatR、消息总线或形式化 CQRS Handler 框架。
 - 数据访问使用 Entity Framework Core，第一版使用 SQLite。
 - 使用 ASP.NET Core 默认 DI 容器承载 Web、OpenAPI、Scalar 和测试宿主；使用 `Materal.Extensions.DependencyInjection` 的标记接口自动注册应用服务和仓储实现。

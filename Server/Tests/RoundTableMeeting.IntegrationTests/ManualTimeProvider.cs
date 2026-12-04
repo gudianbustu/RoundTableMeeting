@@ -3,7 +3,7 @@ namespace RoundTableMeeting.IntegrationTests;
 /// <summary>
 /// 提供可手动推进的测试时间源
 /// </summary>
-public sealed class ManualTimeProvider : TimeProvider
+public class ManualTimeProvider : TimeProvider
 {
     /// <summary>
     /// 当前模拟 UTC 时间

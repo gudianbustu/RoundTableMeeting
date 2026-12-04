@@ -177,11 +177,10 @@ function ScopedChat({ notificationControl, onNotificationMessage, onNotification
     const scoped = () => ({ meetingId, generation: expected })
     const hub = new MeetingChatConnection({
       onState: value => dispatch({ ...scoped(), type: 'connectionStateChanged', state: value }),
-      onMessage: message => { if (expected !== generation.current) return; onNotificationMessage(message); if (message.author.kind === 'system') onMeetingDetailsChanged?.(); if (matches(message)) dispatch({ ...scoped(), type: 'messageEventReceived', message }) },
+      onMessage: message => { if (expected !== generation.current) return; onNotificationMessage(message); if (matches(message)) dispatch({ ...scoped(), type: 'messageEventReceived', message }) },
       onPresence: (participantId, value) => dispatch({ ...scoped(), type: 'presenceChanged', participantId, state: value }),
       onAgentActivity: activity => dispatch({ ...scoped(), type: 'agentActivityChanged', activity }),
-      onInformationChanged: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
-      onParticipantRenamed: () => { if (expected === generation.current) onMeetingDetailsChanged?.() },
+      onInformationChanged: () => expected === generation.current ? onMeetingDetailsChanged?.() : false,
       onMembershipChanged: () => expected === generation.current ? onMeetingDetailsChanged?.() : false,
       onMembershipLeft: participantId => {
         if (expected !== generation.current) return

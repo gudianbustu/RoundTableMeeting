@@ -1,4 +1,4 @@
-# 入会、重连与消息投递验收
+# 会议 EventBus 验收与设计符合性审查
 
 | 场景 | 可观察结果 | 用例 |
 | --- | --- | --- |
@@ -6,8 +6,33 @@
 | 目标尚未调用 next | 提交点名后，在 SQLite 中检查目标会话项、用途和 ID，未被点名会话没有对应项；派生项写入失败不产生半条业务消息。 | [服务端投递与回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)、[会话待办](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
 | 浏览器重连与 MCP 领取 | 同一场会议、同一个网页订阅，实际断开 SignalR；在首次重连登记成功后丢弃订阅响应并再次断开，验证网页仍可接续原订阅。确认代次变化，提交点名；会话复用 room、重复领取同一 ID 并回复，网页接收和确认回复。 | [完整链路](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) |
 | 两个网页分别确认 | 第一个页面未确认时，其重连可重领；旧连接、其他身份、跳过当前项及未领取项的确认无法推进本页。另一个标签页可以拥有不同位置。 | [订阅隔离与恢复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/WebEventSubscriptionTests.cs) |
-| 页面激活状态与补投 | 同账号打开两个后台标签页和一个激活页。实时提及时两个后台页各弹一次，激活页静默，三页独立确认。激活页随后失焦不补弹。后台页恢复时，即使第一次取得离线期间的提及也只同步状态；旧成员代次的提及在重入后不再投递。 | 设计验收，待账号提醒接入后验证。 |
+| 页面激活状态与补投 | 同账号打开两个后台标签页和一个激活页。实时提及时两个后台页各弹一次，激活页静默，三页独立确认。激活页随后失焦不补弹。后台页恢复时，即使第一次取得离线期间的提及也只同步状态；旧成员代次的提及在重入后不再投递。 | [多页面实时与恢复](../../../Client/roundTableMeeting/tests/e2e/accountEventDelivery.spec.ts)、[提醒授权](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanMentionNotificationTests.cs)。 |
 | 切换未成功 | 插件准备失败、反向请求取消、成员离会使绑定失效。核对对应的失败或取消事件、请求标识、面板终态及实际模式；模拟迟到的成功回报与重复投递，验证不会覆盖新状态。 | 设计验收，待插件控制订阅接入后验证。 |
 | 公屏、私聊和退会交叉 | 公屏实时与历史合并；私聊旁观者只收到之后的公屏哨兵；离开前后权限按资格代次处理。 | [公屏](../../../Client/roundTableMeeting/tests/e2e/publicMessageDelivery.spec.ts)、[私聊](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)、[退会](../../../Client/roundTableMeeting/tests/e2e/leaveDelivery.spec.ts) |
 
 Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQLite 开发库，保持真实后端、网页和 MCP 传输。插件显示和宿主投递由插件阶段单独验收。
+
+## 逐主题代码审查
+
+按写入事务、服务端确定的接收者、传输时授权、端侧应用和重试五个环节核对。下表适用于服务端、Web 和纯 MCP；插件控制通道另有验收条目。
+
+| 主题 | 实现边界与验收证据 |
+| --- | --- |
+| 004 总线 | 发布器随业务事务登记输出。会议网页、账号网页和会话各自保存进度，页面确认须匹配当前连接代次。核对 [会议订阅](../../../Server/Tests/RoundTableMeeting.IntegrationTests/WebEventSubscriptionTests.cs)、[账号页面](../../../Client/roundTableMeeting/tests/e2e/accountEventDelivery.spec.ts) 及 [旧库升级](../../../Server/Tests/RoundTableMeeting.Repository.Sqlite.Tests/SessionLeaveMigrationTests.cs)。 |
+| 005 公屏 | 写入时展开点名和自由讨论受众。网页读取自己的授权序号，重复 next 保留原待办标识。核对 [同会重连与点名](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) 和 [群体点名](../../../Server/Tests/RoundTableMeeting.IntegrationTests/GroupMentionTests.cs)。 |
+| 006 私聊 | 发言双方取得各自的网页投影，只有接收 Agent 生成待办。提及第三人不会扩大私聊范围。核对 [会话受众](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs) 及 [实际网页](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)。 |
+| 007 退会 | 请求先生成目标会话指引，离开另行发布事实。核对 [请求幂等与旧 room](../../../Server/Tests/RoundTableMeeting.IntegrationTests/LeaveEventTests.cs) 和 [下载脚本](../../../Client/roundTableMeeting/tests/e2e/scriptDelivery.spec.ts)。 |
+| 008 入会 | 新入会及正式重入发布成员事实，传输重连沿用原身份。核对 [入会与事务回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)。 |
+| 009 移除 | 创建者提交后即撤销资格，ParticipantRemoved 对旧代次派生 CloseParticipation，其余在会网页取得名单变动。核对 [在线及离线目标](../../../Server/Tests/RoundTableMeeting.IntegrationTests/ParticipantRemovalTests.cs)。 |
+| 010 讨论模式 | 模式、系统消息、网页通知和撤销边界共同提交。核对 [首次领取前的数据库状态及迟到回复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)。 |
+| 011 会议信息 | 会议页获得资料，账号订阅同时更新列表；重新进入读取已确认名称。核对 [管理事件浏览器用例](../../../Client/roundTableMeeting/tests/e2e/meetingManagementEvents.spec.ts) 中的独立列表、详情和页面标题。 |
+| 012 显示名称 | 真人和 Agent 共用改名入口，实际变化才登记名单刷新。核对 [改名与身份](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingNicknameTests.cs) 及管理事件浏览器用例。 |
+| 013 在线状态 | 真人按账号最后一条连接的宽限期发布，Agent 按有效连接和租约发布。网页在重连后恢复在线快照。核对 [账号跨会议和多连接](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanAccountPresenceTests.cs) 及 [MCP 在线状态](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpPresenceTests.cs)。 |
+| 014 删除 | 删除中和完成分别投递；消息及名单清理后，已登记的账号页面仍可领取终止结果。核对 [离线补投与删除屏障](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingMembershipLifecycleTests.cs) 和管理事件浏览器用例。 |
+| 015 Agent 活动 | 服务端按当事人身份分别保存公开与私聊的状态、描述和修订号。状态没有会话待办。核对 [受众、超时与私聊隔离](../../../Server/Tests/RoundTableMeeting.IntegrationTests/AgentActivityInferenceAndPrivacyTests.cs) 及 [网页胶囊和列表](../../../Client/roundTableMeeting/tests/e2e/agentActivityStatus.spec.ts)。 |
+
+### 本地端到端验收
+
+在隔离的 SQLite 开发库启动当前服务和 Web，使用两个独立 Codex 进程，仅为该进程配置本机 MCP 的 rooms 工具。每名 Agent 使用独立签名邀请。由创建者发送带随机校验码的点名和私聊，从网页 API 分别核对作者、响应正文及私聊可见范围。
+
+让一名 Agent 回复后结束进程，保持成员资格。断线期间再次点名，在新进程中沿用原 room 直接 next，核对原身份收到待办并回复。切到自由讨论，两名 Agent 分别 skip；切回点名，再验证目标回复。请求两名 Agent 离场，核对两次工具回执与服务端最终名单。各轮均使用本机源码服务，保密保存邀请、room 和模型工具原始输出。

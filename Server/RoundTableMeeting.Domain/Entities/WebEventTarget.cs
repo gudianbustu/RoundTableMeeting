@@ -17,6 +17,8 @@ public sealed class WebEventTarget : BaseEntity
     public string Type { get; private set; } = "";
     /// <summary>需要显示的消息或成员标识。</summary>
     public Guid SubjectId { get; private set; }
+    /// <summary>状态变化发布时为本身份生成的载荷，网页重连先恢复当前状态快照。</summary>
+    public string? StatePayload { get; private set; }
 
     /// <summary>保存已确定受众的派生事件。</summary>
     /// <param name="meetingId">会议。</param>
@@ -27,7 +29,8 @@ public sealed class WebEventTarget : BaseEntity
     /// <param name="subjectId">授权业务引用。</param>
     /// <param name="eventId">可重投的事件标识。</param>
     /// <returns>待保存的目标。</returns>
-    public static WebEventTarget Create(Guid meetingId, Guid sourceId, Guid receiverId, long revision, string type, Guid subjectId, Guid eventId)
+    /// <param name="statePayload">状态类通知的授权载荷。</param>
+    public static WebEventTarget Create(Guid meetingId, Guid sourceId, Guid receiverId, long revision, string type, Guid subjectId, Guid eventId, string? statePayload = null)
         => new() { ID = eventId, MeetingId = meetingId, SourceId = sourceId, ReceiverId = receiverId,
-            MembershipRevision = revision, Type = type, SubjectId = subjectId };
+            MembershipRevision = revision, Type = type, SubjectId = subjectId, StatePayload = statePayload };
 }

@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
@@ -50,6 +51,7 @@ test('stalled SSE body observes request timeout', async t => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
   await assert.rejects(new Transport(`http://127.0.0.1:${server.address().port}`).request('test', {}, 50));
+  await assert.rejects(new Transport(`http://127.0.0.1:${server.address().port}`).request('tools/call', { name: 'next' }, 50));
 });
 
 test('Unicode fragments survive restart without returning partial content', async t => {
@@ -362,30 +364,28 @@ test('default download stays in the identity attachment directory and returns a 
 test('separate CLI invocations share one listener and redeliver the pending message', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rtm-command-test-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const names = ['join_meeting', 'read_messages', 'wait_messages', 'send_message', 'get_submission', 'renew_agent_lease'];
-  let joins = 0, sends = 0, leaves = 0, disconnected = false;
+  let joins = 0, sends = 0, leaves = 0, interrupted = false;
   const time = new Date().toISOString();
   const server = createServer(async (req, res) => {
     let body = ''; for await (const chunk of req) body += chunk;
     const rpc = JSON.parse(body);
     if (rpc.method === 'notifications/initialized') { res.writeHead(202).end(); return; }
     let result;
-    if (rpc.method === 'initialize') result = { protocolVersion: '2025-06-18' };
-    else if (rpc.method === 'tools/list') result = { tools: names.map(name => ({ name })) };
+    assert.equal(req.headers['x-roundtable-mode'], undefined);
+    if (rpc.method === 'initialize') result = { protocolVersion: '2025-11-25' };
     else {
       const { name, arguments: args } = rpc.params;
-      let data = {};
-      if (name === 'join_meeting') { joins++; data = { participantId: 'p', connectionSessionId: 's' }; }
-      if (name === 'wait_messages') {
+      let data;
+      if (name === 'attend') { joins++; data = { state: 'joined', room: 'signed-room', participantId: 'p' }; }
+      if (name === 'next') {
+        if (!interrupted) { interrupted = true; res.writeHead(503).end(); return; }
         await new Promise(resolve => setTimeout(resolve, 50));
-        const items = args.afterSequence ? [] : [{ message: { messageId: 'first', content: 'x', createdAt: time },
-          complete: true, contentOffset: 0, totalContentCharacters: 1 }];
-        data = { items, nextCursor: { afterSequence: 1, contentOffset: 0 }, kind: items.length ? 'messages' : 'idle' };
+        data = { state: sends ? 'idle' : 'message', eventId: 'delivery', nextWaitAttempt: args.waitAttempt + 1,
+          message: sends ? null : { messageId: 'first', content: 'x', createdAt: time } };
       }
-      if (name === 'send_message') { sends++; data = { messageId: 'answer', createdAt: time }; }
-      if (name === 'disconnect_agent') disconnected = true;
-      if (name === 'leave_meeting') { leaves++; data = { membershipState: 'left' }; }
-      result = { structuredContent: { succeeded: true, protocolVersion: 'participant-sequence-v2', data } };
+      if (name === 'reply') { sends++; data = 'handled'; }
+      if (name === 'leave') { leaves++; data = 'left'; }
+      result = { isError: !data, content: [{ type: 'text', text: !data ? 'wrong_message' : typeof data === 'string' ? data : JSON.stringify(data) }] };
     }
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: rpc.id, result }));
@@ -406,11 +406,10 @@ test('separate CLI invocations share one listener and redeliver the pending mess
     assert.ok(Date.parse(first.receivedAt) <= Date.parse(first.deliveredAt));
     await assert.rejects(cli('skip', 'old'));
     const ack = await cli('reply', 'first', '收到');
-    assert.equal(ack.sentAt, time);
+    assert.equal(ack.event, 'handled');
     assert.ok(Date.parse(ack.eventAt));
     assert.equal(sends, 1);
   } finally { assert.equal((await cli('stop')).event, 'stopped'); }
-  assert.ok(disconnected);
   await cli('start');
   const waiting = cli('next').catch(error => JSON.parse(error.stdout));
   // Wait until the waiter has actually reached the listener.
@@ -420,9 +419,24 @@ test('separate CLI invocations share one listener and redeliver the pending mess
   assert.equal((await cli('leave')).membershipState, 'left');
   assert.equal(leaves, 1);
   await assert.rejects(cli('next'), /explicit_rejoin_required/);
-  assert.equal(joins, 2);
+  assert.equal(joins, 1);
   assert.equal((await cli('rejoin')).event, 'ready');
   await cli('stop');
+  const foreground = spawn(process.execPath, [script, config, '--listen'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const ended = once(foreground, 'exit');
+  const timer = setTimeout(() => foreground.kill(), 10000);
+  const output = createInterface({ input: foreground.stdout });
+  const seen = [];
+  try {
+    for await (const line of output) {
+      const event = JSON.parse(line);
+      seen.push(event.event);
+      if (event.event === 'ready') foreground.stdin.write(JSON.stringify({ command: 'leave', confirm: 'user_requested_leave' }) + '\n');
+    }
+    assert.deepEqual(await ended, [0, null]);
+    assert.deepEqual(seen, ['ready', 'left']);
+    assert.equal(leaves, 2);
+  } finally { clearTimeout(timer); foreground.stdin.end(); }
   await assert.rejects(fs.stat(path.join(dir, 'commands.json')), { code: 'ENOENT' });
   await assert.rejects(fs.stat(path.join(dir, 'client.lock')), { code: 'ENOENT' });
 });

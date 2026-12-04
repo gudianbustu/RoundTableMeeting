@@ -40,3 +40,15 @@ it('starts a new device at the current meeting sequence', async () => {
   await vi.waitFor(() => expect(store.meetings.get('room')?.through).toBe(5))
   expect(store.meetings.get('room')?.scopes).toEqual({})
 })
+
+it('retries an unread delivery after a failed snapshot and applies the delta once', async () => {
+  store.list(['room'])
+  await vi.waitFor(() => expect(store.meetings.get('room')?.through).toBe(0))
+  events = [{ sequence: 1, scope: 'public' }]
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('connection lost'))
+  await expect(store.applyUnreadNotice('room')).rejects.toThrow()
+  expect(store.meetings.get('room')?.through).toBe(0)
+  await store.applyUnreadNotice('room')
+  await store.applyUnreadNotice('room')
+  expect(store.meetings.get('room')?.scopes.public.count).toBe(1)
+})

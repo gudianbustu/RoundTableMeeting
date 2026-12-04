@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Authentication;
 
 namespace RoundTableMeeting.RealtimeChat;
 
 /// <summary>提及通知实时通信中心。</summary>
 /// <param name="presence">在线状态。</param>
+/// <param name="bus">独立账号订阅的持久化进度。</param>
+/// <param name="dispatcher">当前节点的页面投递连接。</param>
 [Authorize]
-public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
+public sealed class MentionNotificationHub(HumanAccountPresence presence, IEventBus bus, AccountEventDispatcher dispatcher) : Hub
 {
     /// <inheritdoc/>
     public override async Task OnConnectedAsync()
@@ -17,7 +20,6 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
             Context.Abort();
             return;
         }
-        await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(userId), Context.ConnectionAborted);
         await presence.ConnectAsync(userId, Context.ConnectionId);
         await base.OnConnectedAsync();
     }
@@ -25,19 +27,36 @@ public sealed class MentionNotificationHub(HumanAccountPresence presence) : Hub
     /// <inheritdoc/>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        dispatcher.Detach(Context.ConnectionId);
         if (Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
             await presence.DisconnectAsync(userId, Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 
-    /// <summary>订阅会议活动通知。</summary>
-    public Task SubscribeMeetingActivity()
+    /// <summary>登记当前网页，重连时接管原进度。</summary>
+    /// <param name="subscriptionId">页面实例标识。</param>
+    /// <param name="previousConnectionId">接管的原连接代次。</param>
+    public async Task SubscribeAccount(Guid subscriptionId, string? previousConnectionId)
     {
-        if (!Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
-            throw new HubException("unauthenticated");
-        return Groups.AddToGroupAsync(Context.ConnectionId, ActivityGroup(userId), Context.ConnectionAborted);
+        var page = Page(subscriptionId);
+        if (!await bus.Accounts.RegisterAsync(page, previousConnectionId, Context.ConnectionAborted)) throw new HubException("invalid_subscription");
+        dispatcher.Attach(page);
     }
 
-    internal static string ActivityGroup(Guid userId) => $"meeting-activity:{userId:N}";
-    internal static string AccountGroup(Guid userId) => $"human-mentions:{userId:N}";
+    /// <summary>只确认当前登录账号在本页面、本代次实际领取的事件。</summary>
+    /// <param name="subscriptionId">页面实例标识。</param>
+    /// <param name="generation">收到通知的连接代次。</param>
+    /// <param name="eventId">已应用通知的标识。</param>
+    /// <returns>是否成功确认。</returns>
+    public Task<bool> AcknowledgeAccount(Guid subscriptionId, string generation, Guid eventId)
+        => generation == Context.ConnectionId
+            ? bus.Accounts.AcknowledgeAsync(Page(subscriptionId), eventId, Context.ConnectionAborted)
+            : Task.FromResult(false);
+
+    private AccountPageBinding Page(Guid id)
+    {
+        if (id == Guid.Empty || !Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var userId))
+            throw new HubException("invalid_subscription");
+        return new(userId, id, Context.ConnectionId);
+    }
 }

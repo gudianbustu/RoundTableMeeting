@@ -75,9 +75,11 @@ public sealed class SimpleMeetingTools
     /// <param name="json">用于序列化工具数据的 JSON 选项。</param>
     public static void Configure(HttpContext http, McpServerOptions options, JsonSerializerOptions json)
     {
-        if (http.Request.Headers["X-RoundTable-Mode"] != "rooms") return;
         var instance = MultiMeetingTools.ForRequest(http);
+        // Each HTTP session binds its own room tools alongside the registered connection tools.
         options.ToolCollection = new();
+        foreach (var tool in http.RequestServices.GetServices<McpServerTool>())
+            options.ToolCollection.Add(tool);
         foreach (var method in instance.GetType().GetMethods().Where(m => m.IsDefined(typeof(McpServerToolAttribute))))
             options.ToolCollection.Add(McpServerTool.Create(method, instance, new() { SerializerOptions = json }));
     }
@@ -277,16 +279,12 @@ public sealed class SimpleMeetingTools
             {
                 meetingId = c.MeetingId;
                 participantId = c.ParticipantId;
-                var participant = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(c.MeetingId, token)).Single(p => p.ID == c.ParticipantId);
-                if (participant.AgentRequest == "leave" && participant.AgentRequestId is Guid requestId)
-                {
-                    var instruction = sp.GetRequiredService<IEventBus>().Project<LeaveRequested, LeaveInstruction>(new(c.MeetingId, requestId, c.ParticipantId), c.ParticipantId);
-                    return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
-                }
                 var sessions = sp.GetRequiredService<IEventBus>().Sessions;
                 var binding = new SessionEventBinding(c.MeetingId, c.ParticipantId, s.RemovalEpoch);
                 await FlushAcknowledgement(s, sessions, binding, token);
                 var page = await sessions.ReadAsync(binding, token);
+                if (page.Leave is { } instruction)
+                    return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
                 var eligible = page.Deliveries;
                 if (s.Pending is Guid pending && !eligible.Any(entry => entry.Payload.Message.MessageId == pending && s.PendingEventIds.Contains(entry.EventId)))
                 {
@@ -376,10 +374,10 @@ public sealed class SimpleMeetingTools
         }, ct);
     }
 
-    internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, CancellationToken ct)
+    internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, TimeProvider clock, CancellationToken ct)
     {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(TimeSpan.FromSeconds(20));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(30), clock);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
             while (true)

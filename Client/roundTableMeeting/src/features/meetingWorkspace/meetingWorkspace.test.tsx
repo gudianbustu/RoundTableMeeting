@@ -69,9 +69,9 @@ describe('meeting workspace contracts', () => {
     expect(screen.queryByText(/join_meeting/)).not.toBeInTheDocument()
     await actor.type(screen.getByLabelText('Agent 显示名称'), '助手一号')
     await actor.click(await screen.findByRole('radio', { name: '狐狸' }))
-    await actor.click(screen.getByRole('button', { name: '生成并复制邀请提示词' }))
-    expect(bind).toHaveBeenCalledWith('m', '助手一号', 'fox')
-    expect(await screen.findByText(/^Please join the meeting: /)).toHaveTextContent('http://test.local/agent/invite?t=')
+    await actor.click(screen.getByRole('button', { name: '生成临时邀请' }))
+    expect(bind).toHaveBeenCalledWith('m', '助手一号', 'fox', true)
+    expect(await screen.findByText(/^请用 curl 阅读并遵循/)).toHaveTextContent('http://test.local/agent/invite?t=')
     expect(screen.getByRole('button', { name: '复制邀请提示词' })).toBeEnabled()
   })
 

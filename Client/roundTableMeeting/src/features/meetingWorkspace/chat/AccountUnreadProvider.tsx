@@ -18,7 +18,7 @@ function createUnreadSubscription(account?: string) {
     snapshot = { store: instance, revision: 0 }
     const unsubscribe = subscribeAccountActivity(account, {
       connected: () => instance.refreshAll(),
-      meetingActivityChanged: value => { if (typeof value?.meetingId === 'string') instance.refresh(value.meetingId) },
+      meetingActivityChanged: value => instance.applyUnreadNotice(value.meetingId),
     })
     const storage = (event: StorageEvent) => instance.changedInOtherTab(event.key)
     const refresh = () => instance.refreshAll()

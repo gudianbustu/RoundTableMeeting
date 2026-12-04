@@ -139,7 +139,7 @@ public sealed class AvatarsController(PublicAvatarLibrary library, AvatarService
         if (result.Status == AvatarInvitationStatus.InvalidName) return Invalid("invalid_display_name");
         if (result.Status == AvatarInvitationStatus.AvatarNotFound) return NotFound();
         Response.Headers.CacheControl = "no-store";
-        return Ok(new AvatarInvitationResult(HttpContext.RequestServices.GetRequiredService<AgentInvitationLinks>().Issue(result.Invitation!)));
+        return Ok(new AvatarInvitationResult(HttpContext.RequestServices.GetRequiredService<AgentInvitationLinks>().Issue(result.Invitation!, request.Temporary)));
     }
 
     private ActionResult Invalid(string code) => (ActionResult)ApiProblemDetailsWriter.CreateResult(HttpContext, 400, code);

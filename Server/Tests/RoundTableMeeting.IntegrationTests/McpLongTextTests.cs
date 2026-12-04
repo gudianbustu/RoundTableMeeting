@@ -39,8 +39,7 @@ public sealed class McpLongTextTests
         using var http = federated ? origin.CreateClient() : site.CreateClient();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(http.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(http.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, http), cancellationToken: TestContext.Current.CancellationToken);
         async Task<string> Call(string tool, Dictionary<string, object?> args)
         {

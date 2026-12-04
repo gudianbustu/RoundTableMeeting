@@ -24,7 +24,7 @@ public sealed class AgentInfrastructureLogPrivacyTests
     public async Task ActivityPublicationDoesNotLogRawDependencyExceptions()
     {
         var logger = new PrivateExceptionLogger<AgentActivityNotifier>();
-        var service = new AgentActivityNotifier(null!, new PrivateFaultScopes(), new PrivateFaultGate(), logger);
+        var service = new AgentActivityNotifier(null!, new PrivateFaultGate(), logger);
         await service.NotifyAsync(new AgentActivityDto(Guid.NewGuid(), Guid.NewGuid(), "waiting", null, null, DateTimeOffset.UtcNow), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(logger.Messages);
         Assert.Contains("InvalidOperationException", logger.Messages[0]);

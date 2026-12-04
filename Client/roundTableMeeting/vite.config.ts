@@ -18,6 +18,25 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
-    proxy: { '/Avatars/': 'http://localhost:5043', '/agent/invite': { target: 'http://localhost:5043', changeOrigin: false }, '/agent/0.1.0/native-guide.txt': 'http://localhost:5043', '/api': { target: 'http://localhost:5043', changeOrigin: false }, '/hubs': { target: 'http://localhost:5043', changeOrigin: false, ws: true }, '/mcp': { target: 'http://localhost:5043', changeOrigin: false } },
+    proxy: {
+      '/Avatars/': 'http://localhost:5043',
+      '/agent/invite': { target: 'http://localhost:5043', changeOrigin: false },
+      '/agent/0.1.0/native-guide.txt': 'http://localhost:5043',
+      '/api': { target: 'http://localhost:5043', changeOrigin: false },
+      '/hubs': { target: 'http://localhost:5043', changeOrigin: false, ws: true },
+      '/mcp': {
+        target: 'http://localhost:5043',
+        changeOrigin: false,
+        configure(proxy) {
+          proxy.on('proxyRes', (upstream, request, response) => {
+            if ((request.method !== 'GET' && request.method !== 'POST') || upstream.statusCode !== 200 ||
+              upstream.headers['content-type']?.split(';')[0].trim() !== 'text/event-stream') return
+            // pipe 建立时代理已复制上游响应头，此时发送可让空闲 SSE 客户端完成握手。
+            response.once('pipe', () => response.flushHeaders())
+            response.once('close', () => upstream.destroy())
+          })
+        },
+      },
+    },
   },
 })

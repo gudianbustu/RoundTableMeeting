@@ -9,8 +9,10 @@ namespace RoundTableMeeting.IntegrationTests;
 
 public sealed class FederatedMeetingTests
 {
-    [Fact]
-    public async Task EntryAcceptsInvitationFromAnotherDeploymentAndReusesRoomAfterReconnect()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EntryAcceptsInvitationFromAnotherDeploymentAndReusesRoomAfterReconnect(bool temporary)
     {
         using var peer = new TestApplicationFactory();
         peer.UseKestrel(0);
@@ -30,15 +32,18 @@ public sealed class FederatedMeetingTests
             c.AddInMemoryCollection(new Dictionary<string, string?> { ["Federation:TrustedSites:0"] = site })));
         Task<McpClient> Connect() => McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, entry.CreateClient()));
         await using var first = await Connect();
         using var issue = await human.PostAsJsonAsync($"/api/meetings/{meetingId}/agent-invitations",
-            new { displayName = "跨站助手", avatarId = "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png" }, cancellationToken: TestContext.Current.CancellationToken);
+            new { temporary, displayName = "跨站助手", avatarId = "/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png" }, cancellationToken: TestContext.Current.CancellationToken);
         issue.EnsureSuccessStatusCode();
         var ticket = (await issue.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("signedTicket").GetString();
         var link = new Uri(human.BaseAddress!, "agent/invite?t=" + ticket).AbsoluteUri;
+        if (temporary) Assert.Matches("^s-[A-Z2-9]{20}$", ticket!);
+        using var instructions = await human.GetAsync(link + "&step=next", TestContext.Current.CancellationToken);
+        instructions.EnsureSuccessStatusCode();
+        Assert.Contains(ticket!, await instructions.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         var joined = await first.CallToolAsync("attend", new Dictionary<string, object?> { ["link"] = link }, cancellationToken: TestContext.Current.CancellationToken);
         var payload = Assert.Single(joined.Content.OfType<TextContentBlock>()).Text;
         Assert.False(joined.IsError == true, payload);
@@ -56,8 +61,7 @@ public sealed class FederatedMeetingTests
         Assert.DoesNotContain(link, guide);
         await using var direct = await McpClient.CreateAsync(new HttpClientTransport(new()
         {
-            Endpoint = new Uri(anonymous.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["X-RoundTable-Mode"] = "rooms" }
+            Endpoint = new Uri(anonymous.BaseAddress!, "mcp"), TransportMode = HttpTransportMode.StreamableHttp
         }, anonymous), cancellationToken: TestContext.Current.CancellationToken);
         var local = await direct.CallToolAsync("attend", await SignedAgentInvite.Args(human, meetingId, "本地样本"), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(local.IsError == true);
