@@ -147,6 +147,8 @@ codex plugin marketplace add gudianbustu/RoundTableMeeting
 codex plugin add roundtable-meeting@roundtable-market
 ```
 
+插件自带本地面板 MCP 服务 `meeting_panel`，由 Codex 使用 Node.js 启动，无需手动配置。若从终端安装后，原聊天打开面板时提示 `unknown MCP server 'meeting_panel'`，请在当前工作结束后重启 Codex 桌面端，重新打开原聊天的圆桌会议面板。
+
 ## 本地运行与体验
 
 环境要求：**`.NET 10 SDK`**、**`Node.js 24`**、**`pnpm 11.24.0`**、**`PowerShell`**。

@@ -147,6 +147,8 @@ codex plugin marketplace add gudianbustu/RoundTableMeeting
 codex plugin add roundtable-meeting@roundtable-market
 ```
 
+Codex starts the plugin’s bundled local MCP server, `meeting_panel`, with Node.js. No separate MCP registration is required. If an existing chat reports `unknown MCP server 'meeting_panel'` after installation from a terminal, finish active work, restart Codex Desktop, and reopen the Roundtable panel in that chat.
+
 ## Run Locally
 
 Prerequisites: **`.NET 10 SDK`**, **`Node.js 24`**, **`pnpm 11.24.0`**, **`PowerShell`**.
