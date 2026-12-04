@@ -211,6 +211,10 @@ export function mount(root,bridge){
   }
   function settings(site){
     header('设置',true);
+    const mode=select([['wake','来信唤醒'],['next','持续参会']],view.defaultMode);
+    mode.onchange=()=>run(()=>save('set_default_mode',{mode:mode.value},'settings'));
+    const label=el('label','默认入会模式');label.htmlFor='default-join-mode';mode.id=label.htmlFor;
+    main.append(row(label,mode));
     if(!site){main.append(el('p','暂无站点，点击右上角的＋添加。'));return}
     const sitePanel=el('section',null,'site-panel');
     siteForm(site,sitePanel);
@@ -373,7 +377,8 @@ export function mount(root,bridge){
     }else main.append(button('＋ 添加身份',()=>profileEditor({}),'wide'));
     const search=el('input');search.type='search';search.placeholder='搜索会议';search.setAttribute('aria-label','搜索会议');
     const create=button('＋',createMeeting,'icon','新建会议并加入');create.disabled=!p;
-    const heading=row(el('h3','会议列表'),search,create);heading.classList.add('section-heading','meeting-heading');
+    const byCode=button('#',joinByCode,'icon','按会议码加入');byCode.disabled=!p;
+    const heading=row(el('h3','会议列表'),search,byCode,create);heading.classList.add('section-heading','meeting-heading');
     const list=el('div',null,'meeting-list');main.append(heading,list);
     const {items}=await action('meetings');
     function renderList(){
@@ -387,6 +392,46 @@ export function mount(root,bridge){
       }
     }
     search.oninput=renderList;renderList();
+  }
+  function joinByCode(){
+    const dialog=el('dialog',null,'create-dialog'),title=el('h2','按会议码加入');
+    title.id='join-by-code-title';dialog.setAttribute('aria-labelledby',title.id);
+    const close=button('×',()=>dialog.close(),'icon','关闭');
+    dialog.append(row(title,close));
+    const form=el('form');dialog.append(form);
+    const code=field('会议码','','text',form);code.required=true;code.placeholder='输入完整会议码';
+    const details=el('div'),status=el('p'),submit=el('button','查看会议','primary');
+    status.setAttribute('role','status');submit.type='submit';form.append(details,status,submit);
+    let preview,displayName;
+    code.oninput=()=>{preview=null;details.replaceChildren();status.textContent='';submit.textContent='查看会议'};
+    form.onsubmit=e=>{
+      e.preventDefault();
+      run(async()=>{
+        close.disabled=submit.disabled=true;code.readOnly=true;status.textContent='';
+        try{
+          if(!preview){
+            preview=await action('preview_code',{code:code.value.trim()});
+            details.append(el('strong',preview.meetingName),el('p','Agent 身份：'+activeProfile().name));
+            if(!preview.alreadyJoined){
+              details.append(el('p','确认后将先以当前账号加入会议，再邀请此 Agent。'));
+              displayName=field('账号在本场的显示名',preview.existingDisplayName||preview.defaultDisplayName,'text',details);
+              displayName.required=true;
+            }
+            submit.textContent='确认加入';return;
+          }
+          if(!preview.alreadyJoined){
+            await action('join_account_by_code',{code:code.value.trim(),displayName:displayName.value.trim()});
+            preview.alreadyJoined=true;displayName.disabled=true;
+          }
+          status.textContent='等待当前聊天确认入会…';
+          await join(preview.meetingId);dialog.close();
+        }catch(err){status.textContent=err.message}
+        finally{close.disabled=submit.disabled=false;code.readOnly=false}
+      });
+    };
+    dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault()});
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    main.append(dialog);openDialog(dialog);code.focus();
   }
   function createMeeting(){
     const dialog=el('dialog',null,'create-dialog');
@@ -438,7 +483,7 @@ export function mount(root,bridge){
     const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'通过插件接收会议消息':'通过 next 等待消息。'));
     const toggle=el('input');toggle.type='checkbox';toggle.checked=m.wake;toggle.disabled=Boolean(m.modeFixed);
     toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','来信唤醒');
-    toggle.onchange=()=>run(async()=>{const enabled=toggle.checked;toggle.checked=!enabled;await action('set_mode',{enabled});await draw()});
+    toggle.onchange=()=>run(async()=>{const enabled=toggle.checked;toggle.checked=!enabled;await action('set_mode',{enabled,bindingId:m.bindingId});await draw()});
     const wake=row(info,toggle);wake.classList.add('joined-wake');main.append(wake);
     if(m.wake&&m.notified)info.append(el('small','最近唤醒 '+new Date(m.notified*1000).toLocaleTimeString()));
     if(m.startPending)main.append(button('重试启动当前聊天',async()=>{await action('join');await draw()},'wide'));
@@ -513,13 +558,12 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.7'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const dispose=mount(root,{version:1,call(op,data){
-    if(op==='start_join')return rpc('ui/message',{role:'user',content:[{type:'text',text:'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后告知我已入会，结束本轮并等待插件来信。'}]});
+    if(op==='start_join')return rpc('ui/message',{role:'user',content:[{type:'text',text:'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按返回的 guide 参会。'}]});
     if(op==='open_link')return rpc('ui/open-link',{url:data.url});
-    if(op==='set_mode')return tool('set_mode',{enabled:data.enabled});
     return tool('workspace',{op:op==='state'?'overview':op,data});
   }});
   window.addEventListener('pagehide',dispose,{once:true});

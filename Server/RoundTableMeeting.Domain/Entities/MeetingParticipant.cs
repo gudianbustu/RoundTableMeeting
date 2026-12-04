@@ -103,10 +103,11 @@ public sealed class MeetingParticipant : BaseEntity
     /// <param name="now">当前时间。</param>
     public void ReportPluginMode(string mode, Guid? acknowledged, DateTimeOffset now)
     {
-        PluginMode = mode;
+        PluginMode ??= mode;
         PluginSeenAt = now;
         if (acknowledged.HasValue && acknowledged == AgentRequestId && AgentRequest == mode)
         {
+            PluginMode = mode;
             AgentRequest = null;
             AgentRequestId = null;
         }

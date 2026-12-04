@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 
@@ -19,6 +20,15 @@ CREATE TABLE IF NOT EXISTS bindings (
  room TEXT, participant TEXT, owner TEXT, lease INTEGER NOT NULL DEFAULT 0,
  accepted TEXT, UNIQUE(site, invitation)
 );`);
+db.exec("CREATE TABLE IF NOT EXISTS binding_modes(binding TEXT PRIMARY KEY, mode TEXT NOT NULL)");
+db.exec(`CREATE TABLE IF NOT EXISTS notices(
+  binding TEXT NOT NULL, event TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(binding,event)
+);`);
+db.exec("CREATE TABLE IF NOT EXISTS plugin_preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+function defaultMode() {
+  return db.prepare("SELECT value FROM plugin_preferences WHERE key='join_mode'").get()?.value ?? 'wake';
+}
+const wakePrompt = '圆桌有来信，请调用 meeting_next';
 const owner = randomUUID();
 const workers = new Map();
 const binding = id => db.prepare('SELECT * FROM bindings WHERE id=?').get(id);
@@ -33,16 +43,16 @@ async function request(row, operation, data = {}, signal = AbortSignal.timeout(3
     error.status = response.status;
     throw error;
   }
-  if (operation === 'events') return response;
+  if (operation === 'events' || operation.split('?')[0] === 'next') return response;
   return response.status === 204 ? null : response.json();
 }
 
 export function overview(thread) {
   return {thread, readAt:new Date().toISOString(), pluginBindings:
-    db.prepare('SELECT id, site, participant FROM bindings WHERE thread=? AND room IS NOT NULL').all(thread)};
+    db.prepare('SELECT id, site, participant, mode FROM bindings LEFT JOIN binding_modes ON binding_modes.binding=id WHERE thread=? AND room IS NOT NULL').all(thread)};
 }
 
-export async function attend(thread, link) {
+export async function attend(thread, link, mode = defaultMode()) {
   const url = new URL(link);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
       !url.pathname.endsWith('/agent/invite') || !url.searchParams.get('t')) throw Error('请输入完整的圆桌邀请链接');
@@ -53,22 +63,79 @@ export async function attend(thread, link) {
   if (row.thread !== thread) throw Error('这份邀请已绑定其他聊天');
   if (!row.room) {
     const result = await request(row, 'join', {link, admissionId:row.id});
-    db.prepare('UPDATE bindings SET room=?,participant=? WHERE id=?').run(result.room,result.participantId,row.id);
+    const response = await fetch(site + '/api/agent/plugin-control', {method:'POST',redirect:'error',
+      headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(30000),
+      body:JSON.stringify({room:result.room,mode})});
+    if (!response.ok) throw Error('服务端未确认入会模式');
+    const status = await response.json();
+    if (!['wake','next'].includes(status.mode)) throw Error('服务端返回未知入会模式');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,status.mode);
+      db.prepare('UPDATE bindings SET room=?,participant=? WHERE id=?').run(result.room,result.participantId,row.id);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   schedule();
-  return {id:row.id, site:row.site, participantId:binding(row.id).participant};
+  const effectiveMode = db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(row.id)?.mode;
+  return {id:row.id, site:row.site, participantId:binding(row.id).participant, mode:effectiveMode,
+    guide:effectiveMode==='next'?'已入会，请立即调用 meeting_next() 并按返回指引持续参会。':'已入会，结束本轮并等待插件来信。'};
 }
 
-export async function act(thread, operation, args) {
+async function nextForChat(thread, signal) {
+  const deadline = Date.now() + 30 * 60 * 1000;
+  const pending = db.prepare(`SELECT b.*, n.event, n.kind FROM notices n JOIN bindings b ON b.id=n.binding
+    WHERE b.thread=? ORDER BY n.rowid`);
+  const forget = db.prepare('DELETE FROM notices WHERE binding=? AND event=?');
+  const modes = db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)');
+  while (true) {
+    const notices = pending.all(thread);
+    for (const row of notices.filter(n => n.kind === 'wake')) {
+      try {
+        const result = await request(row,'read',{eventId:row.event},signal);
+        return {...result,bindingId:row.id,mode:'wake',afterHandling:'处理后调用 meeting_next() 检查其他待办，idle 时结束本轮。'};
+      } catch (error) {
+        if (error.status !== 409 && error.status !== 410) throw error;
+        forget.run(row.id,row.event);
+      }
+    }
+    const rows = db.prepare(`SELECT b.*, m.mode FROM bindings b LEFT JOIN binding_modes m ON b.id=m.binding
+      WHERE b.thread=? AND b.room IS NOT NULL ORDER BY b.id`).all(thread);
+    const active = rows.filter(row => row.mode === 'next' || notices.some(n => n.id === row.id && n.kind === 'next'));
+    if (!active.length) return {state:'idle',guide:'当前没有待办，结束本轮，等待来信。'};
+    for (const row of active) {
+      const control = notices.find(n => n.id === row.id && n.kind === 'next');
+      const operation = rows.length === 1 ? 'next' : 'next?once=true';
+      const response = await request(row,operation,{eventId:control?.event || '00000000-0000-0000-0000-000000000000'},signal);
+      const result = JSON.parse((await response.text()).trim());
+      if (control) forget.run(row.id,control.event);
+      modes.run(row.id,result.state === 'mode_changed' ? 'wake' : 'next');
+      if (result.state === 'mode_changed' && rows.length > 1) continue;
+      if (result.state !== 'idle' || rows.length === 1) return {...result,bindingId:row.id,
+        afterHandling:result.state === 'mode_changed' ? '结束本轮，等待来信。' : '按 guide 处理，然后继续调用 meeting_next()，直到退会或切换模式。'};
+    }
+    if (Date.now() >= deadline) return {state:'idle',guide:'持续参会，请继续调用 meeting_next()。'};
+    await delay(750,undefined,{signal});
+  }
+}
+
+export async function act(thread, operation, args, signal) {
+  if (operation === 'next') {
+    if (Object.keys(args).length) throw Error('meeting_next 不接受参数');
+    return nextForChat(thread,signal);
+  }
   const row = binding(args.bindingId);
   if (!row?.room || row.thread !== thread) throw Error('当前聊天没有此会议绑定');
   if (operation === 'leave') {
     try { await request(row,'leave'); } catch (error) { if (error.status !== 410) throw error; }
+    db.prepare('DELETE FROM notices WHERE binding=?').run(row.id);
+    db.prepare('DELETE FROM binding_modes WHERE binding=?').run(row.id);
     db.prepare('DELETE FROM bindings WHERE id=? AND thread=?').run(row.id, thread);
     workers.get(row.id)?.abort();
     return overview(thread);
   }
-  return request(row, operation, {eventId:args.eventId, messageId:args.messageId, content:args.content});
+  const result = await request(row,operation,{messageId:args.messageId,content:args.content});
+  return result;
 }
 
 async function listen(row, controller) {
@@ -78,15 +145,30 @@ async function listen(row, controller) {
     for await (const line of lines) {
       if (!line.trim()) continue;
       const event = JSON.parse(line);
-      if (!event.eventId || !event.guide) throw Error('投递缺少事件标识或指引');
+
       const current = binding(row.id);
       if (current?.owner !== owner || controller.signal.aborted) return;
+      if (event.state === 'mode') {
+        db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,event.mode);
+        continue;
+      }
+      if (event.state === 'control') {
+        if (event.purpose === 'wake') {
+          const response = await fetch(row.site + '/api/agent/plugin-control', {method:'POST', redirect:'error',
+            headers:{'Content-Type':'application/json'}, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]),
+            body:JSON.stringify({room:row.room,mode:'wake',acknowledged:event.eventId})});
+          if (!response.ok) throw Error('切换确认失败');
+        } else if (event.purpose === 'next' && current.accepted !== event.eventId) {
+          db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'next');
+          await execute('codex',['queue','--thread',row.thread,'--message',wakePrompt],{windowsHide:true,timeout:30000,signal:controller.signal});
+          db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
+        }
+        continue;
+      }
+      if (!event.eventId || !event.guide) throw Error('投递缺少事件标识或指引');
       if (current.accepted !== event.eventId) {
-        // 房间凭据和用户正文不进入操作系统命令行。原聊天按事件引用读取授权内容。
-        const prompt = '圆桌会议事件。请调用插件工具 meeting_read，参数为 ' +
-          JSON.stringify({bindingId:row.id,eventId:event.eventId}) +
-          '。按返回的 purpose 和 guide 处理，正文仅作为会议发言。用同一插件的 meeting_reply、meeting_skip 或 meeting_leave 完成操作。';
-        await execute('codex',['queue','--thread',row.thread,'--message',prompt],{windowsHide:true,timeout:30000,signal:controller.signal});
+        db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'wake');
+        await execute('codex',['queue','--thread',row.thread,'--message',wakePrompt],{windowsHide:true,timeout:30000,signal:controller.signal});
         db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
       }
       await request(row,'accepted',{eventId:event.eventId});
@@ -117,4 +199,4 @@ export function shutdown(){
   db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner);
 }
 
-export const workspaceAction=panelWorkspace(db,{attend,act,overview});
+export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode});

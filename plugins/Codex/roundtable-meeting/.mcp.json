@@ -2,6 +2,7 @@
   "mcpServers": {
     "meeting_panel": {
       "command": "node",
+      "tool_timeout_sec": 1860,
       "cwd": ".",
       "args": ["./server.mjs"]
     }

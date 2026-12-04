@@ -28,6 +28,57 @@ namespace RoundTableMeeting.IntegrationTests;
 public sealed class AgentActivityInferenceAndPrivacyTests
 {
     [Fact]
+    public async Task WebModeRequestsHandOffThePendingReadAndLeaveReachesWakeStream()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new TestApplicationFactory();
+        using var human = factory.CreateClient();
+        using var plugin = factory.CreateClient();
+        human.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        await LoginAsync(human, "alice", "test-password-alice");
+        var meeting = await CreateMeetingAsync(human, "Plugin handoff");
+        var link = await SignedAgentInvite.Link(human, meeting.MeetingId, "Worker");
+        var join = await plugin.PostAsJsonAsync("/api/agent/plugin/join", new { link, admissionId = Guid.NewGuid() }, ct);
+        var member = await join.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(ct);
+        var room = member.GetProperty("room").GetString();
+        var participant = member.GetProperty("participantId").GetGuid();
+        var control = $"/api/meetings/{meeting.MeetingId}/participants/{participant}/control/";
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/agent/plugin/events") { Content = JsonContent.Create(new { room }) };
+        using var stream = await plugin.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await stream.EnsureSuccessStatusCode().Content.ReadAsStreamAsync(ct));
+        async Task<JsonElement> ReadFrame(string state)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(12));
+            while (await reader.ReadLineAsync(timeout.Token) is { } line)
+            {
+                var frame = JsonSerializer.Deserialize<JsonElement>(line);
+                if (frame.GetProperty("state").GetString() == state) return frame;
+            }
+            throw new EndOfStreamException();
+        }
+        await ReadFrame("mode");
+        (await human.PostAsync(control + "next", null, ct)).EnsureSuccessStatusCode();
+        var request = await ReadFrame("control");
+        Assert.Equal("next", request.GetProperty("purpose").GetString());
+        var waiting = plugin.PostAsJsonAsync("/api/agent/plugin/next", new { room, eventId = request.GetProperty("eventId").GetGuid() }, ct);
+        await PostMentionAsync(human, meeting.MeetingId, participant, "@Worker check", ct);
+        var result = await (await waiting.WaitAsync(TimeSpan.FromSeconds(12), ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal("message", result.GetProperty("state").GetString());
+        var messageId = result.GetProperty("message").GetProperty("messageId").GetGuid();
+        (await plugin.PostAsJsonAsync("/api/agent/plugin/reply", new { room, messageId, content = "收到" }, ct)).EnsureSuccessStatusCode();
+        waiting = plugin.PostAsJsonAsync("/api/agent/plugin/next", new { room, eventId = Guid.Empty }, ct);
+        (await human.PostAsync(control + "wake", null, ct)).EnsureSuccessStatusCode();
+        var wake = await ReadFrame("control");
+        Assert.Equal("wake", wake.GetProperty("purpose").GetString());
+        (await plugin.PostAsJsonAsync("/api/agent/plugin-control", new { room, mode = "wake", acknowledged = wake.GetProperty("eventId").GetGuid() }, ct)).EnsureSuccessStatusCode();
+        Assert.Equal("mode_changed", (await (await waiting.WaitAsync(TimeSpan.FromSeconds(12), ct)).Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("state").GetString());
+        (await human.PostAsync(control + "leave", null, ct)).EnsureSuccessStatusCode();
+        await ReadFrame("leave_requested");
+        (await plugin.PostAsJsonAsync("/api/agent/plugin/leave", new { room }, ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task PluginMentionShowsProcessingOnlyAfterMatchingChatRead()
     {
         var ct = TestContext.Current.CancellationToken;

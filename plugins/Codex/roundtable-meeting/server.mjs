@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const resource = {
-  uri: 'ui://roundtable-meeting/0.3.3/panel.html',
+  uri: 'ui://roundtable-meeting/0.3.7/panel.html',
   name: '圆桌会议',
   mimeType: 'text/html;profile=mcp-app'
 };
@@ -21,7 +21,7 @@ const workspace = {
 const definitions = [
   ['confirm_join','确认用户刚在面板点击的入会请求，将服务端参会身份绑定到本聊天。',['requestId']],
   ['attend','使用完整邀请链接为当前聊天入会，随后由插件后台接收来信。',['link']],
-  ['read','读取投递给当前聊天的圆桌事件。按 guide 和 purpose 处理，message 是会议正文。',['bindingId','eventId']],
+  ['next','无参领取当前聊天的圆桌待办。按 guide 和 afterHandling 处理。来信唤醒无待办立即返回，持续参会最多等待30分钟。',[]],
   ['reply','回复当前聊天的会议待办。',['bindingId','messageId','content']],
   ['skip','跳过当前聊天的会议待办。',['bindingId','messageId']],
   ['leave','退出当前聊天的指定会议。',['bindingId']]
@@ -33,10 +33,10 @@ const meetingTools = definitions.map(([op,description,required])=>({
 function failure(message) {
   return { isError: true, content: [{ type: 'text', text: message }] };
 }
-async function dispatch(method, params) {
+async function dispatch(method, params, signal) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.3' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.7' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [panel, workspace, ...meetingTools] };
     case 'resources/list': return { resources: [resource] };
@@ -57,24 +57,36 @@ async function dispatch(method, params) {
         }
         if (!meetingTools.some(tool=>tool.name===params.name)) return failure('未知插件工具');
         const op=params.name.slice('meeting_'.length);
-        const result = op==='confirm_join' ? await workspaceAction(thread,op,args) : op==='attend' ? await attend(thread,args.link) : await act(thread,op,args);
+        const result = op==='confirm_join' ? await workspaceAction(thread,op,args) : op==='attend' ? await attend(thread,args.link) : await act(thread,op,args,signal);
         return {content:[{type:'text',text:JSON.stringify(result)}]};
       } catch(error) { return failure(error.message); }
     }
     default: throw Object.assign(Error('未知 MCP 方法'), { code: -32601 });
   }
 }
-for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+const waits = new Map();
+async function handle(line, signal) {
   let request;
   let response;
   try {
     request = JSON.parse(line);
-    if (request.id === undefined) continue;
-    response = { result: await dispatch(request.method, request.params ?? {}) };
+    if (request.id === undefined) return;
+    response = { result: await dispatch(request.method, request.params ?? {}, signal) };
   } catch (error) {
     response = { error: { code: error.code === -32601 || error.code === -32602 ? error.code : (request ? -32603 : -32700), message: error.message } };
   }
   console.log(JSON.stringify({ jsonrpc: '2.0', id: request?.id ?? null, ...response }));
 }
 
+for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity})) {
+  let req;
+  try { req = JSON.parse(line); } catch { await handle(line); continue; }
+  if (req.method === 'notifications/cancelled') waits.get(req.params?.requestId)?.abort();
+  if (req.method === 'tools/call' && req.params?.name === 'meeting_next') {
+    const controller = new AbortController();
+    waits.set(req.id,controller);
+    void handle(line,controller.signal).finally(()=>waits.delete(req.id));
+  } else await handle(line);
+}
+for (const controller of waits.values()) controller.abort();
 shutdown();

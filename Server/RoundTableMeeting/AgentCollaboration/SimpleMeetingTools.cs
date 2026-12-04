@@ -263,11 +263,11 @@ public sealed class SimpleMeetingTools
                         .ListAsync(connection.MeetingId, tx)).Single(p => p.ID == connection.ParticipantId);
                     participant.ReportPluginMode(mode, acknowledged, DateTimeOffset.UtcNow);
                     services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
-                    return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId);
+                    return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId, participant.PluginMode);
                 }, token), ct);
         }, ct);
 
-    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null)
+    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null, bool pluginNext = false)
         => Locked(async (s, sp) =>
         {
             RequireActive(s);
@@ -281,6 +281,17 @@ public sealed class SimpleMeetingTools
             {
                 meetingId = c.MeetingId;
                 participantId = c.ParticipantId;
+                if (pluginStream || pluginNext)
+                {
+                    var member = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(meetingId, token))
+                        .Single(p => p.ID == c.ParticipantId);
+                    if (pluginStream && member.AgentRequest is "wake" or "next")
+                        return new Delivery("control", EventId: member.AgentRequestId, Purpose: member.AgentRequest);
+                    if (pluginStream && member.PluginMode == "next")
+                        return new Delivery("next_active");
+                    if (pluginNext && (member.PluginMode != "next" || member.AgentRequest == "wake"))
+                        return new Delivery("mode_changed", Guide: "来信唤醒已接管监听，结束本轮。");
+                }
                 var sessions = sp.GetRequiredService<IEventBus>().Sessions;
                 var binding = new SessionEventBinding(c.MeetingId, c.ParticipantId, s.RemovalEpoch);
                 await FlushAcknowledgement(s, sessions, binding, token);
@@ -336,6 +347,7 @@ public sealed class SimpleMeetingTools
                 return new Delivery("message", found, creator, DiscussionContext: batch.Length > 1 ? batch[..^1].Select(entry => entry.Payload.Message).ToArray() : null,
                     Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
             }, ct);
+            if (outcome.State is "control" or "next_active" or "mode_changed") return outcome;
             if (tracker is not null && (!pluginStream || delivered is null)
                 && (requestedEvent is null || outcome.EventId == requestedEvent))
             {

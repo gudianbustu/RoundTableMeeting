@@ -70,6 +70,7 @@ public sealed class PluginParticipationController : ControllerBase
     public Task<IActionResult> Events(RoomInput input, CancellationToken ct) => Execute(async () =>
     {
         var member = Meetings.Local(input.Room);
+        await member.SyncPlugin("wake", null, ct);
         var item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
         Response.ContentType = "application/x-ndjson";
         Guid? sent = null;
@@ -86,7 +87,8 @@ public sealed class PluginParticipationController : ControllerBase
                 }
                 if (DateTimeOffset.UtcNow >= heartbeat)
                 {
-                    await Response.WriteAsync("\n", ct);
+                    var status = await member.SyncPlugin("wake", null, ct);
+                    await Response.WriteAsync(JsonSerializer.Serialize(new { state = "mode", mode = status.Mode }, Wire) + "\n", ct);
                     await Response.Body.FlushAsync(ct);
                     heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
                 }
@@ -98,6 +100,38 @@ public sealed class PluginParticipationController : ControllerBase
         catch (Exception ex) when (Response.HasStarted && ex is McpException or McpOperationException)
         {
             // 结束流；重连时用新的 HTTP 状态向运行期报告资格失效。
+        }
+        return new EmptyResult();
+    });
+
+    /// <summary>由原聊天领取消息。模式变更立即结束等待，空闲连接发送保活。</summary>
+    /// <param name="input">房间与切换请求标识。</param>
+    /// <param name="ct">连接断开信号。</param>
+    /// <returns>待办或模式变更。</returns>
+    [HttpPost("next")]
+    public Task<IActionResult> Next(EventInput input, CancellationToken ct) => Execute(async () =>
+    {
+        var member = Meetings.Local(input.Room);
+        if (input.EventId != Guid.Empty) await member.SyncPlugin("next", input.EventId, ct);
+        Response.ContentType = "application/x-ndjson";
+        var once = string.Equals(Request.Query["once"], "true", StringComparison.OrdinalIgnoreCase);
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(30);
+        var heartbeat = DateTimeOffset.MinValue;
+        while (true)
+        {
+            var delivery = await member.Poll(ct, "next", pluginNext: true);
+            if (delivery.State != "idle" || once || DateTimeOffset.UtcNow >= deadline)
+            {
+                await Response.WriteAsync(JsonSerializer.Serialize(delivery, Wire) + "\n", ct);
+                break;
+            }
+            if (DateTimeOffset.UtcNow >= heartbeat)
+            {
+                await Response.WriteAsync("\n", ct);
+                await Response.Body.FlushAsync(ct);
+                heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
+            }
+            await Task.Delay(750, ct);
         }
         return new EmptyResult();
     });

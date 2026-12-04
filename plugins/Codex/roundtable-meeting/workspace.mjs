@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export function panelWorkspace(db, {attend, act, overview}) {
+export function panelWorkspace(db, {attend, act, overview, defaultMode}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS preferences(thread TEXT PRIMARY KEY,site TEXT);
@@ -14,14 +14,20 @@ export function panelWorkspace(db, {attend, act, overview}) {
     const site=selected(thread);
     const bindings=overview(thread).pluginBindings;
     const meetings=bindings.map(row=>({...JSON.parse(db.prepare('SELECT details FROM meeting_views WHERE binding=?').get(row.id)?.details || '{}'),
-      bindingId:row.id,site:row.site,wake:true,modeFixed:true}));
-    return {site:site?.url, sites:db.prepare('SELECT url,name,account FROM sites ORDER BY name').all(),
+      bindingId:row.id,site:row.site,wake:row.mode!=='next',modeFixed:!row.mode}));
+    return {defaultMode:defaultMode(),site:site?.url, sites:db.prepare('SELECT url,name,account FROM sites ORDER BY name').all(),
       profiles:db.prepare('SELECT id,name,avatar,image FROM profiles WHERE site=? ORDER BY name').all(site?.url||''),
       identity:site?.identity,meeting:meetings[0],meetings};
   }
   async function api(site,path,body) {
     const response=await fetch(site.url+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(20000),
       headers:{Origin:site.url,'Content-Type':'application/json',Cookie:site.cookie||''},body:body?JSON.stringify(body):undefined});
+    if (!response.ok && path.startsWith('/api/meetings/join')) {
+      if(response.status===404)throw Error('找不到会议，请核对会议码和当前站点');
+      if(response.status===429)throw Error('操作频繁，请稍后再试');
+      const problem=await response.json().catch(()=>({}));
+      if(problem.code==='display_name_taken')throw Error('该显示名已被使用，请换一个');
+    }
     if (!response.ok) throw Error(response.status===401?'请重新登录':'站点请求失败（'+response.status+'）');
     const text=await response.text();
     return {value:text?JSON.parse(text):null,cookie:response.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')};
@@ -45,6 +51,17 @@ export function panelWorkspace(db, {attend, act, overview}) {
     const get=async(path,body)=>(await api(site,path,body)).value;
     switch(op) {
       case 'overview':break;
+      case 'set_default_mode':
+        if (!['wake','next'].includes(a.mode)) throw Error('请选择有效的入会模式');
+        db.prepare("INSERT OR REPLACE INTO plugin_preferences VALUES('join_mode',?)").run(a.mode);
+        break;
+      case 'set_mode': {
+        const meeting=snapshot(thread).meeting;
+        const row=overview(thread).pluginBindings.find(x=>x.id===a.bindingId);
+        if(!row || meeting?.bindingId!==row.id || !meeting.meetingId || site.url!==row.site) throw Error('当前聊天的会议绑定无效');
+        await get('/api/meetings/'+meeting.meetingId+'/participants/'+row.participant+'/control/'+(a.enabled?'wake':'next'),{});
+        break;
+      }
       case 'save_site': {
         const u=new URL(a.url);
         if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash||!a.name.trim())throw Error('请输入站点简称与完整地址');
@@ -77,6 +94,14 @@ export function panelWorkspace(db, {attend, act, overview}) {
         const id=a.id||randomUUID();
         db.prepare('INSERT OR REPLACE INTO profiles VALUES(?,?,?,?,?)').run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl));setProfile(id);break;
       }
+      case 'preview_code': {
+        const code=String(a.code ?? '').trim();
+        if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(code))throw Error('请输入完整的 GUID 会议码');
+        return await get('/api/meetings/join/preview',{meetingCode:code});
+      }
+      case 'join_account_by_code':
+        await get('/api/meetings/join',{meetingCode:a.code,displayName:a.displayName});
+        break;
       case 'meetings':return {items:(await get('/api/meetings')).filter(m=>m.permissions?.canInvite)};
       case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,initialDiscussionMode:a.mode})).meeting.meetingId};
       case 'join': {
@@ -90,7 +115,7 @@ export function panelWorkspace(db, {attend, act, overview}) {
         const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
         const url=new URL('/agent/invite',site.url);url.searchParams.set('t',ticket.signedTicket);
         const id=randomUUID();
-        const details={meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name};
+        const details={defaultMode:defaultMode(),meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name};
         db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(id,thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
         return {requestId:id};
       }
@@ -99,13 +124,14 @@ export function panelWorkspace(db, {attend, act, overview}) {
         if(!request)throw Error('入会请求已过期，请在面板重新加入');
         if(request.binding){
           if(!overview(thread).pluginBindings.some(row=>row.id===request.binding))throw Error('该请求已结束');
-          return {state:'joined',bindingId:request.binding};
+          const mode=overview(thread).pluginBindings.find(row=>row.id===request.binding)?.mode;
+          return {state:'joined',bindingId:request.binding,mode,guide:mode==='next'?'继续调用 meeting_next()。':'等待插件来信。'};
         }
-        const row=await attend(thread,request.link);
+        const row=await attend(thread,request.link,JSON.parse(request.details).defaultMode);
         saveSite(request.site);
         db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,request.details);
         db.prepare("UPDATE join_requests SET binding=?,link='' WHERE id=?").run(row.id,a.requestId);
-        return {state:'joined',bindingId:row.id};
+        return {state:'joined',bindingId:row.id,mode:row.mode,guide:row.guide};
       }
       case 'leave':await act(thread,'leave',{bindingId:a.bindingId||snapshot(thread).meeting?.bindingId});break;
       default:throw Error('未知面板操作');
