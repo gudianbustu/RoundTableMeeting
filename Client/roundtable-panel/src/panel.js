@@ -108,7 +108,7 @@ export function mount(root,bridge){
   let view,page='home',busy=false,edit,disposed=false;
   const action=(op,data={})=>{
     if(disposed)throw Error('面板已关闭');
-    return bridge.call(op,{expectedSite:view?.site,...data});
+    return bridge.call(op,op==='state' ? data : {expectedSite:view?.site,...data});
   };
   function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
   function openDialog(dialog){
