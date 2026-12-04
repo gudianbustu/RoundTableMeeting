@@ -27,10 +27,11 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const dispose=mount(root,{version:1,call(op,data){
+    if(op==='start_join')return rpc('ui/message',{role:'user',content:[{type:'text',text:'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后告知我已入会，结束本轮并等待插件来信。'}]});
     if(op==='open_link')return rpc('ui/open-link',{url:data.url});
     if(op==='set_mode')return tool('set_mode',{enabled:data.enabled});
     return tool('workspace',{op:op==='state'?'overview':op,data});

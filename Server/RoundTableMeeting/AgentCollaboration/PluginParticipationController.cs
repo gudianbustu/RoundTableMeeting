@@ -117,7 +117,7 @@ public sealed class PluginParticipationController : ControllerBase
     [HttpPost("read")]
     public Task<IActionResult> Read(EventInput input, CancellationToken ct) => Execute(async () =>
     {
-        var delivery = await Meetings.Local(input.Room).Poll(ct, AgentActivityTracker.WakeupListenMode);
+        var delivery = await Meetings.Local(input.Room).Poll(ct, AgentActivityTracker.WakeupListenMode, requestedEvent: input.EventId);
         return delivery.EventId == input.EventId ? Ok(delivery) : Conflict();
     });
 

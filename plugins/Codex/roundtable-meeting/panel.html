@@ -343,7 +343,19 @@ export function mount(root,bridge){
   function activeProfile(){return view.profiles.find(p=>p.id===view.identity)||view.profiles[0]}
   async function join(mid){
     const identity=activeProfile();if(!identity)throw Error('请先添加常用 Agent 身份');
-    await action('join',{meetingId:mid,identity:identity.id});await go('home');
+    const site=view.site;
+    const {requestId}=await action('join',{meetingId:mid,identity:identity.id});
+    feedback.textContent='正在启动当前聊天，等待服务端确认入会…';
+    await action('start_join',{requestId});
+    for(let attempt=0;attempt<60 && !disposed;attempt++){
+      // Codex assigns a new thread ID when the draft receives its first message.
+      const current=await action('state');
+      if(current.meetings?.some(m=>m.bindingId && m.meetingId===mid && m.site===site)){
+        feedback.textContent='';await go('home');return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    if(!disposed)throw Error('尚未收到服务端入会确认，请查看当前聊天。');
   }
   async function meetings(){
     header('我的会议',true);main.append(el('h3','Agent身份'));
@@ -423,7 +435,7 @@ export function mount(root,bridge){
     if(typeof m.free==='boolean')details.append(el('small',m.free?'自由讨论':'点名讨论'));
     const identity=row(details);identity.classList.add('joined-identity');
     if(m.image)identity.prepend(avatar(m.image));main.append(identity);
-    const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'正在监听':'通过 next 等待消息。'));
+    const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'通过插件接收会议消息':'通过 next 等待消息。'));
     const toggle=el('input');toggle.type='checkbox';toggle.checked=m.wake;toggle.disabled=Boolean(m.modeFixed);
     toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','来信唤醒');
     toggle.onchange=()=>run(async()=>{const enabled=toggle.checked;toggle.checked=!enabled;await action('set_mode',{enabled});await draw()});
@@ -501,10 +513,11 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.2'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.3'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const dispose=mount(root,{version:1,call(op,data){
+    if(op==='start_join')return rpc('ui/message',{role:'user',content:[{type:'text',text:'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后告知我已入会，结束本轮并等待插件来信。'}]});
     if(op==='open_link')return rpc('ui/open-link',{url:data.url});
     if(op==='set_mode')return tool('set_mode',{enabled:data.enabled});
     return tool('workspace',{op:op==='state'?'overview':op,data});

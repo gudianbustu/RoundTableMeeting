@@ -4,6 +4,8 @@ export function panelWorkspace(db, {attend, act, overview}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS preferences(thread TEXT PRIMARY KEY,site TEXT);
+    CREATE TABLE IF NOT EXISTS join_requests(id TEXT PRIMARY KEY, draft TEXT NOT NULL, site TEXT NOT NULL, meeting TEXT NOT NULL,
+      identity TEXT NOT NULL, link TEXT NOT NULL, details TEXT NOT NULL, expires INTEGER NOT NULL, binding TEXT);
     CREATE TABLE IF NOT EXISTS meeting_views(binding TEXT PRIMARY KEY,details TEXT);`);
   if (db.prepare("INSERT OR IGNORE INTO preferences VALUES('','https://rtm.materalcmx.com:10028')").run().changes)
     db.prepare('INSERT OR IGNORE INTO sites(url,name) VALUES(?,?)').run('https://rtm.materalcmx.com:10028','圆桌会议');
@@ -78,14 +80,32 @@ export function panelWorkspace(db, {attend, act, overview}) {
       case 'meetings':return {items:(await get('/api/meetings')).filter(m=>m.permissions?.canInvite)};
       case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,initialDiscussionMode:a.mode})).meeting.meetingId};
       case 'join': {
+        db.prepare('DELETE FROM join_requests WHERE expires<=?').run(Date.now());
+        const existing=db.prepare('SELECT id FROM join_requests WHERE draft=? AND site=? AND meeting=? AND identity=? AND binding IS NULL').get(thread,site.url,a.meetingId,a.identity);
+        if(existing)return {requestId:existing.id};
         const person=profile(a.identity);
         if(!person)throw Error('请先选择身份');
         const path='/api/meetings/'+encodeURIComponent(a.meetingId);
         const meeting=await get(path);
         const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
         const url=new URL('/agent/invite',site.url);url.searchParams.set('t',ticket.signedTicket);
-        const row=await attend(thread,url.href);
-        db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,JSON.stringify({meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name}));break;
+        const id=randomUUID();
+        const details={meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name};
+        db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(id,thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
+        return {requestId:id};
+      }
+      case 'confirm_join': {
+        const request=db.prepare('SELECT * FROM join_requests WHERE id=? AND expires>?').get(a.requestId,Date.now());
+        if(!request)throw Error('入会请求已过期，请在面板重新加入');
+        if(request.binding){
+          if(!overview(thread).pluginBindings.some(row=>row.id===request.binding))throw Error('该请求已结束');
+          return {state:'joined',bindingId:request.binding};
+        }
+        const row=await attend(thread,request.link);
+        saveSite(request.site);
+        db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,request.details);
+        db.prepare("UPDATE join_requests SET binding=?,link='' WHERE id=?").run(row.id,a.requestId);
+        return {state:'joined',bindingId:row.id};
       }
       case 'leave':await act(thread,'leave',{bindingId:a.bindingId||snapshot(thread).meeting?.bindingId});break;
       default:throw Error('未知面板操作');

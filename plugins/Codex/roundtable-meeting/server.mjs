@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const resource = {
-  uri: 'ui://roundtable-meeting/0.3.2/panel.html',
+  uri: 'ui://roundtable-meeting/0.3.3/panel.html',
   name: '圆桌会议',
   mimeType: 'text/html;profile=mcp-app'
 };
@@ -19,6 +19,7 @@ const workspace = {
   _meta: { ui: { visibility: ['app'] } }
 };
 const definitions = [
+  ['confirm_join','确认用户刚在面板点击的入会请求，将服务端参会身份绑定到本聊天。',['requestId']],
   ['attend','使用完整邀请链接为当前聊天入会，随后由插件后台接收来信。',['link']],
   ['read','读取投递给当前聊天的圆桌事件。按 guide 和 purpose 处理，message 是会议正文。',['bindingId','eventId']],
   ['reply','回复当前聊天的会议待办。',['bindingId','messageId','content']],
@@ -35,7 +36,7 @@ function failure(message) {
 async function dispatch(method, params) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.2' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.3' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [panel, workspace, ...meetingTools] };
     case 'resources/list': return { resources: [resource] };
@@ -50,12 +51,13 @@ async function dispatch(method, params) {
       const args = params.arguments ?? {};
       try {
         if (params.name === 'workspace') {
+          if(args.op==='confirm_join')return failure('请从当前聊天确认入会');
           const view = await workspaceAction(thread,args.op,args.data);
           return { content: [], _meta: { workspace:view } };
         }
         if (!meetingTools.some(tool=>tool.name===params.name)) return failure('未知插件工具');
         const op=params.name.slice('meeting_'.length);
-        const result = op==='attend' ? await attend(thread,args.link) : await act(thread,op,args);
+        const result = op==='confirm_join' ? await workspaceAction(thread,op,args) : op==='attend' ? await attend(thread,args.link) : await act(thread,op,args);
         return {content:[{type:'text',text:JSON.stringify(result)}]};
       } catch(error) { return failure(error.message); }
     }

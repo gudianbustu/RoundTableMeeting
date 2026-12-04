@@ -28,6 +28,41 @@ namespace RoundTableMeeting.IntegrationTests;
 public sealed class AgentActivityInferenceAndPrivacyTests
 {
     [Fact]
+    public async Task PluginMentionShowsProcessingOnlyAfterMatchingChatRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new TestApplicationFactory();
+        using var human = factory.CreateClient();
+        using var client = factory.CreateClient();
+        await LoginAsync(human, "alice", "test-password-alice");
+        var meeting = await CreateMeetingAsync(human, "Plugin activity");
+        var link = await SignedAgentInvite.Link(human, meeting.MeetingId, "Worker");
+        var join = await client.PostAsJsonAsync("/api/agent/plugin/join", new { link, admissionId = Guid.NewGuid() }, ct);
+        var member = await join.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(ct);
+        var room = member.GetProperty("room").GetString();
+        var participant = member.GetProperty("participantId").GetGuid();
+        var tracker = factory.Services.GetRequiredService<AgentActivityTracker>();
+        string State() => Assert.Single(tracker.GetSnapshot(meeting.MeetingId, participant)).State;
+        await PostMentionAsync(human, meeting.MeetingId, participant, "@Worker check", ct);
+
+        using var streamRequest = new HttpRequestMessage(HttpMethod.Post, "/api/agent/plugin/events")
+        {
+            Content = JsonContent.Create(new { room })
+        };
+        using var stream = await client.SendAsync(streamRequest, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reader = new StreamReader(await stream.EnsureSuccessStatusCode().Content.ReadAsStreamAsync(ct));
+        using var item = JsonDocument.Parse((await reader.ReadLineAsync(ct))!);
+        var eventId = item.RootElement.GetProperty("eventId").GetGuid();
+        Assert.Equal("awaiting_wakeup", State());
+        (await client.PostAsJsonAsync("/api/agent/plugin/accepted", new { room, eventId }, ct)).EnsureSuccessStatusCode();
+        var stale = await client.PostAsJsonAsync("/api/agent/plugin/read", new { room, eventId = Guid.NewGuid() }, ct);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("awaiting_wakeup", State());
+        (await client.PostAsJsonAsync("/api/agent/plugin/read", new { room, eventId }, ct)).EnsureSuccessStatusCode();
+        Assert.Equal("processing", State());
+    }
+
+    [Fact]
     public async Task ToolsDoNotExposeCustomStatusToolAndRenewLeaseAcceptsSoftFailActivityNote()
     {
         var ct = TestContext.Current.CancellationToken;

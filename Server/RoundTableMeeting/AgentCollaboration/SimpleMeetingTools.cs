@@ -267,7 +267,7 @@ public sealed class SimpleMeetingTools
                 }, token), ct);
         }, ct);
 
-    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false)
+    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null)
         => Locked(async (s, sp) =>
         {
             RequireActive(s);
@@ -336,7 +336,8 @@ public sealed class SimpleMeetingTools
                 return new Delivery("message", found, creator, DiscussionContext: batch.Length > 1 ? batch[..^1].Select(entry => entry.Payload.Message).ToArray() : null,
                     Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
             }, ct);
-            if (tracker is not null)
+            if (tracker is not null && (!pluginStream || delivered is null)
+                && (requestedEvent is null || outcome.EventId == requestedEvent))
             {
                 if (delivered is not null)
                     await tracker.OnMessagesDeliveredAsync(meetingId, participantId, [delivered], resolvedMode, CancellationToken.None);
