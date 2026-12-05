@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { setTimeout as delay } from 'node:timers/promises';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 
@@ -33,6 +32,53 @@ const owner = randomUUID();
 const workers = new Map();
 const binding = id => db.prepare('SELECT * FROM bindings WHERE id=?').get(id);
 
+// A separate generation per next-mode interval also distinguishes a later rejoin.
+db.exec(`CREATE TABLE IF NOT EXISTS participation_goals(
+  token TEXT PRIMARY KEY, binding TEXT NOT NULL, thread TEXT NOT NULL,
+  phase TEXT NOT NULL, notify_at INTEGER NOT NULL DEFAULT 0);
+  CREATE UNIQUE INDEX IF NOT EXISTS current_participation_goal
+    ON participation_goals(binding) WHERE phase <> 'closing';`);
+function beginGoal(row) {
+  db.prepare("INSERT OR IGNORE INTO participation_goals(token,binding,thread,phase) VALUES(?,?,?,'prepare')")
+    .run(randomUUID(),row.id,row.thread);
+}
+function retireGoal(id) {
+  db.prepare("DELETE FROM participation_goals WHERE binding=? AND phase='preserved'").run(id);
+  db.prepare("UPDATE participation_goals SET phase='closing',notify_at=0 WHERE binding=? AND phase IN ('prepare','owned')").run(id);
+}
+function goalStep(thread) {
+  const goal=db.prepare(`SELECT * FROM participation_goals WHERE thread=? AND phase IN ('prepare','closing')
+    ORDER BY (phase='closing') DESC,rowid LIMIT 1`).get(thread);
+  if(!goal)return null;
+  const objective='持续调用 meeting_next() 等待并处理圆桌消息，直到切回来信唤醒或退会。【圆桌 '+goal.token+'】';
+  const guide=goal.phase==='prepare'
+    ? '请先用宿主目标工具查询当前目标。无活动目标时，用 objective 原文创建持续参会目标并读回，再调用 meeting_goal_ack(token, owned)。如已存在同一目标，读回核实后报 owned；如有其他活动目标，保留原目标并报 preserved。需要用户授权时先询问；用户拒绝或工具不可用时说明原因并报 preserved。完成后按回执 guide 继续。'
+    : '请查询当前宿主目标。仅当活动目标的完整文本与 objective 完全一致时，结束该圆桌目标并核实已结束。无此目标或已有其他目标时保持现状。核实后调用 meeting_goal_ack(token, closed)，按回执 guide 继续。';
+  return {state:'goal_'+goal.phase,token:goal.token,objective,guide};
+}
+function acknowledgeGoal(thread,{token,outcome}) {
+  const goal=db.prepare('SELECT phase FROM participation_goals WHERE token=? AND thread=?').get(token,thread);
+  if(!goal)throw Error('当前聊天没有此目标记录，请调用 meeting_goal_status 核对');
+  if(goal.phase==='closing' && outcome==='closed'){
+    db.prepare("DELETE FROM participation_goals WHERE token=? AND thread=? AND phase='closing'").run(token,thread);
+  }else if(goal.phase==='prepare' && ['owned','preserved'].includes(outcome)){
+    db.prepare("UPDATE participation_goals SET phase=? WHERE token=? AND thread=? AND phase='prepare'").run(outcome,token,thread);
+  }else if(goal.phase!=='closing' && goal.phase!==outcome){
+    throw Error('目标回执与本聊天的参会阶段不一致');
+  }
+  return goalStep(thread) || {state:'acknowledged',guide:'调用 meeting_next()；收到 idle 且当前为来信唤醒或已退会时结束本轮。'};
+}
+function removeBinding(row) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    retireGoal(row.id);
+    db.prepare('DELETE FROM notices WHERE binding=?').run(row.id);
+    db.prepare('DELETE FROM binding_modes WHERE binding=?').run(row.id);
+    db.prepare('DELETE FROM bindings WHERE id=? AND thread=?').run(row.id,row.thread);
+    db.exec('COMMIT');
+  } catch(error){db.exec('ROLLBACK');throw error;}
+  workers.get(row.id)?.abort();
+}
 async function request(row, operation, data = {}, signal = AbortSignal.timeout(30000)) {
   const response = await fetch(row.site + '/api/agent/plugin/' + operation, {
     method: 'POST', headers: {'Content-Type':'application/json'}, redirect:'error', signal,
@@ -58,11 +104,21 @@ export async function attend(thread, link, mode = defaultMode()) {
       !url.pathname.endsWith('/agent/invite') || !url.searchParams.get('t')) throw Error('请输入完整的圆桌邀请链接');
   const site = new URL('../', url).href.replace(/\/$/, '');
   const invitation = createHash('sha256').update(url.searchParams.get('t')).digest('hex');
-  db.prepare('INSERT OR IGNORE INTO bindings(id,thread,site,invitation) VALUES(?,?,?,?)').run(randomUUID(),thread,site,invitation);
+  // SQLite serializes this conditional insert across every plugin process.
+  db.prepare(`INSERT OR IGNORE INTO bindings(id,thread,site,invitation)
+    SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM bindings WHERE thread=?)`)
+    .run(randomUUID(),thread,site,invitation,thread);
   const row = db.prepare('SELECT * FROM bindings WHERE site=? AND invitation=?').get(site,invitation);
+  if (!row) throw Error('当前聊天已经入会或正在入会，请先退会再换会议');
   if (row.thread !== thread) throw Error('这份邀请已绑定其他聊天');
   if (!row.room) {
-    const result = await request(row, 'join', {link, admissionId:row.id});
+    let result;
+    try { result=await request(row,'join',{link,admissionId:row.id}); }
+    catch(error){
+      if ([400,401,403,404,409,410,422,429].includes(error.status))
+        db.prepare('DELETE FROM bindings WHERE id=? AND room IS NULL').run(row.id);
+      throw error;
+    }
     const response = await fetch(site + '/api/agent/plugin-control', {method:'POST',redirect:'error',
       headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(30000),
       body:JSON.stringify({room:result.room,mode})});
@@ -72,6 +128,7 @@ export async function attend(thread, link, mode = defaultMode()) {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,status.mode);
+      if(status.mode==='next')beginGoal(row);
       db.prepare('UPDATE bindings SET room=?,participant=? WHERE id=?').run(result.room,result.participantId,row.id);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -79,47 +136,52 @@ export async function attend(thread, link, mode = defaultMode()) {
   schedule();
   const effectiveMode = db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(row.id)?.mode;
   return {id:row.id, site:row.site, participantId:binding(row.id).participant, mode:effectiveMode,
-    guide:effectiveMode==='next'?'已入会，请立即调用 meeting_next() 并按返回指引持续参会。':'已入会，结束本轮并等待插件来信。'};
+    guide:effectiveMode==='next'?'已入会，请调用 meeting_next() 持续参会。':'已入会，结束本轮并等待插件来信。',...goalStep(thread)};
 }
 
 async function nextForChat(thread, signal) {
-  const deadline = Date.now() + 30 * 60 * 1000;
+  const step=goalStep(thread);
+  if(step)return step;
   const pending = db.prepare(`SELECT b.*, n.event, n.kind FROM notices n JOIN bindings b ON b.id=n.binding
     WHERE b.thread=? ORDER BY n.rowid`);
   const forget = db.prepare('DELETE FROM notices WHERE binding=? AND event=?');
   const modes = db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)');
-  while (true) {
-    const notices = pending.all(thread);
-    for (const row of notices.filter(n => n.kind === 'wake')) {
-      try {
-        const result = await request(row,'read',{eventId:row.event},signal);
-        return {...result,bindingId:row.id,mode:'wake',afterHandling:'处理后调用 meeting_next() 检查其他待办，idle 时结束本轮。'};
-      } catch (error) {
-        if (error.status !== 409 && error.status !== 410) throw error;
-        forget.run(row.id,row.event);
-      }
+  const notices = pending.all(thread);
+  for (const row of notices.filter(n => n.kind === 'wake')) {
+    try {
+      const result = await request(row,'read',{eventId:row.event},signal);
+      return {...result,bindingId:row.id,mode:'wake',afterHandling:'处理后调用 meeting_next() 检查其他待办，idle 时结束本轮。'};
+    } catch (error) {
+      if (error.status !== 409 && error.status !== 410) throw error;
+      forget.run(row.id,row.event);
     }
-    const rows = db.prepare(`SELECT b.*, m.mode FROM bindings b LEFT JOIN binding_modes m ON b.id=m.binding
-      WHERE b.thread=? AND b.room IS NOT NULL ORDER BY b.id`).all(thread);
-    const active = rows.filter(row => row.mode === 'next' || notices.some(n => n.id === row.id && n.kind === 'next'));
-    if (!active.length) return {state:'idle',guide:'当前没有待办，结束本轮，等待来信。'};
-    for (const row of active) {
-      const control = notices.find(n => n.id === row.id && n.kind === 'next');
-      const operation = rows.length === 1 ? 'next' : 'next?once=true';
-      const response = await request(row,operation,{eventId:control?.event || '00000000-0000-0000-0000-000000000000'},signal);
-      const result = JSON.parse((await response.text()).trim());
-      if (control) forget.run(row.id,control.event);
-      modes.run(row.id,result.state === 'mode_changed' ? 'wake' : 'next');
-      if (result.state === 'mode_changed' && rows.length > 1) continue;
-      if (result.state !== 'idle' || rows.length === 1) return {...result,bindingId:row.id,
-        afterHandling:result.state === 'mode_changed' ? '结束本轮，等待来信。' : '按 guide 处理，然后继续调用 meeting_next()，直到退会或切换模式。'};
-    }
-    if (Date.now() >= deadline) return {state:'idle',guide:'持续参会，请继续调用 meeting_next()。'};
-    await delay(750,undefined,{signal});
   }
+  const row = db.prepare(`SELECT b.*, m.mode FROM bindings b LEFT JOIN binding_modes m ON b.id=m.binding
+    WHERE b.thread=? AND b.room IS NOT NULL`).get(thread);
+  const control=notices.find(n=>n.id===row?.id && n.kind==='next');
+  if (!row || (row.mode!=='next' && !control)) return {state:'idle',guide:'当前没有待办，结束本轮，等待来信。'};
+  beginGoal(row);
+  const generation=db.prepare("SELECT token FROM participation_goals WHERE binding=? AND phase<>'closing'").get(row.id)?.token;
+  const prepare=goalStep(thread);
+  if(prepare)return prepare;
+  const response=await request(row,'next',{eventId:control?.event || '00000000-0000-0000-0000-000000000000'},signal);
+  const result=JSON.parse((await response.text()).trim());
+  const acceptedControl=control && forget.run(row.id,control.event).changes;
+  if(!binding(row.id))return goalStep(thread) || {state:'left',guide:'本场已退会，结束本轮。'};
+  if(result.state==='mode_changed'){
+    const latest=db.prepare("SELECT token FROM participation_goals WHERE binding=? AND phase<>'closing'").get(row.id);
+    if(latest && latest.token!==generation)return goalStep(thread) || {state:'mode_changed',guide:'模式已再次切换，调用 meeting_next() 获取当前状态。'};
+    modes.run(row.id,'wake');
+    retireGoal(row.id);
+    return goalStep(thread) || result;
+  }
+  if(acceptedControl)modes.run(row.id,'next');
+  return {...result,bindingId:row.id,afterHandling:'按 guide 处理，然后继续调用 meeting_next()，直到退会或切换模式。'};
 }
 
 export async function act(thread, operation, args, signal) {
+  if(operation==='goal_status')return goalStep(thread) || {state:'ready',guide:'调用 meeting_next() 检查本聊天的会议状态。'};
+  if(operation==='goal_ack')return acknowledgeGoal(thread,args);
   if (operation === 'next') {
     if (Object.keys(args).length) throw Error('meeting_next 不接受参数');
     return nextForChat(thread,signal);
@@ -128,11 +190,8 @@ export async function act(thread, operation, args, signal) {
   if (!row?.room || row.thread !== thread) throw Error('当前聊天没有此会议绑定');
   if (operation === 'leave') {
     try { await request(row,'leave'); } catch (error) { if (error.status !== 410) throw error; }
-    db.prepare('DELETE FROM notices WHERE binding=?').run(row.id);
-    db.prepare('DELETE FROM binding_modes WHERE binding=?').run(row.id);
-    db.prepare('DELETE FROM bindings WHERE id=? AND thread=?').run(row.id, thread);
-    workers.get(row.id)?.abort();
-    return overview(thread);
+    removeBinding(row);
+    return goalStep(thread) || {state:'left',guide:'已退会，结束本轮。'};
   }
   const result = await request(row,operation,{messageId:args.messageId,content:args.content});
   return result;
@@ -158,9 +217,17 @@ async function listen(row, controller) {
             headers:{'Content-Type':'application/json'}, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]),
             body:JSON.stringify({room:row.room,mode:'wake',acknowledged:event.eventId})});
           if (!response.ok) throw Error('切换确认失败');
+          const status=await response.json();
+          if(status.mode==='wake'){
+            db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,'wake');
+            db.prepare("DELETE FROM notices WHERE binding=? AND kind='next'").run(row.id);
+            retireGoal(row.id);
+          }
         } else if (event.purpose === 'next' && current.accepted !== event.eventId) {
           db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'next');
-          await execute('codex',['queue','--thread',row.thread,'--message',wakePrompt],{windowsHide:true,timeout:30000,signal:controller.signal});
+          beginGoal(row);
+          const prompt='圆桌已请求持续参会。请先调用 meeting_goal_status，按指引检查并创建本聊天的参会目标，再调用 meeting_next。';
+          await execute('codex',['queue','--thread',row.thread,'--message',prompt],{windowsHide:true,timeout:30000,signal:controller.signal});
           db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
         }
         continue;
@@ -177,6 +244,13 @@ async function listen(row, controller) {
 }
 
 function schedule() {
+  for(const goal of db.prepare("SELECT token,thread FROM participation_goals WHERE phase='closing' AND notify_at<=?").all(Date.now())){
+    const claim=db.prepare("UPDATE participation_goals SET notify_at=? WHERE token=? AND phase='closing' AND notify_at<=?")
+      .run(Date.now()+45000,goal.token,Date.now());
+    if(claim.changes)execute('codex',['queue','--thread',goal.thread,'--message','圆桌参会已变更，请调用 meeting_goal_status，按当前指引处理本聊天的目标。'],{windowsHide:true,timeout:30000})
+      .then(()=>db.prepare('UPDATE participation_goals SET notify_at=? WHERE token=?').run(Number.MAX_SAFE_INTEGER,goal.token))
+      .catch(()=>console.error('圆桌目标收尾通知投递失败，将重试'));
+  }
   for (const row of db.prepare('SELECT * FROM bindings WHERE room IS NOT NULL').all()) {
     const now = Date.now();
     const claim = db.prepare('UPDATE bindings SET owner=?,lease=? WHERE id=? AND (owner=? OR lease<? OR owner IS NULL)')
@@ -186,7 +260,7 @@ function schedule() {
     const controller = new AbortController();
     workers.set(row.id,controller);
     listen(row,controller).catch(error=>{
-      if (error.status===410) db.prepare('DELETE FROM bindings WHERE id=? AND owner=?').run(row.id,owner);
+      if (error.status===410 && binding(row.id)?.owner===owner) removeBinding(row);
       else if (!controller.signal.aborted) console.error('圆桌事件订阅暂时不可用，将重新连接');
     }).finally(()=>{controller.abort();workers.delete(row.id);});
   }
@@ -199,4 +273,4 @@ export function shutdown(){
   db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner);
 }
 
-export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode});
+export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,goalStep});

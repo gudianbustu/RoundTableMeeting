@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export function panelWorkspace(db, {attend, act, overview, defaultMode}) {
+export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS preferences(thread TEXT PRIMARY KEY,site TEXT);
@@ -49,6 +49,8 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode}) {
     const saveSite=url=>db.prepare('INSERT OR REPLACE INTO preferences VALUES(?,?)').run(thread,url);
     const setProfile=id=>db.prepare('UPDATE sites SET identity=? WHERE url=?').run(id,site.url);
     const get=async(path,body)=>(await api(site,path,body)).value;
+    if(['join','create','join_account_by_code'].includes(op) && overview(thread).pluginBindings.length)
+      throw Error('当前聊天已入会，请先退会再换会议');
     switch(op) {
       case 'overview':break;
       case 'set_default_mode':
@@ -125,13 +127,13 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode}) {
         if(request.binding){
           if(!overview(thread).pluginBindings.some(row=>row.id===request.binding))throw Error('该请求已结束');
           const mode=overview(thread).pluginBindings.find(row=>row.id===request.binding)?.mode;
-          return {state:'joined',bindingId:request.binding,mode,guide:mode==='next'?'继续调用 meeting_next()。':'等待插件来信。'};
+          return {state:'joined',bindingId:request.binding,mode,guide:mode==='next'?'继续调用 meeting_next()。':'等待插件来信。',...goalStep(thread)};
         }
         const row=await attend(thread,request.link,JSON.parse(request.details).defaultMode);
         saveSite(request.site);
         db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,request.details);
         db.prepare("UPDATE join_requests SET binding=?,link='' WHERE id=?").run(row.id,a.requestId);
-        return {state:'joined',bindingId:row.id,mode:row.mode,guide:row.guide};
+        return {...row,state:'joined',bindingId:row.id};
       }
       case 'leave':await act(thread,'leave',{bindingId:a.bindingId||snapshot(thread).meeting?.bindingId});break;
       default:throw Error('未知面板操作');

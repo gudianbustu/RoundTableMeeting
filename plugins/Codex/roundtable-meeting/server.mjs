@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const resource = {
-  uri: 'ui://roundtable-meeting/0.3.7/panel.html',
+  uri: 'ui://roundtable-meeting/0.3.8/panel.html',
   name: '圆桌会议',
   mimeType: 'text/html;profile=mcp-app'
 };
@@ -21,6 +21,8 @@ const workspace = {
 const definitions = [
   ['confirm_join','确认用户刚在面板点击的入会请求，将服务端参会身份绑定到本聊天。',['requestId']],
   ['attend','使用完整邀请链接为当前聊天入会，随后由插件后台接收来信。',['link']],
+  ['goal_status','查询当前聊天待处理的圆桌目标指引。',[]],
+  ['goal_ack','读回宿主目标后回报本聊天的处理结果。outcome 为 owned、preserved 或 closed。',['token','outcome']],
   ['next','无参领取当前聊天的圆桌待办。按 guide 和 afterHandling 处理。来信唤醒无待办立即返回，持续参会最多等待30分钟。',[]],
   ['reply','回复当前聊天的会议待办。',['bindingId','messageId','content']],
   ['skip','跳过当前聊天的会议待办。',['bindingId','messageId']],
@@ -36,7 +38,7 @@ function failure(message) {
 async function dispatch(method, params, signal) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.7' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.8' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [panel, workspace, ...meetingTools] };
     case 'resources/list': return { resources: [resource] };
