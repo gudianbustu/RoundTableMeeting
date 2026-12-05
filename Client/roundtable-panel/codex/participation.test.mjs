@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,11 @@ import { syncBuiltinESMExports } from 'node:module';
 test('bindings and native goal instructions stay in the original chat across admission, switches and leave', async t => {
   const directory=mkdtempSync(join(tmpdir(),'rtm-goal-test-'));
   process.env.PLUGIN_DATA=directory;
+  const previousHome=process.env.CODEX_SQLITE_HOME;
+  process.env.CODEX_SQLITE_HOME=directory;
+  const host=new DatabaseSync(join(directory,'goals_1.sqlite'));
+  host.exec('CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY,objective TEXT,status TEXT)');
+  const setGoal=(thread,objective,status='active')=>host.prepare('INSERT OR REPLACE INTO thread_goals VALUES(?,?,?)').run(thread,objective,status);
   const queues=[], streams=new Map(), joins=[], reads=[];
   const execFile=childProcess.execFile;
   childProcess.execFile=(file,args,options,done)=>{
@@ -49,6 +55,10 @@ test('bindings and native goal instructions stay in the original chat across adm
     assert.equal((await act('A','next',{})).state,'goal_prepare');
     assert.equal(reads.length,0);
     await assert.rejects(ack('B',a,'owned'),/当前聊天没有/);
+    assert.equal((await ack('A',a,'owned')).state,'goal_prepare');
+    assert.equal((await act('A','next',{})).state,'goal_prepare');
+    assert.equal(reads.length,0);
+    setGoal('A',a.objective);
     await ack('A',a,'owned');
     await act('A','next',{});
     assert.deepEqual(reads,[first]);
@@ -58,13 +68,16 @@ test('bindings and native goal instructions stay in the original chat across adm
     const createB=await act('B','goal_status',{});
     assert.equal(createB.state,'goal_prepare');
     assert.notEqual(createB.objective,a.objective);
-    await ack('B',createB,'preserved');
+    setGoal('B','用户原目标');
+    await ack('B',createB,'owned');
     await act('B','next',{});
     streams.get(first)({state:'control',purpose:'wake',eventId:'wake-A'});
     await tick();
     const closeA=await act('A','next',{});
     assert.equal(closeA.state,'goal_closing');
     assert.equal(closeA.objective,a.objective);
+    assert.equal((await ack('A',closeA,'closed')).state,'goal_closing');
+    setGoal('A',a.objective,'complete');
     await ack('A',closeA,'closed');
     assert.equal((await act('A','next',{})).state,'idle');
     const left=await act('B','leave',{bindingId:b.id});
@@ -74,13 +87,19 @@ test('bindings and native goal instructions stay in the original chat across adm
     await act('A','leave',{bindingId:a.id});
     const rejoin=await attend('A',second,'next');
     assert.notEqual(rejoin.objective,a.objective);
+    setGoal('A',rejoin.objective);
     await ack('A',rejoin,'owned');
     await workspaceAction('A','leave',{bindingId:rejoin.id});
     assert.equal((await act('A','goal_status',{})).objective,rejoin.objective);
     assert.equal((await act('B','goal_status',{})).state,'ready');
+    setGoal('A','用户替换的目标');
     await ack('A',rejoin,'closed');
+    assert.equal((await act('A','goal_status',{})).state,'ready');
+    assert.deepEqual(host.prepare('SELECT objective,status FROM thread_goals ORDER BY thread_id').all().map(Object.values),[['用户替换的目标','active'],['用户原目标','active']]);
   } finally {
     shutdown();
+    host.close();
+    if(previousHome===undefined)delete process.env.CODEX_SQLITE_HOME;else process.env.CODEX_SQLITE_HOME=previousHome;
     childProcess.execFile=execFile;
     t.mock.restoreAll();
     syncBuiltinESMExports();

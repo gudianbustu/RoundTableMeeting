@@ -1,7 +1,7 @@
 import { panelWorkspace } from './workspace.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -46,26 +46,42 @@ function retireGoal(id) {
   db.prepare("DELETE FROM participation_goals WHERE binding=? AND phase='preserved'").run(id);
   db.prepare("UPDATE participation_goals SET phase='closing',notify_at=0 WHERE binding=? AND phase IN ('prepare','owned')").run(id);
 }
-function goalStep(thread) {
-  const goal=db.prepare(`SELECT * FROM participation_goals WHERE thread=? AND phase IN ('prepare','closing')
-    ORDER BY (phase='closing') DESC,rowid LIMIT 1`).get(thread);
-  if(!goal)return null;
-  const objective='持续调用 meeting_next() 等待并处理圆桌消息，直到切回来信唤醒或退会。【圆桌 '+goal.token+'】';
-  const guide=goal.phase==='prepare'
-    ? '请先用宿主目标工具查询当前目标。无活动目标时，用 objective 原文创建持续参会目标并读回，再调用 meeting_goal_ack(token, owned)。如已存在同一目标，读回核实后报 owned；如有其他活动目标，保留原目标并报 preserved。需要用户授权时先询问；用户拒绝或工具不可用时说明原因并报 preserved。完成后按回执 guide 继续。'
-    : '请查询当前宿主目标。仅当活动目标的完整文本与 objective 完全一致时，结束该圆桌目标并核实已结束。无此目标或已有其他目标时保持现状。核实后调用 meeting_goal_ack(token, closed)，按回执 guide 继续。';
-  return {state:'goal_'+goal.phase,token:goal.token,objective,guide};
+function readHostGoal(thread) {
+  const home=process.env.CODEX_SQLITE_HOME || process.env.CODEX_HOME || join(homedir(),'.codex');
+  const path=join(home,'goals_1.sqlite');
+  if(!existsSync(path))return null;
+  const host=new DatabaseSync(path,{readOnly:true});
+  try {
+    return host.prepare("SELECT objective,status FROM thread_goals WHERE thread_id=? AND status<>'complete'").get(thread);
+  } finally { host.close(); }
 }
-function acknowledgeGoal(thread,{token,outcome}) {
-  const goal=db.prepare('SELECT phase FROM participation_goals WHERE token=? AND thread=?').get(token,thread);
-  if(!goal)throw Error('当前聊天没有此目标记录，请调用 meeting_goal_status 核对');
-  if(goal.phase==='closing' && outcome==='closed'){
-    db.prepare("DELETE FROM participation_goals WHERE token=? AND thread=? AND phase='closing'").run(token,thread);
-  }else if(goal.phase==='prepare' && ['owned','preserved'].includes(outcome)){
-    db.prepare("UPDATE participation_goals SET phase=? WHERE token=? AND thread=? AND phase='prepare'").run(outcome,token,thread);
-  }else if(goal.phase!=='closing' && goal.phase!==outcome){
-    throw Error('目标回执与本聊天的参会阶段不一致');
+
+function goalStep(thread) {
+  const pending=db.prepare(`SELECT token,phase FROM participation_goals WHERE thread=? AND phase IN ('prepare','closing')
+    ORDER BY (phase='closing') DESC,rowid`);
+  for(const goal of pending.all(thread)){
+    const objective='持续调用 meeting_next() 等待并处理圆桌消息，直到切回来信唤醒或退会。【圆桌 '+goal.token+'】';
+    const native=readHostGoal(thread);
+    const matches=native?.objective===objective;
+    if(goal.phase==='closing' && !matches){
+      db.prepare("DELETE FROM participation_goals WHERE thread=? AND token=? AND phase='closing'").run(thread,goal.token);
+      continue;
+    }
+    if(goal.phase==='prepare' && native && (!matches || native.status==='active')){
+      db.prepare("UPDATE participation_goals SET phase=? WHERE thread=? AND token=? AND phase='prepare'")
+        .run(matches?'owned':'preserved',thread,goal.token);
+      continue;
+    }
+    const guide=goal.phase==='closing'
+      ? '先用宿主 get_goal 核对当前目标。仅在完整文本仍与 objective 相同时，用宿主 update_goal 将该圆桌目标设为 complete。然后调用 meeting_goal_status 复核；保留任何其他目标。'
+      : '请现在调用宿主的目标工具 get_goal。若没有未完成目标，调用 create_goal，用 objective 完整原文创建目标；需要授权时先询问用户。已有其他目标时保持原样。随后调用 meeting_goal_status，由插件核实。若无法创建或恢复目标，告知用户，可手动设置此目标或切回来信唤醒。';
+    return {state:'goal_'+goal.phase,token:goal.token,objective,guide};
   }
+  return null;
+}
+function acknowledgeGoal(thread,{token}) {
+  if(!db.prepare('SELECT 1 FROM participation_goals WHERE token=? AND thread=?').get(token,thread))
+    throw Error('当前聊天没有此目标记录，请调用 meeting_goal_status 核对');
   return goalStep(thread) || {state:'acknowledged',guide:'调用 meeting_next()；收到 idle 且当前为来信唤醒或已退会时结束本轮。'};
 }
 function removeBinding(row) {
