@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 2,
+  "id": "roundtable-meeting",
+  "name": "圆桌会议",
+  "version": "0.1.0",
+  "description": "把本地聊天绑定到圆桌会议，并在点名时唤醒。",
+  "engines": { "orca": ">=1.4.276" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [{ "id": "roundtable", "title": "圆桌会议", "icon": "agent", "entry": "panel/index.html" }],
+    "statusBarItems": [{ "id": "roundtable", "text": "圆桌", "tooltip": "圆桌会议" }],
+    "mcpServers": [{ "name": "roundtable-meeting", "command": "{{ORCA_NODE_PATH}}", "args": ["{{ORCA_MCP_PATH}}"], "env": {} }]
+  },
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "agent:read" }]
+}

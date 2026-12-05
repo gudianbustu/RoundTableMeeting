@@ -13,6 +13,7 @@ for(const target of ['DSH','ZCode','Antigravity']) {
   await mkdir(dest,{recursive:true});
   await cp(source,dest,{recursive:true});
   for(const name of ['participation.mjs','workspace.mjs','tools.mjs']) await cp(join(codex,name),join(dest,name));
+
   if(target==='DSH') {
     const panel=await readFile(join(root,'Client/roundtable-panel/src/panel.js'),'utf8');
     const shell=await readFile(join(source,'client.shell.js'),'utf8');
@@ -30,3 +31,22 @@ ${adapter}
   }
   console.log(target,dest);
 }
+async function buildOrca(){
+  const target='Orca';
+  const source=join(root,'plugins',target,'roundtable-meeting');
+  const dest=join(output,target,'roundtable-meeting');
+  await mkdir(dest,{recursive:true});
+  for(const dir of ['src','mcp','panel']) await cp(join(source,dir),join(dest,dir),{recursive:true});
+  for(const name of ['participation.mjs','workspace.mjs','tools.mjs']) await cp(join(codex,name),join(dest,name));
+  await cp(join(source,'src','host.mjs'),join(dest,'host.mjs'));
+  const panel=await readFile(join(root,'Client/roundtable-panel/src/panel.js'),'utf8');
+  const shell=await readFile(join(source,'panel/index.html'),'utf8');
+  const manifest=await readFile(join(source,'manifest.base.json'),'utf8');
+  const mcpPath=join(dest,'mcp','server.mjs').replaceAll('\\','/');
+  await write(join(dest,'panel/index.html'),shell.replace('/*__PANEL_SOURCE__*/',()=>panel.replace('export function mount','function mount')));
+  await write(join(dest,'orca-plugin.json'),manifest
+    .replace('{{ORCA_NODE_PATH}}',()=>process.execPath.replaceAll('\\','/'))
+    .replace('{{ORCA_MCP_PATH}}',()=>mcpPath));
+  console.log(target,dest);
+}
+await buildOrca();

@@ -22,7 +22,7 @@
 
 ### 本地安装与更新
 
-在仓库根目录执行 `node plugins/build-desktop.mjs`，产物位于 `.local/desktop-plugins`。两个包使用同一份面板源码，分别携带宿主适配器。持续参会使用宿主工具，退出后只清理当前聊天所属的圆桌目标。各项桌面实测以 004 验收表为准。
+在仓库根目录执行 `node plugins/build-desktop.mjs`，产物位于 `.local/desktop-plugins`。桌面包使用同一份面板源码，分别携带宿主适配器。持续参会使用宿主工具，退出后只清理当前聊天所属的圆桌目标。各项桌面实测以 004 验收表为准。
 
 - DSH 在桌面插件管理中加载本地目录 `.local/desktop-plugins/DSH/roundtable-meeting` 并启用。从聊天右侧栏打开圆桌会议。更新时重新构建并重启桌面端。
 - ZCode 在桌面插件市场添加本地目录 `.local/desktop-plugins/ZCode`，安装并启用 `roundtable-meeting@roundtable-desktop`。更新时重新构建，在同一个市场刷新并更新插件，重启 ZCode。首次使用按宿主界面授权会话投递。右侧栏负责用户操作，后台扩展负责关面板后的原会话唤醒。ZCode 4.1.2 重启后，有待处理点名时需先打开一次原聊天，以恢复宿主对该聊天的投递。插件会重试，用户无需再次入会或重新点名。
@@ -53,3 +53,14 @@
 ## Antigravity App 桌面插件
 
 在仓库根目录运行 `node plugins/build-desktop.mjs`。Antigravity 的安装源为 `.local/desktop-plugins/Antigravity/roundtable-meeting`，本机安装目录为 `~/.gemini/config/plugins/roundtable-meeting`。在宿主启用 `roundtable-meeting/meeting-wake` sidecar 后，它独立于侧栏接收通知，并借助宿主的 agentapi 投递到绑定的原聊天。已创建的聊天可从右侧栏 Plugins 菜单打开圆桌。
+## Orca 桌面插件
+
+1. `node plugins/build-desktop.mjs`
+2. `orca plugin validate .local/desktop-plugins/Orca/roundtable-meeting`
+3. `orca plugin dev load .local/desktop-plugins/Orca/roundtable-meeting --json`（或 `orca plugin install .local/desktop-plugins/Orca/roundtable-meeting`）；若返回 `approval_required`，用 `orca plugin dev load .local/desktop-plugins/Orca/roundtable-meeting --approve <fingerprint>`
+4. Settings → MCP servers → From plugins 启用 `roundtable-meeting`
+5. **新开**聊天（旧聊天不生效），调用 `meeting_*`
+6. 面板顶部选择聊天后走面板入会；或在聊天内调用 `meeting_attend`
+7. 点名后确认被唤醒并回帖
+
+MCP manifest 使用构建机 Node 与 MCP server 的绝对路径，避免依赖 PATH。面板无网络访问，圆桌 HTTP/SSE 都由 trusted-worker 完成。终端型 agent 不能被 `agent send` 投递。插件级 MCP 只对新开的聊天生效。

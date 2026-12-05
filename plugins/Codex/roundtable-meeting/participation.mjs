@@ -54,6 +54,7 @@ function retireGoal(id) {
   db.prepare("UPDATE participation_goals SET phase='closing',notify_at=0 WHERE binding=? AND phase IN ('prepare','owned')").run(id);
 }
 function goalStep(thread, bindingId=null) {
+  if (host.goals === false) return null;
   const pending=db.prepare(`SELECT token,phase FROM participation_goals WHERE thread=? AND phase IN ('prepare','closing')
     AND (? IS NULL OR binding=?) ORDER BY (phase='closing') DESC,rowid`);
   for(const goal of pending.all(thread,bindingId,bindingId)){
@@ -290,7 +291,7 @@ async function listen(row, controller) {
         } else if (event.purpose === 'next' && current.accepted !== event.eventId) {
           db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'next');
           beginGoal(row);
-          const prompt='圆桌已请求持续参会。请先调用 meeting_goal_status，按指引检查并创建本聊天的参会目标，再调用 meeting_next。';
+          const prompt=host.goals === false ? '圆桌已请求持续参会。请调用 meeting_next。' : '圆桌已请求持续参会。请先调用 meeting_goal_status，按指引检查并创建本聊天的参会目标，再调用 meeting_next。';
           await host.deliver(row.thread,prompt,controller.signal);
           db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
         }

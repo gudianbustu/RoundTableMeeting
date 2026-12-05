@@ -10,6 +10,7 @@ import { AuthGate, LoginPage, useAuthentication } from '@/features/authenticatio
 import { AuthenticatedLayout } from '../layouts/AuthenticatedLayout'
 import { UserManagementPage } from '@/features/userManagement'
 import { MeetingWorkspacePage } from '@/features/meetingWorkspace'
+import { PluginsPage } from '@/features/meetingWorkspace/pages/PluginsPage'
 
 function WelcomePage() {
   const navigate = useNavigate()
@@ -20,6 +21,7 @@ function WelcomePage() {
 /** 公共页面、认证页面和回退页面的浏览器路由树 */
 export const router = createBrowserRouter([
   { path: '/welcome', element: <WelcomePage /> },
+  { path: '/plugins', element: <PluginsPage /> },
   { path: '/register', element: <LoginPage registration /> },
   { path: '/login', element: <LoginPage /> },
   {

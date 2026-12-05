@@ -88,7 +88,7 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
     {copyState === 'manual' && <Input.TextArea aria-label="插件安装提示词" value={installPrompt} readOnly autoSize onFocus={e => e.target.select()} />}
     <div className="rt-invite-actions">
       <Flex align="center">
-        <Button type="link" href="/welcome#sec-plugins" target="_blank" rel="noopener noreferrer">圆桌插件 <ExportOutlined aria-hidden /></Button>
+        <Button type="link" href="/plugins" target="_blank" rel="noopener noreferrer">圆桌插件 <ExportOutlined aria-hidden /></Button>
         <Tooltip title={copyState === 'copied' ? '已复制' : '复制插件安装提示词'}>
           <Button type="text" size="small" aria-label="复制插件安装提示词"
             icon={copyState === 'copied' ? <CheckOutlined /> : <CopyOutlined />}

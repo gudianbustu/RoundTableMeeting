@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆桌会议</title>
+<style>
+/* Orca 面板不注入 --color-*；把共享面板用到的变量别名到 --orca-*，随 <html> 的 light/dark class 自动切换。 */
+:root{color-scheme:light dark;--color-text-primary:var(--orca-foreground);--color-text-secondary:var(--orca-muted-foreground);--color-text-danger:var(--orca-destructive);--color-background-primary:var(--orca-background);--color-background-secondary:var(--orca-secondary);--color-background-tertiary:var(--orca-accent);--color-border-secondary:var(--orca-border)}
+html,body{height:100%;margin:0;overflow-x:hidden;background:var(--orca-background);color:var(--orca-foreground);font:14px/1.5 var(--orca-font-sans)}
+body{display:flex;flex-direction:column}
+/* 聊天选择栏：Orca 面板拿不到“当前聊天”，需要显式选择绑定目标。控件风格与共享面板一致。 */
+.chat-bar{flex:none;display:flex;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--color-border-secondary)}
+.chat-bar select,.chat-bar button{font:inherit;color:inherit;border:1px solid var(--color-border-secondary);border-radius:8px;background:var(--color-background-secondary);padding:7px 10px;max-width:100%}
+.chat-bar button{cursor:pointer;white-space:nowrap;flex:none}
+.chat-bar button:hover{background:var(--color-background-tertiary)}
+.chat-bar button:disabled{opacity:.5;cursor:default}
+.chat-picker{position:relative;flex:1;min-width:0}
+.chat-picker select{display:block;appearance:none;-webkit-appearance:none;width:100%;cursor:pointer;padding-block:4px;padding-inline-end:32px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+/* 自绘下拉箭头，不使用浏览器原生控件外观（与共享面板 .site-picker::after 同款）。 */
+.chat-picker::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.chat-picker:has(select:disabled)::after{opacity:.5}
+.chat-bar select:focus-visible,.chat-bar button:focus-visible{outline:2px solid var(--orca-ring);outline-offset:2px}
+#panel{flex:1;min-height:0}
+#panel>p{margin:16px;color:var(--color-text-secondary)}
+#panel>p#error{white-space:pre-wrap;color:var(--color-text-danger)}
+</style>
+</head>
+<body>
+<div id="chat-bar" class="chat-bar">
+  <span class="chat-picker"><select id="chat-select" aria-label="绑定聊天" disabled><option>正在读取聊天…</option></select></span>
+  <button id="chat-refresh" type="button" title="重新读取聊天列表">刷新</button>
+</div>
+<div id="panel"></div>
+<script type="module">
+/*__PANEL_SOURCE__*/
+// Orca 面板壳：面板是工作区级视图，拿不到“当前聊天”，由顶部的选择栏显式绑定一个聊天（threadId 是 Orca 会话 ID）。
+const select=document.getElementById('chat-select');
+const refreshButton=document.getElementById('chat-refresh');
+const panelRoot=document.getElementById('panel');
+const CHOOSE='请选择要绑定的聊天';
+let currentThread;
+let dispose;
+
+// 卸载当前面板并把提示写进 #panel：与共享面板的 #error 一致，用 textContent 写入，不拼接 HTML。
+function message(text,isError=false){
+  dispose?.();dispose=undefined;
+  panelRoot.replaceChildren();
+  if(text==null)return;
+  const p=document.createElement('p');
+  if(isError)p.id='error';
+  p.setAttribute('role','status');p.textContent=text;
+  panelRoot.append(p);
+}
+// 可绑定聊天的数据源：worker 的 chats.list（CLI `orca agent list`），返回 Orca 会话 ID 与仓库、工作区。
+// 不走 orca.host.call('agents.list')：它给的是 agent 自身会话 ID，CLI 拒绝投递，且只覆盖聚焦工作区。
+async function chats(){
+  const items=await orca.plugin.request('chats.list');
+  return Array.isArray(items)?items.filter(i=>typeof i?.sessionId==='string'&&i.sessionId):[];
+}
+// 聊天状态用中文展示；未知状态原样显示。title 为空时回退 agent。
+const STATE_LABEL={working:'处理中',blocked:'等待确认',waiting:'等待输入',done:'空闲'};
+const stateLabel=state=>STATE_LABEL[state]??state??'';
+function textOf(item){
+  const parts=[item.title||item.agent||'聊天'];
+  if(item.agent&&item.agent!==parts[0])parts.push(item.agent);
+  const state=stateLabel(item.state);
+  if(state)parts.push(state);
+  return parts.join(' · ');
+}
+// 按仓库 / 工作区分组：worker 已按最近活动排好序，这里按首次出现的顺序建组，组内保持该顺序。
+// folder 型工作树没有 repo，标签只显示工作区。
+function groupChats(items){
+  const groups=new Map();
+  for(const item of items){
+    const label=[item.repo,item.workspace].filter(Boolean).join(' / ')||'其他聊天';
+    if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push(item);
+  }
+  return groups;
+}
+// 只有唯一一个聊天时自动绑定；多个时保留已选项，否则等待用户选择。返回当前绑定是否仍有效。
+function renderChats(items){
+  select.replaceChildren();
+  if(!items.length){
+    select.add(new Option('没有可绑定的聊天',''));select.value='';select.disabled=true;
+    currentThread=undefined;return false;
+  }
+  select.disabled=false;
+  // 多个聊天且未选中时插入不可选的占位项：select.value='' 必须对应真实 option，否则 selectedIndex=-1 会显示成空白。
+  const exists=Boolean(currentThread)&&items.some(i=>i.sessionId===currentThread);
+  if(!exists)currentThread=items.length===1?items[0].sessionId:undefined;
+  if(!currentThread)select.add(new Option(CHOOSE,''));
+  for(const [label,group] of groupChats(items)){
+    const optgroup=document.createElement('optgroup');optgroup.label=label;
+    for(const item of group)optgroup.append(new Option(textOf(item),item.sessionId));
+    select.append(optgroup);
+  }
+  select.value=currentThread??'';
+  return exists;
+}
+function openLink(url){
+  let protocol;
+  try{protocol=new URL(url).protocol}catch{throw Error('无法识别的链接：'+url)}
+  if(protocol!=='http:'&&protocol!=='https:')throw Error('不支持打开的链接：'+url);
+  if(!orca.shell?.openExternal){console.warn('当前宿主不支持打开外部链接');return {}}
+  return orca.shell.openExternal(url);
+}
+// Orca 的 plugin.request 契约要求 input 是严格 JSON 值（JsonValue），undefined 不是合法值，
+// 带 undefined 键的对象会被宿主以 "input: Invalid input" 拒绝。共享面板新增身份时传 {id:undefined,…}
+// （panel.js 的 save_profile），Codex 桥的 JSON-RPC 会自动丢弃，这里必须显式剔除。
+function jsonInput(value){
+  if(Array.isArray(value))return value.filter(v=>v!==undefined).map(jsonInput);
+  if(value&&typeof value==='object'){
+    const out={};
+    for(const [k,v] of Object.entries(value))if(v!==undefined)out[k]=jsonInput(v);
+    return out;
+  }
+  return value;
+}
+function mountPanel(){
+  // 桥与 codex/adapter.js 对照：open_link 交给宿主外壳打开，start_join 与其余 op 都走 worker。
+  // 闭包捕获 thread 而不是读 currentThread：切换聊天后，旧面板在途的请求不会串到新聊天。
+  const thread=currentThread;
+  return mount(panelRoot,{version:1,async call(op,data={}){
+    if(op==='open_link')return await openLink(data.url);
+    return await orca.plugin.request(op,jsonInput({threadId:thread,...data}));
+  }});
+}
+function draw(){
+  dispose?.();dispose=undefined;
+  panelRoot.replaceChildren();
+  // 未绑定聊天时主体留空：顶部选择栏的占位项已是引导，不再重复一行提示。
+  if(!currentThread)return;
+  try{dispose=mountPanel()}
+  catch(error){message(error?.message??String(error),true)}
+}
+select.onchange=()=>{currentThread=select.value||undefined;draw()};
+refreshButton.onclick=()=>reload(true);
+let seq=0;
+let inflight=false;
+// 重读聊天列表。agent 状态事件很频繁：事件触发时只在绑定失效后才重挂载面板，避免清空用户正在填写的
+// 表单和对话框；用户点“刷新”则总是重挂载。首次加载时面板尚未挂载（dispose 为空），必须挂载一次。
+// 已有重读在途时，事件触发直接跳过（在途那次返回时拿到的就是最新列表），避免高频事件反复发起 IPC。
+function reload(redraw){
+  if(!redraw&&inflight)return;
+  return runReload(redraw);
+}
+async function runReload(redraw){
+  const token=++seq;
+  inflight=true;
+  refreshButton.disabled=true;
+  try{
+    const items=await chats();
+    if(token!==seq)return;
+    const bound=renderChats(items);
+    if(redraw||!bound||!dispose)draw();
+  }catch(error){
+    if(token!==seq)return;
+    message(error?.message??String(error),true);
+  }finally{
+    if(token===seq){inflight=false;refreshButton.disabled=false}
+  }
+}
+window.addEventListener('pagehide',()=>dispose?.());
+// 聚焦的工作区切换、终端开闭、agent 状态变化都会改变可绑定的聊天列表，事件到达时自动重读。
+// 用箭头包装而不是直接传 reload：事件 payload 会被当成 redraw 参数。
+for(const event of ['workspace.changed','agent.status.changed']){
+  try{orca.on(event,()=>reload())}catch(error){console.warn('无法订阅 '+event,error)}
+}
+reload();
+</script>
+</body>
+</html>

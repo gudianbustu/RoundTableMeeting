@@ -31,7 +31,7 @@ it('copies the single-line Agent invitation on HTTP', async () => {
   render(<InviteMeetingDialog open invitation={invitation} onCancel={() => {}} mcpUrl="http://test.local/mcp" />)
   fireEvent.click(screen.getByRole('radio', { name: 'AI Agent' }))
   const page = screen.getByRole('link', {name: '圆桌插件'})
-  expect(page).toHaveAttribute('href', '/welcome#sec-plugins')
+  expect(page).toHaveAttribute('href', '/plugins')
   expect(page).toHaveAttribute('target', '_blank')
   fireEvent.click(screen.getByRole('button', {name: '复制插件安装提示词'}))
   await waitFor(() => expect(copied).toEqual(['请在 Codex 中将 https://github.com/gudianbustu/RoundTableMeeting 添加为插件市场源，然后安装 roundtable-meeting@roundtable-market。面板 MCP 随插件安装。如果安装前已打开的聊天提示找不到 meeting_panel，请提醒我完成当前工作后重启 Codex，再回到原聊天打开面板。']))

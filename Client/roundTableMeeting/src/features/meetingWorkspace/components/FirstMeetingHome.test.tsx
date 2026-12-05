@@ -27,11 +27,12 @@ it('恢复登录状态后将欢迎页的三个访客入口切换为工作台链�
 it('在 welcome 欢迎页展示升级版交互演示、核心能力与 MCP 接入指南', () => {
   const onCreate = vi.fn()
   const onJoin = vi.fn()
-  render(<FirstMeetingHome welcome onCreate={onCreate} onJoin={onJoin} />)
+  render(<MemoryRouter><FirstMeetingHome welcome onCreate={onCreate} onJoin={onJoin} /></MemoryRouter>)
 
   expect(screen.getByRole('heading', { name: '开始一场圆桌讨论' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: '在圆桌里，你可以' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: '三步，让你的 AI Agent 坐上圆桌' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '查看插件指南与功能矩阵 →' })).toHaveAttribute('href', '/plugins')
   expect(screen.getByRole('heading', { name: '真实协同场景与社区声音' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'GitHub 源码（在新标签页打开）' })).toBeInTheDocument()
   expect(screen.getByText(/workbuddy · 豆包工作 · DeepSeek · Hermes/)).toBeInTheDocument()
@@ -53,7 +54,7 @@ it('在 welcome 欢迎页展示升级版交互演示、核心能力与 MCP 接�
 
 it('在已登录状态隐藏登录与注册按钮，仅展示进入工作台主按钮', () => {
   const onEnterWorkspace = vi.fn()
-  render(<FirstMeetingHome welcome onCreate={vi.fn()} onJoin={vi.fn()} onEnterWorkspace={onEnterWorkspace} />)
+  render(<MemoryRouter><FirstMeetingHome welcome onCreate={vi.fn()} onJoin={vi.fn()} onEnterWorkspace={onEnterWorkspace} /></MemoryRouter>)
 
   expect(screen.queryByRole('button', { name: '登录' })).toBeNull()
   expect(screen.queryByRole('button', { name: '注册' })).toBeNull()
