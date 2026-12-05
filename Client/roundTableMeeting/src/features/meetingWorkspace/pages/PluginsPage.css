@@ -147,6 +147,15 @@
   text-decoration: underline;
 }
 
+/* 宿主有多种运行形态时（如 Orca 的聊天与终端），在名称下方标出插件生效范围。 */
+.plugins-matrix-harness-scope {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--rt-warning) 70%, var(--rt-text));
+}
+
 .plugins-cell-badge {
   display: inline-flex;
   align-items: center;
@@ -179,15 +188,33 @@
   color: #f2c478;
 }
 
+/* 说明按整行排列：两列窄栏会把一条说明挤成半句换行，看起来像布局错位。 */
 .plugins-matrix-footnotes {
   padding: 16px 20px;
   background: var(--rt-subtle);
   border-top: 1px solid var(--rt-border);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   font-size: 13px;
+  line-height: 1.7;
   color: var(--rt-secondary);
+}
+
+.plugins-matrix-footnotes > div {
+  position: relative;
+  padding-left: 14px;
+}
+
+.plugins-matrix-footnotes > div::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--rt-secondary) 45%, transparent);
 }
 
 .plugins-matrix-footnotes strong {
@@ -280,6 +307,35 @@
   border: 1px solid var(--rt-border);
   font-size: 13px;
   color: var(--rt-secondary);
+}
+
+/* 与普通说明区分：安装前置条件或可用范围受限时用警示块，避免用户误判为全形态可用。 */
+.plugins-guide-alert {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rt-warning) 45%, var(--rt-border));
+  background: color-mix(in srgb, var(--rt-warning) 10%, var(--rt-surface));
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--rt-secondary);
+}
+
+.plugins-guide-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-weight: 700;
+  color: var(--rt-text);
+}
+
+.plugins-guide-alert-title .anticon {
+  color: var(--rt-warning);
+}
+
+.plugins-guide-alert p {
+  margin: 0;
 }
 
 .plugins-prompt-box {

@@ -45,7 +45,7 @@
 
 ### 2.2 Orca 宿主适配
 
-Orca 1.4.290 采用 `trusted-worker` 常驻 worker 与原生 HTML 面板。面板是工作区级视图，`orca.panel` 不提供“当前聊天”；面板经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`（Orca 会话 ID，与 MCP 注入的 `ORCA_AGENT_SESSION_ID` 一致），按仓库与工作区分组列出 `kind=chat` 的聊天供选择。`agents.list` 返回的是 agent 自身会话 ID，不能用于投递，面板不使用。插件级 stdio MCP 只在新聊天启动时注入 `ORCA_AGENT_SESSION_ID`，旧聊天不会出现 `meeting_*` 工具。终端型 agent 不能被 `agent send` 投递。
+Orca 1.4.290 采用 `trusted-worker` 常驻 worker 与原生 HTML 面板。面板是工作区级视图，`orca.panel` 不提供“当前聊天”；面板经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`（Orca 会话 ID，与 MCP 注入的 `ORCA_AGENT_SESSION_ID` 一致），按仓库与工作区分组列出 `kind=chat` 的聊天供选择。`agents.list` 返回的是 agent 自身会话 ID，不能用于投递，面板不使用。插件级 stdio MCP 只在新聊天启动时注入 `ORCA_AGENT_SESSION_ID`，旧聊天不会出现 `meeting_*` 工具。终端型 agent 不能被 `agent send` 投递。插件指南页据此在 Orca 条目上标注“仅聊天方式”，说明终端会话既不会注入插件工具，也不能接收来信唤醒。
 
 MCP 进程优先使用 `ORCA_CLI_COMMAND` 投递，worker 进程从 `process.execPath` 推导桌面端 `resources/bin/orca`，删除 `ELECTRON_RUN_AS_NODE` 后用 `execFile` 执行 `agent send`。Orca 面板不注入 `--color-*` 主题变量，面板壳把共享面板用到的 `--color-*` 别名到 `--orca-*`，随 `<html>` 的 `light`/`dark` class 切换。Orca 没有 session goal API，宿主设置 `host.goals=false` 关闭目标流程，`readGoal` 不再被调用，agent 只会收到 `meeting_next` 指引。
 

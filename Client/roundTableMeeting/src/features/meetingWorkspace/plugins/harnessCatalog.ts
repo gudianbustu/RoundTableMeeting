@@ -10,6 +10,19 @@ export type HarnessCapabilityDefinition = {
   description: string
 }
 
+/**
+ * 宿主启动方式限制。部分宿主内可以同时运行聊天与终端两种形态的 Harness，
+ * 插件只在其中一种形态下生效，需要在页面上明确告知用户。
+ */
+export type HarnessLaunchRequirement = {
+  /** 功能矩阵与接入指南中使用的短标签，例如「仅聊天方式」。 */
+  tag: string
+  /** 提示块标题。 */
+  title: string
+  /** 提示块正文，说明可用范围与原因。 */
+  detail: string
+}
+
 /** 单款 Harness 插件的元数据、兼容矩阵与接入步骤。 */
 export type HarnessPluginEntry = {
   id: string
@@ -19,6 +32,7 @@ export type HarnessPluginEntry = {
   summary: string
   installPrompt: string
   installNote?: string
+  launchRequirement?: HarnessLaunchRequirement
   steps: readonly {
     title: string
     detail: string
@@ -96,6 +110,14 @@ const defaultOperationSteps = [
   },
 ] as const
 
+const orcaSteps = [
+  {
+    title: '在聊天中安装圆桌插件',
+    detail: '在 Orca 中新建聊天（chat）会话后，复制下方安装提示词发送给 Agent 完成插件安装；终端（terminal）会话不会注入插件工具，无法完成接入。',
+  },
+  ...defaultOperationSteps.slice(1),
+] as const
+
 const codexImage = {
   src: '/codex-meeting-panel.png',
   width: 690,
@@ -161,9 +183,14 @@ export const HARNESS_PLUGINS: readonly HarnessPluginEntry[] = [
     name: 'Orca',
     status: 'verified',
     statusLabel: '已验证',
-    summary: 'Orca 插件已通过入会、离会、参会模式切换、空闲会话唤醒及重启恢复唤醒全流程实测。',
+    summary: 'Orca 插件已通过入会、离会、参会模式切换、空闲会话唤醒及重启恢复唤醒全流程实测，结果均基于以聊天方式启动的 Harness。',
     installPrompt: pluginInstallPrompt,
-    steps: defaultOperationSteps,
+    launchRequirement: {
+      tag: '仅聊天方式',
+      title: '仅聊天方式启动的 Harness 支持插件',
+      detail: 'Orca 工作区可以同时运行聊天（chat）与终端（terminal）两种形态的 Harness。圆桌插件只在以聊天方式启动的 Harness 中生效：终端会话不会被注入插件工具，也不能接收来信唤醒。请在 Orca 中新建聊天后再安装并使用插件，上方功能矩阵的实测结论同样只适用于聊天方式。',
+    },
+    steps: orcaSteps,
     capabilities: {
       join: 'verified',
       leave: 'verified',

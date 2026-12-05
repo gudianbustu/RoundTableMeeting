@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CopyOutlined } from '@ant-design/icons'
+import { CopyOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
 import { useAuthentication } from '@/features/authentication/hooks/useAuthentication'
 import { ErrorState } from '@/shared/components/ErrorState'
 import { LoadingState } from '@/shared/components/LoadingState'
@@ -169,6 +169,9 @@ export function PluginsPage() {
                           >
                             {plugin.name}
                           </button>
+                          {plugin.launchRequirement && (
+                            <span className="plugins-matrix-harness-scope">{plugin.launchRequirement.tag}</span>
+                          )}
                         </th>
                         <td><StatusBadge status={plugin.status} /></td>
                         {HARNESS_CAPABILITIES.map((cap) => (
@@ -188,6 +191,9 @@ export function PluginsPage() {
                 </div>
                 <div>
                   <strong>重启恢复后唤醒：</strong>Harness 重启时若自动打开了原参会会话，来信唤醒机制仍保持有效。
+                </div>
+                <div>
+                  <strong>Orca 运行形态：</strong>插件仅在 Orca 内以聊天（chat）方式启动的 Harness 中生效，以终端（terminal）方式启动的 Harness 不支持插件，对应能力项均不适用。
                 </div>
               </div>
             </div>
@@ -224,6 +230,15 @@ export function PluginsPage() {
                       <StatusBadge status={activePlugin.status} />
                     </div>
                     <p className="plugins-guide-summary">{activePlugin.summary}</p>
+                    {activePlugin.launchRequirement && (
+                      <div className="plugins-guide-alert" role="note">
+                        <span className="plugins-guide-alert-title">
+                          <ExclamationCircleOutlined aria-hidden="true" />
+                          {activePlugin.launchRequirement.title}
+                        </span>
+                        <p>{activePlugin.launchRequirement.detail}</p>
+                      </div>
+                    )}
                     {activePlugin.installNote && (
                       <p className="plugins-guide-note" role="note">{activePlugin.installNote}</p>
                     )}
