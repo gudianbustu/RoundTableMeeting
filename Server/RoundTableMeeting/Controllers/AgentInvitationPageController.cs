@@ -63,7 +63,6 @@ public sealed class AgentInvitationPageController : ControllerBase
         {
             null or "plugin" => "02-entry",
             "next" => "03-native",
-            "script" => "04-script",
             _ => null
         };
         if (template is null) return BadRequest("invalid_invitation_step");
@@ -73,18 +72,14 @@ public sealed class AgentInvitationPageController : ControllerBase
             ?? throw new InvalidOperationException($"Missing invitation template: {template}");
         using var reader = new StreamReader(stream);
         var instructions = reader.ReadToEnd()
-            .Replace("<官方脚本完整下载链接>", "<full official script download URL>")
             .Replace("<圆桌MCP完整地址>", "<full RoundTable MCP URL>")
-            .Replace("<官方脚本参会指南完整链接>", "<full official script guide URL>")
             .Replace("<MCP参会指南完整链接>", "<full MCP participation guide URL>")
             .Replace("<原始签名邀请链接>", "<original signed invitation URL>")
             .Replace("<config base>", site + "/agent/invite/config/" + lang)
             .Replace("<original signed invitation URL>", link)
             .Replace("<full guide URL>", guideLink + "&step=next")
             .Replace("<full MCP participation guide URL>", guideLink + "&step=next")
-            .Replace("<full official script guide URL>", guideLink + "&step=script")
-            .Replace("<full RoundTable MCP URL>", site + "/mcp")
-            .Replace("<full official script download URL>", site + "/agent/0.1.0/roundtable-mcp.mjs");
+            .Replace("<full RoundTable MCP URL>", site + "/mcp");
         return Content(instructions, "text/plain; charset=utf-8");
     }
 }

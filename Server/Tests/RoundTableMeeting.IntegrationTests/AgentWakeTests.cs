@@ -29,12 +29,10 @@ public sealed class AgentWakeTests
         Assert.Contains("attend(link)", native);
         Assert.Contains(link, native);
         Assert.DoesNotContain("<", native);
-        Assert.Contains(link + "&step=script", entry);
         Assert.DoesNotContain("<", entry);
-        var script = await owner.GetStringAsync(link + "&step=script", ct);
-        Assert.Contains("roundtable-mcp.mjs meeting.json next", script);
-        Assert.Contains(link, script);
-        Assert.DoesNotContain("<", script);
+        Assert.Contains("If the user declines setup, end the join process", entry);
+        var chineseEntry = await owner.GetStringAsync(link + "&lang=zh", ct);
+        Assert.Contains("若用户拒绝配置，结束本次入会", chineseEntry);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(link + "&step=unknown", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync("/agent/invite?t=invalid&step=plugin", ct)).StatusCode);
 

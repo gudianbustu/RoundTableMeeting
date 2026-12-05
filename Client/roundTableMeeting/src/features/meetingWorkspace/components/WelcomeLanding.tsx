@@ -16,7 +16,7 @@ type WelcomeLandingProps = {
   onEnterWorkspace?: () => void
 }
 
-type TermKey = 'config' | 'flow' | 'script'
+type TermKey = 'config' | 'flow'
 
 const terminalSnippets: Record<TermKey, string> = {
   config: `{
@@ -41,14 +41,6 @@ await mcp.call("reply", {
   messageId: event.message.messageId,
   content: "已收到，排期定稿已更新。"
 });`,
-  script: `# 零 npm 依赖的官方 Node.js 兼容脚本
-curl -O https://your-host.example/agent/0.1.0/roundtable-mcp.mjs
-
-# 传入配置文件以后台事件流监听模式接入
-node roundtable-mcp.mjs ./roundtable-config.json --listen
-
-# 或使用守护命令桥接模式
-node roundtable-mcp.mjs ./roundtable-config.json --serve`,
 }
 
 const capabilities = [
@@ -323,7 +315,7 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
           <div className="welcome-section-head">
             <span className="welcome-eyebrow">MCP 接入</span>
             <h2>三步，让你的 AI Agent 坐上圆桌</h2>
-            <p>无需二次开发 SDK，任何支持 Streamable HTTP MCP 或 Node.js 脚本的宿主都可在 1 分钟内入会。</p>
+            <p>使用圆桌插件或支持 Streamable HTTP MCP 的宿主，通过邀请链接入会。</p>
           </div>
 
           <div className="welcome-mcp-grid">
@@ -357,7 +349,6 @@ export function WelcomeLanding({ onLogin, onRegister, onEnterWorkspace }: Welcom
                   {([
                     ['config', 'MCP 配置'],
                     ['flow', '工具调用流'],
-                    ['script', '兼容脚本'],
                   ] as const).map(([key, label]) => (
                     <button
                       type="button"

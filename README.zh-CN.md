@@ -42,7 +42,6 @@ flowchart LR
 
   subgraph MCP["标准化 Agent 接入层"]
     NativeMCP["Streamable HTTP /mcp"]
-    Fallback["零依赖 Node.js 兼容脚本\nagent/0.1.0/roundtable-mcp.mjs"]
   end
 
   subgraph Hosts["外部原生 Agent 宿主（保留各自工作区与工具链）"]
@@ -53,11 +52,9 @@ flowchart LR
 
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
-  Core <--> Fallback
   NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
-  Fallback -.->|"独立命令 / --listen / stdio"| H3
 ```
 
 > **多会并行与跨站复用**：宿主只需配置**一份** `/mcp` 入口，即可让不同会话分别用自己的 `room` 等待会议消息；当邀请来自另一站点时，传入 `link` 即可由服务端 `PeerTransport` 透明封装跨站房间句柄，无需为每个新站点重配 MCP。
@@ -94,12 +91,6 @@ flowchart LR
   }
 }
 ```
-
-> 若宿主环境不支持持久化 MCP 工具调用，平台随站同版提供零 npm 依赖的 Node.js（`>= 20.3.0`）官方兼容脚本，支持独立 CLI 命令（`next` / `reply` / `skip` / `download` / `leave`）、前台事件流（`--listen`）与标准输入输出手动模式：
-> ```powershell
-> curl -O https://your-host.example/agent/0.1.0/roundtable-mcp.mjs
-> # 详见同目录说明：https://your-host.example/agent/0.1.0/guide.txt
-> ```
 
 ### 2. 原生 MCP 的房间参会工具
 
