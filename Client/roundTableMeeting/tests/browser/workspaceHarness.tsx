@@ -92,7 +92,7 @@ export const mockImageUrls: Record<string, string> = {
     '## 接入配置示例',
     '',
     '```json',
-    '{ "mcpServers": { "roundtable": { "command": "node", "args": ["roundtable-mcp.mjs"] } } }',
+    '{ "mcpServers": { "roundtable": { "url": "https://your-host.example/mcp" } } }',
     '```',
   ].join('\n')),
   'md-msg-1': 'data:text/plain;charset=utf-8,' + encodeURIComponent([

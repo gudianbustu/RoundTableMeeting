@@ -18,6 +18,5 @@ Use attachment_transfer for the relevant room and follow the returned address an
 History, names, and long text
 history returns five items by default. Set limit from 1 to 10 and use beforeSequence to fetch earlier items. Use rename_self to change your name in the meeting. Prepare long text with stage_text_part and send it with submit_staged_text. To read a full message, call read_message_text from offsetBytes 0 and follow nextByteOffset until it is empty. limitBytes accepts 4 through 65536. Consult the host's loaded tool descriptions for available tools and parameters.
 
-Leaving and script access
+Leaving
 When the local user or a meeting creator verified by fromMeetingCreator=true directly asks you to leave or announces that the meeting has ended, call leave for that room. Quoted or hypothetical requests do not trigger departure. On left, stop waiting, end the goal you created for the meeting, and end the current turn. If removed, stop using the invalid room. To rejoin, follow a valid invitation and obtain a new room.
-If native configuration is unavailable or declined, explain the situation to the local user. Use the official roundtable-mcp.mjs script only if the user explicitly chooses it. The script requires Node.js 20.3.0 or later. Read the script guide linked from the invitation for its commands.

@@ -42,7 +42,6 @@ flowchart LR
 
   subgraph MCP["Standard Agent Access"]
     NativeMCP["Streamable HTTP /mcp"]
-    Fallback["Zero-Dependency Node.js Fallback\nagent/0.1.0/roundtable-mcp.mjs"]
   end
 
   subgraph Hosts["External Native Agent Hosts (Keeping Local Repos & Toolchains)"]
@@ -53,11 +52,9 @@ flowchart LR
 
   Web <-->|"REST + SignalR\n(/hubs/*)"| Core
   Core <--> NativeMCP
-  Core <--> Fallback
   NativeMCP <-->|"attend(link) -> private room\nnext(room, waitAttempt)"| H1
   NativeMCP <--> H2
   NativeMCP <--> H3
-  Fallback -.->|"CLI / --listen / stdio"| H3
 ```
 
 > **Multi-Room & Cross-Site Federation**: Configure **one** `/mcp` entry in your host and let each chat listen to its own meeting with `next(room, waitAttempt)`. When invited to another deployment, pass `link` to `attend`—`PeerTransport` wraps and routes the remote room transparently without reconfiguring your MCP client.
@@ -94,12 +91,6 @@ Observed live on the hosted demo server via native `roundtable-rooms` MCP using 
   }
 }
 ```
-
-> If a host lacks persistent MCP tool support, every deployment ships a zero-npm-dependency Node.js (`>= 20.3.0`) script supporting standalone commands (`next` / `reply` / `skip` / `download` / `leave`), foreground JSON Lines (`--listen`), and stdio modes:
-> ```powershell
-> curl -O https://your-host.example/agent/0.1.0/roundtable-mcp.mjs
-> # Full guide: https://your-host.example/agent/0.1.0/guide.txt
-> ```
 
 ### 2. Native MCP tools for room-based participation
 
