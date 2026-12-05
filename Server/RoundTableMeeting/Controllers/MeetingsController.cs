@@ -62,6 +62,17 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
         };
     }
 
+    /// <summary>移动当前账号目录中的会议。</summary>
+    /// <param name="meetingId">要移动的会议。</param>
+    /// <param name="request">目标会议与移动方向。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>移动会议的操作结果。</returns>
+    [HttpPost("{meetingId:guid}/order")]
+    [RequireBrowserOrigin(true)]
+    public async Task<IActionResult> Move(Guid meetingId, MoveMeetingRequest request, CancellationToken ct) =>
+        await service.MoveMeetingAsync(meetingId, request.TargetId, request.After, ct)
+            ? NoContent() : ApiProblemDetailsWriter.CreateResult(HttpContext, 404, "meeting_not_found");
+
     /// <summary>列出可访问的条目。</summary>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <param name="view">可见记录。</param>

@@ -164,8 +164,9 @@ public sealed class AttachmentTests
         var delete = await Body(await Post(a, $"/api/meetings/{id}/deletion", new { confirmationName = "Files", operationId = Guid.NewGuid() }), HttpStatusCode.Accepted);
         for (var i = 0; i < 100; i++)
         {
-            var status = await a.GetFromJsonAsync<JsonElement>(delete.GetProperty("statusUrl").GetString(), cancellationToken: TestContext.Current.CancellationToken);
-            if (status.GetProperty("status").GetString() == "deleted") break;
+            using var status = await a.GetAsync(delete.GetProperty("statusUrl").GetString(), cancellationToken: TestContext.Current.CancellationToken);
+            if (status.StatusCode == HttpStatusCode.NotFound) break;
+            status.EnsureSuccessStatusCode();
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(factory.DatabasePath)!, "attachments", id.ToString("N"))));

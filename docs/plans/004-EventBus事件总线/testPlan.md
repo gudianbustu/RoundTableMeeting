@@ -28,7 +28,7 @@ Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQL
 | 011 会议信息 | 会议页获得资料，账号订阅同时更新列表；重新进入读取已确认名称。核对 [管理事件浏览器用例](../../../Client/roundTableMeeting/tests/e2e/meetingManagementEvents.spec.ts) 中的独立列表、详情和页面标题。 |
 | 012 显示名称 | 真人和 Agent 共用改名入口，实际变化才登记名单刷新。核对 [改名与身份](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingNicknameTests.cs) 及管理事件浏览器用例。 |
 | 013 在线状态 | 真人按账号最后一条连接的宽限期发布，Agent 按有效连接和租约发布。网页在重连后恢复在线快照。核对 [账号跨会议和多连接](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanAccountPresenceTests.cs) 及 [MCP 在线状态](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpPresenceTests.cs)。 |
-| 014 删除 | 删除中和完成分别投递；消息及名单清理后，已登记的账号页面仍可领取终止结果。核对 [离线补投与删除屏障](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingMembershipLifecycleTests.cs) 和管理事件浏览器用例。 |
+| 014 删除 | 删除中登记账号通知，提交物理删除后通知在线页面；离线页面重连读取当前目录，旧操作与凭证查询返回 404。核对 [离线补投与删除屏障](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingMembershipLifecycleTests.cs) 和管理事件浏览器用例。 |
 | 015 Agent 活动 | 服务端按当事人身份分别保存公开与私聊的状态、描述和修订号。状态没有会话待办。核对 [受众、超时与私聊隔离](../../../Server/Tests/RoundTableMeeting.IntegrationTests/AgentActivityInferenceAndPrivacyTests.cs) 及 [网页胶囊和列表](../../../Client/roundTableMeeting/tests/e2e/agentActivityStatus.spec.ts)。 |
 
 ### 本地端到端验收
@@ -96,3 +96,14 @@ Codex 桌面 0.3.7 已实测。已登录的本地账号在原 GPT-5.6 Luna 低�
 | 退会清理 | A 退会后无宿主目标。B 退会后，其用户目标仍为 `active`，由测试负责人另行发送结束口令。两场服务端成员均为 `left`，本地两个聊天的绑定和插件目标记录均已清空。 |
 
 本轮验证面板数据接口。桌面面板逐项点击、浏览器按钮点击及 30 分钟空闲超时不在本轮复测范围。
+
+### 面板退会与原聊天收尾（Codex 插件 0.3.13）
+
+2026-12-05，在本地「插件验收会议」使用同一个 GPT-5.6 Luna 低推理聊天，分别以持续参会和来信唤醒模式入会。两次都从桌面面板点击「退出会议」，从自动化开始点击时计时，时间为北京时间。
+
+| 模式 | 点击前 | 点击后与计时结果 |
+| --- | --- | --- |
+| 持续参会 | 服务端成员为 `Joined`，模式为 `next`。原聊天正在等待 `meeting_next()`，本次圆桌目标为活动状态。 | 12:41:01.802 开始点击，等待中的工具调用在 0.27 秒内完成。原聊天核对并结束本次圆桌目标，于 12:41:08.378 结束原轮次，端到端约 **6.58 秒**。未额外排入收尾提示。 |
+| 来信唤醒 | 服务端成员为 `Joined`，模式为 `wake`。入会轮次已结束，无前台等待和活动目标。 | 12:41:49.529 开始点击，12:41:50.188 截图时面板已返回会议列表，原聊天保持空闲。端到端 **不超过 0.66 秒**，该上限包含截图等待。 |
+
+两次均核对了服务端成员状态为 `Left`、模式已清空，插件本地对应绑定和目标记录均已清除。服务端提交与本地解绑的独立耗时未分别采样。

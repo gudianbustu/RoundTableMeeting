@@ -11,10 +11,19 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="hub">账号通知的网页传输。</param>
 /// <param name="logger">记录可重试的交付故障。</param>
 public sealed class AccountEventDispatcher(IServiceScopeFactory scopes, IHubContext<MentionNotificationHub> hub,
-    ILogger<AccountEventDispatcher> logger) : BackgroundService
+    ILogger<AccountEventDispatcher> logger) : BackgroundService, IEventPublisher<MeetingRemoved>
 {
     private readonly ConcurrentDictionary<string, AccountPageBinding> bindings = new();
     private readonly Dictionary<string, (Guid Id, long At)> lastSent = [];
+
+    private readonly ConcurrentQueue<(AccountPageBinding Page, Guid Meeting)> removals = new();
+
+    /// <inheritdoc/>
+    public void Publish(MeetingRemoved fact)
+    {
+        foreach (var page in bindings.Values)
+            if (fact.Accounts.Contains(page.UserId)) removals.Enqueue((page, fact.MeetingId));
+    }
 
     internal void Attach(AccountPageBinding binding) => bindings[binding.ConnectionId] = binding;
     internal void Detach(string connection) => bindings.TryRemove(connection, out _);
@@ -25,6 +34,15 @@ public sealed class AccountEventDispatcher(IServiceScopeFactory scopes, IHubCont
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            while (removals.TryDequeue(out var notice))
+            {
+                if (bindings.GetValueOrDefault(notice.Page.ConnectionId) != notice.Page) continue;
+                try { await hub.Clients.Client(notice.Page.ConnectionId).SendAsync("meetingRemoved", notice.Meeting, stoppingToken); }
+                catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogWarning("Online deletion notification failed ({ErrorType})", error.GetType().Name);
+                }
+            }
             foreach (var key in lastSent.Keys.Where(k => !bindings.ContainsKey(k)).ToArray()) lastSent.Remove(key);
             foreach (var page in bindings.Values)
             {

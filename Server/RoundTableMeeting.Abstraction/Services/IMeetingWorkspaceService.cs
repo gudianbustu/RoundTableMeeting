@@ -34,6 +34,13 @@ public interface IMeetingWorkspaceService
     /// <param name="history">是否查询历史会议。</param>
     /// <returns>与当前用户相关的会议摘要列表。</returns>
     Task<IReadOnlyList<MeetingListItemDto>> ListAsync(CancellationToken cancellationToken = default, bool history = false);
+    /// <summary>保存当前账号的相对会议顺序。</summary>
+    /// <param name="meetingId">要移动的会议。</param>
+    /// <param name="targetId">参照会议。</param>
+    /// <param name="after">是否排在参照会议之后。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>移动会议的操作结果。</returns>
+    Task<bool> MoveMeetingAsync(Guid meetingId, Guid targetId, bool after, CancellationToken ct);
     /// <summary>获取当前用户有权访问的会议详情。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>

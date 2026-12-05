@@ -54,7 +54,8 @@ public sealed class MeetingCleanupRepository(RoundTableMeetingDbContext dbContex
     public async Task PurgeMessagesAsync(Guid meetingId, CancellationToken ct)
     {
         RequireTransaction();
-        await dbContext.Set<AccountEventTarget>().Where(e => e.MeetingId == meetingId && e.Type != "SetMeetingAvailability")
+        await dbContext.Set<MeetingLifecycleProof>().Where(p => p.MeetingId == meetingId).ExecuteDeleteAsync(ct);
+        await dbContext.Set<AccountEventTarget>().Where(e => e.MeetingId == meetingId)
             .ExecuteDeleteAsync(ct);
         await dbContext.MessageEventDeliveries
             .Where(delivery => dbContext.MessageAppendedEvents.Any(evt => evt.ID == delivery.EventId && evt.MeetingId == meetingId))

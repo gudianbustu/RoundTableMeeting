@@ -26,7 +26,10 @@ function connect() {
           if (!(error instanceof Error) || !error.message.includes('invalid_subscription') || index === candidates.length - 1) throw error
         }
       }
-      if (!stopped) listeners.forEach(listener => listener.connected?.())
+      if (!stopped) {
+        window.dispatchEvent(new Event('roundtable:directory-connected'))
+        listeners.forEach(listener => listener.connected?.())
+      }
     } catch {
       if (!stopped) await hub.stop()
     }
@@ -35,6 +38,7 @@ function connect() {
     if (!stopped && !retry) retry = setTimeout(() => { retry = undefined; start() }, 5000)
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
+  hub.on('meetingRemoved', (id: string) => { if (!stopped) window.dispatchEvent(new CustomEvent('roundtable:availability', { detail: id })) })
   hub.on('accountEvent', async (value: Notice) => {
     if (stopped || !value?.eventId || !value.meetingId || value.deliveryGeneration !== hub.connectionId) return
     if (lastApplied !== value.eventId) {

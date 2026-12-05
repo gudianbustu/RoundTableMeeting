@@ -49,6 +49,17 @@ function workspace(op,a){
       const list=collection(profiles),p=list.find(x=>x.id===a.id)||{id:crypto.randomUUID()};
       Object.assign(p,{name:a.name,avatar:a.avatar,image:a.avatar});if(!list.includes(p))list.push(p);defaults.set(site.url,p.id);break;
     }
+    case 'move_meeting':{
+      const list=meetingList(),from=list.findIndex(m=>m.meetingId===a.id);
+      const [m]=list.splice(from,1);list.splice(list.findIndex(m=>m.meetingId===a.targetId)+(a.after?1:0),0,m);break;
+    }
+    case 'move_profile':{
+      const list=collection(profiles),from=list.findIndex(p=>p.id===a.id);
+      if(from<0||!list.some(p=>p.id===a.targetId)||a.id===a.targetId)throw Error('身份列表已变化');
+      const [profile]=list.splice(from,1);
+      list.splice(list.findIndex(p=>p.id===a.targetId)+(a.after?1:0),0,profile);
+      break;
+    }
     case 'remove_profile':profiles.set(site.url,collection(profiles).filter(x=>x.id!==a.id));break;
     case 'select_profile':defaults.set(site.url,a.id);break;
     case 'create':{const id=crypto.randomUUID();meetingList().push({meetingId:id,name:a.name,freeDiscussion:a.mode==='free'});return {meetingId:id}}

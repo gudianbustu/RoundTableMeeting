@@ -16,7 +16,7 @@ function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HT
 }
 
 /** 在会议间切换，显示未读数并支持调整当前会议顺序，以及重新加入或隐藏历史会议。 */
-export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
+export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { onOrderRefresh?: () => void; orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const [historyExpanded, setHistoryExpanded] = useState(false)
@@ -29,7 +29,7 @@ export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, his
   }, [historyExpanded])
   const [infoId, setInfoId] = useState<string>()
   const [menuId, setMenuId] = useState<string>()
-  const { ordered, move } = useMeetingOrder(meetings, orderOwner)
+  const { ordered, move, orderError } = useMeetingOrder(meetings, onOrderRefresh)
   const activate = (id: string) => { if (selectedId !== id) onSelect(id) }
   const renderList = (rows: MeetingListItem[], history: boolean) => loading ? <Flex vertical gap="small"><Skeleton active paragraph={{ rows: 1 }} title={false} /><Skeleton active paragraph={{ rows: 1 }} title={false} /></Flex> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={history ? '暂无历史会议' : query ? '没有匹配的会议' : '还没有会议'} /> : renderRows(rows, history)
   const renderRows = (rows: MeetingListItem[], history: boolean) => {
@@ -82,6 +82,7 @@ export function MeetingNavigation({ orderOwner, unreadCounts = {}, meetings, his
         <Button className="meeting-add-trigger" aria-label="加入或创建会议" icon={<PlusOutlined />} />
       </Dropdown>
     </div>}
+    {orderError && <span role="alert">{orderError}</span>}
     <div className="meeting-navigation-scroll" data-sort-viewport>{renderList(query ? ordered.filter(meeting => meeting.name.toLocaleLowerCase().includes(query)) : ordered, !historyMeetings && view === 'history')}</div>
     {historyMeetings && <div className={'meeting-navigation-history' + (historyExpanded ? ' is-expanded' : '') + (historyScrollable ? ' is-scrollable' : '')}>
       <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => { setHistoryScrollable(!historyExpanded && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)); setHistoryExpanded(!historyExpanded) }}>

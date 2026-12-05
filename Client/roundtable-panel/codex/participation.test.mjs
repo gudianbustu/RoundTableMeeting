@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { promisify } from 'node:util';
+const runNode=promisify(childProcess.execFile);
 
 test('bindings and native goal instructions stay in the original chat across admission, switches and leave', async t => {
   const directory=mkdtempSync(join(tmpdir(),'rtm-goal-test-'));
@@ -17,6 +19,7 @@ test('bindings and native goal instructions stay in the original chat across adm
   host.exec('CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY,objective TEXT,status TEXT)');
   const setGoal=(thread,objective,status='active')=>host.prepare('INSERT OR REPLACE INTO thread_goals VALUES(?,?,?)').run(thread,objective,status);
   const queues=[], streams=new Map(), joins=[], reads=[];
+  let holdNext=false;
   const execFile=childProcess.execFile;
   childProcess.execFile=(file,args,options,done)=>{
     queues.push(args);
@@ -37,7 +40,13 @@ test('bindings and native goal instructions stay in the original chat across adm
         options.signal.addEventListener('abort',()=>controller.close(),{once:true});
       }
     }));
-    if(operation==='next'){reads.push(body.room);return Response.json({state:'idle'});}
+    if(operation==='next'){
+      reads.push(body.room);
+      if(holdNext)return new Response(new ReadableStream({
+        start(controller){options.signal.addEventListener('abort',()=>controller.error(options.signal.reason),{once:true});}
+      }));
+      return Response.json({state:'idle'});
+    }
     if(operation==='leave')return Response.json({state:'left'});
     throw Error(operation);
   });
@@ -89,13 +98,46 @@ test('bindings and native goal instructions stay in the original chat across adm
     assert.notEqual(rejoin.objective,a.objective);
     setGoal('A',rejoin.objective);
     await ack('A',rejoin,'owned');
-    await workspaceAction('A','leave',{bindingId:rejoin.id});
+    holdNext=true;
+    const waiting=act('A','next',{});
+    const independent=await attend('B',first,'next');
+    const stopB=new AbortController();
+    const waitingB=act('B','next',{},stopB.signal);
+    const moduleUrl=new URL('../../../plugins/Codex/roundtable-meeting/participation.mjs',import.meta.url).href;
+    const panelLeave=async status=>runNode(process.execPath,['--input-type=module','-e',`
+      globalThis.fetch=async()=>new Response(null,{status:${status}});
+      const {workspaceAction,shutdown}=await import(${JSON.stringify(moduleUrl)});
+      try {await workspaceAction('A','leave',{bindingId:${JSON.stringify(rejoin.id)}});}
+      finally {shutdown();}
+    `],{timeout:5000});
+    await assert.rejects(panelLeave(503),/503/);
+    assert.equal((await workspaceAction('A','overview')).meeting.bindingId,rejoin.id);
+    await panelLeave(204);
+    const departure=await Promise.race([waiting,new Promise((_,reject)=>setTimeout(()=>reject(Error('next still waiting')),2000).unref())]);
+    assert.equal(departure.state,'left');
+    assert.equal(departure.bindingId,rejoin.id);
+    assert.equal(departure.objective,rejoin.objective);
+    const audit=new DatabaseSync(join(directory,'bindings.sqlite'));
+    assert.equal(audit.prepare('SELECT notify_at FROM participation_goals WHERE token=?').get(rejoin.token).notify_at,Number.MAX_SAFE_INTEGER);
+    assert.deepEqual(audit.prepare('SELECT binding FROM binding_operations').all().map(row=>row.binding),[independent.id]);
+    stopB.abort();
+    await assert.rejects(waitingB,{name:'AbortError'});
+    assert.equal(audit.prepare('SELECT count(*) AS n FROM binding_operations').get().n,0);
+    await workspaceAction('B','leave',{bindingId:independent.id});
+    audit.close();
     assert.equal((await act('A','goal_status',{})).objective,rejoin.objective);
     assert.equal((await act('B','goal_status',{})).state,'ready');
     setGoal('A','用户替换的目标');
     await ack('A',rejoin,'closed');
     assert.equal((await act('A','goal_status',{})).state,'ready');
     assert.deepEqual(host.prepare('SELECT objective,status FROM thread_goals ORDER BY thread_id').all().map(Object.values),[['用户替换的目标','active'],['用户原目标','active']]);
+    const other=await attend('C',first,'next');
+    setGoal('C',other.objective);
+    await act('C','goal_status',{});
+    await workspaceAction('C','leave',{bindingId:other.id});
+    await attend('D',second,'wake'); // Admission also runs the notification scheduler.
+    assert.equal(queues.filter(args=>args[2]==='C').length,1);
+    assert.equal(queues.filter(args=>args[2]==='A').length,0);
   } finally {
     shutdown();
     host.close();

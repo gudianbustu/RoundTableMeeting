@@ -101,7 +101,17 @@ export function useMeetingWorkspace() {
     if (!preserveCurrent) { setDetails(undefined); setDetailLoading(true) }
     return requestDetails(id)
   }, [requestDetails])
-  useEffect(() => { void requestList(); return () => listController.current?.abort() }, [requestList])
+  useEffect(() => {
+    const reload = () => { void requestList() }
+    reload()
+    const reconnected = () => {
+      reload()
+      if (activeRoute.current) void requestDetails(activeRoute.current)
+    }
+    window.addEventListener('roundtable:directory-connected', reconnected)
+    window.addEventListener('focus', reload)
+    return () => { window.removeEventListener('roundtable:directory-connected', reconnected); window.removeEventListener('focus', reload); listController.current?.abort() }
+  }, [requestList, requestDetails])
   const detailKey = JSON.stringify([routeId, view])
   const [lastDetailKey, setLastDetailKey] = useState(detailKey)
   if (lastDetailKey !== detailKey) {
@@ -285,5 +295,5 @@ export function useMeetingWorkspace() {
     }
   }, [handleMeetingUnavailable, requestList])
 
-  return { lists, listReady, listError, view, setView, updateHistory, leave, membershipChanged, meetings, selectedId: routeId, details, invitation, loading, detailLoading, error, joinError, preview, previewLoading, operationLoading, createSucceeded, joinSucceeded, select, refresh, refreshDetails, create, previewCode, clearJoin, join, remove, handleMeetingUnavailable, clearError: () => setError(undefined) }
+  return { lists, listReady, listError, view, setView, updateHistory, leave, membershipChanged, meetings, selectedId: routeId, details, invitation, loading, detailLoading, error, joinError, preview, previewLoading, operationLoading, createSucceeded, joinSucceeded, select, refresh, refreshList: requestList, refreshDetails, create, previewCode, clearJoin, join, remove, handleMeetingUnavailable, clearError: () => setError(undefined) }
 }

@@ -167,7 +167,7 @@ public sealed class AuthenticationContractTests
     }
 
     [Fact]
-    public async Task CookieExpiresAfterEightHoursUsingManualTimeProvider()
+    public async Task CookieRenewsAfterHalfItsLifetimeAndExpiresAfterAnIdleDay()
     {
         using var factory = new TestApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
@@ -176,7 +176,22 @@ public sealed class AuthenticationContractTests
         login.Content = JsonContent.Create(new { username = "alice", password = "test-password-alice" });
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(login, TestContext.Current.CancellationToken)).StatusCode);
 
-        factory.ManualTimeProvider.Advance(TimeSpan.FromHours(8).Add(TimeSpan.FromSeconds(1)));
+        var ct = TestContext.Current.CancellationToken;
+        factory.ManualTimeProvider.Advance(TimeSpan.FromHours(11));
+        using var early = await client.GetAsync("/api/auth/me", ct);
+        Assert.Equal(HttpStatusCode.OK, early.StatusCode);
+        Assert.False(early.Headers.Contains("Set-Cookie"));
+
+        factory.ManualTimeProvider.Advance(TimeSpan.FromHours(2));
+        using var renewed = await client.GetAsync("/api/auth/me", ct);
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        Assert.Contains(renewed.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("RoundTableMeeting.Auth=", StringComparison.Ordinal));
+
+        factory.ManualTimeProvider.Advance(TimeSpan.FromHours(13));
+        using var beyondOriginalExpiry = await client.GetAsync("/api/auth/me", ct);
+        Assert.Equal(HttpStatusCode.OK, beyondOriginalExpiry.StatusCode);
+
+        factory.ManualTimeProvider.Advance(TimeSpan.FromHours(24).Add(TimeSpan.FromSeconds(1)));
 
         var response = await client.GetAsync("/api/auth/me", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

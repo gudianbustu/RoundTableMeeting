@@ -1,20 +1,16 @@
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { useMeetingOrder } from './useMeetingOrder'
 
 const meetings = ['a', 'b', 'c'].map(meetingId => ({ meetingId, name: meetingId, myDisplayName: '', isCreator: false }))
-afterEach(() => localStorage.clear())
+afterEach(() => vi.unstubAllGlobals())
 
-it('persists order for one account and filters removed or newly joined meetings by ID', () => {
-  const { result, rerender, unmount } = renderHook(({ owner, rows }) => useMeetingOrder(rows, owner), {
-    initialProps: { owner: 'one', rows: meetings },
-  })
-  act(() => result.current.move('c', 'a'))
-  expect(result.current.ordered.map(m => m.meetingId)).toEqual(['c', 'a', 'b'])
-  rerender({ owner: 'two', rows: meetings })
-  expect(result.current.ordered).toEqual(meetings)
-  unmount()
-  const rows = [meetings[0], meetings[2], { ...meetings[1], meetingId: 'new' }]
-  const reopened = renderHook(() => useMeetingOrder(rows, 'one'))
-  expect(reopened.result.current.ordered.map(m => m.meetingId)).toEqual(['c', 'a', 'new'])
+it('moves relative to the target and reloads the account directory', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true })
+  vi.stubGlobal('fetch', fetch)
+  const reload = vi.fn()
+  const { result } = renderHook(() => useMeetingOrder(meetings, reload))
+  await act(() => result.current.move('c', 'a'))
+  expect(fetch).toHaveBeenCalledWith('/api/meetings/c/order', expect.objectContaining({body: JSON.stringify({targetId:'a',after:false})}))
+  expect(reload).toHaveBeenCalledOnce()
 })

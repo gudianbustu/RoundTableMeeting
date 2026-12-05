@@ -103,7 +103,7 @@ Cookie 只包含识别账号所需的最小 Claim，至少包含 `UserId`。请�
 
 认证 Cookie 的验证由 ASP.NET Core 中间件完成。`ICurrentUserContext` 接口位于 Abstraction，实现位于 Web 的 `Authentication/` 边界；实现读取已经验证的 `ClaimsPrincipal`，将 `UserId` 转换为稳定的 `Guid`。Application 只消费该接口，不访问 `HttpContext`、`ClaimsPrincipal` 或 Cookie 类型。如果 Claim 缺失或格式错误，则按未认证处理，不从请求参数回退推断身份；账号是否仍存在由当前用户查询用例验证。
 
-本主题不配置滑动续期、跨设备会话、服务端会话撤销表或强制失效所有设备。后续增加这些能力时必须重新设计会话存储和失效语义。
+服务端使用 24 小时滑动票据。浏览器自动接收续签 Cookie，插件在收到续签 Cookie 时更新当前站点凭据。本主题不配置跨设备会话、服务端会话撤销表或强制失效所有设备。后续增加这些能力时必须重新设计会话存储和失效语义。
 
 ## 5. 账号持久化与初始化
 

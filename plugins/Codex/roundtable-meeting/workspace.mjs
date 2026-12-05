@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
+    CREATE TABLE IF NOT EXISTS profile_order(id TEXT PRIMARY KEY, position INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS clear_profile_order AFTER DELETE ON profiles BEGIN DELETE FROM profile_order WHERE id=OLD.id; END;
     CREATE TABLE IF NOT EXISTS preferences(thread TEXT PRIMARY KEY,site TEXT);
     CREATE TABLE IF NOT EXISTS join_requests(id TEXT PRIMARY KEY, draft TEXT NOT NULL, site TEXT NOT NULL, meeting TEXT NOT NULL,
       identity TEXT NOT NULL, link TEXT NOT NULL, details TEXT NOT NULL, expires INTEGER NOT NULL, binding TEXT);
@@ -10,27 +12,38 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
   if (db.prepare("INSERT OR IGNORE INTO preferences VALUES('','https://rtm.materalcmx.com:10028')").run().changes)
     db.prepare('INSERT OR IGNORE INTO sites(url,name) VALUES(?,?)').run('https://rtm.materalcmx.com:10028','圆桌会议');
   const selected=thread=>db.prepare('SELECT * FROM sites ORDER BY url=COALESCE((SELECT site FROM preferences WHERE thread=?),\'\') DESC,name LIMIT 1').get(thread);
+  const profileOrder='FROM profiles p LEFT JOIN profile_order o ON o.id=p.id WHERE p.site=? ORDER BY o.position NULLS LAST,p.name,p.id';
   function snapshot(thread) {
     const site=selected(thread);
     const bindings=overview(thread).pluginBindings;
     const meetings=bindings.map(row=>({...JSON.parse(db.prepare('SELECT details FROM meeting_views WHERE binding=?').get(row.id)?.details || '{}'),
       bindingId:row.id,site:row.site,wake:row.mode!=='next',modeFixed:!row.mode}));
     return {defaultMode:defaultMode(),site:site?.url, sites:db.prepare('SELECT url,name,account FROM sites ORDER BY name').all(),
-      profiles:db.prepare('SELECT id,name,avatar,image FROM profiles WHERE site=? ORDER BY name').all(site?.url||''),
+      profiles:db.prepare('SELECT p.id,p.name,p.avatar,p.image '+profileOrder).all(site?.url||''),
       identity:site?.identity,meeting:meetings[0],meetings};
   }
   async function api(site,path,body) {
     const response=await fetch(site.url+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(20000),
       headers:{Origin:site.url,'Content-Type':'application/json',Cookie:site.cookie||''},body:body?JSON.stringify(body):undefined});
+    const cookie=response.headers.getSetCookie().find(header=>header.startsWith('RoundTableMeeting.Auth='))?.split(';')[0];
+    if(cookie && site.cookie && !['/api/auth/login','/api/auth/register','/api/auth/logout'].includes(path) && response.status!==401){
+      // A delayed response must not replace a newer login or restore a logged-out session.
+      const saved=db.prepare('UPDATE sites SET cookie=? WHERE url=? AND cookie=?').run(cookie,site.url,site.cookie);
+      if(saved.changes)site.cookie=cookie;
+    }
     if (!response.ok && path.startsWith('/api/meetings/join')) {
       if(response.status===404)throw Error('找不到会议，请核对会议码和当前站点');
       if(response.status===429)throw Error('操作频繁，请稍后再试');
       const problem=await response.json().catch(()=>({}));
       if(problem.code==='display_name_taken')throw Error('该显示名已被使用，请换一个');
     }
-    if (!response.ok) throw Error(response.status===401?'请重新登录':'站点请求失败（'+response.status+'）');
+    if(response.status===401 && path!=='/api/auth/login' && path!=='/api/auth/register'){
+      db.prepare("UPDATE sites SET account='',cookie='' WHERE url=? AND cookie=?").run(site.url,site.cookie);
+      throw Error('本站登录已失效，请重新登录');
+    }
+    if (!response.ok) throw Error(response.status===401?'账号或密码错误':'站点请求失败（'+response.status+'）');
     const text=await response.text();
-    return {value:text?JSON.parse(text):null,cookie:response.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')};
+    return {value:text?JSON.parse(text):null,cookie};
   }
   async function icon(site,path) {
     const url=new URL(path,site.url);
@@ -86,6 +99,19 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
       case 'avatars':return {items:await get('/api/avatars')};
       case 'avatar_preview':return {image:await icon(site,a.path)};
       case 'select_profile':if(!profile(a.id))throw Error('身份不存在');setProfile(a.id);break;
+      case 'move_profile': {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const ids=db.prepare('SELECT p.id '+profileOrder).all(site.url).map(p=>p.id);
+          if(!ids.includes(a.id)||!ids.includes(a.targetId)||a.id===a.targetId)throw Error('身份列表已变化，请刷新后重试');
+          ids.splice(ids.indexOf(a.id),1);
+          ids.splice(ids.indexOf(a.targetId)+(a.after?1:0),0,a.id);
+          const save=db.prepare('INSERT OR REPLACE INTO profile_order(id,position) VALUES(?,?)');
+          ids.forEach((id,index)=>save.run(id,index));
+          db.exec('COMMIT');
+        } catch(error){db.exec('ROLLBACK');throw error;}
+        break;
+      }
       case 'remove_profile':
         db.prepare('DELETE FROM profiles WHERE site=? AND id=?').run(site.url,a.id);
         if(site.identity===a.id)setProfile('');break;
@@ -94,7 +120,7 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
         const entry=(await get('/api/avatars')).find(e=>e.id===a.avatar);
         if(!entry)throw Error('请选择站点中的头像');
         const id=a.id||randomUUID();
-        db.prepare('INSERT OR REPLACE INTO profiles VALUES(?,?,?,?,?)').run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl));setProfile(id);break;
+        db.prepare('INSERT INTO profiles(site,id,name,avatar,image) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar,image=excluded.image').run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl));setProfile(id);break;
       }
       case 'preview_code': {
         const code=String(a.code ?? '').trim();
@@ -103,6 +129,9 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
       }
       case 'join_account_by_code':
         await get('/api/meetings/join',{meetingCode:a.code,displayName:a.displayName});
+        break;
+      case 'move_meeting':
+        await get('/api/meetings/'+encodeURIComponent(a.id)+'/order',{targetId:a.targetId,after:a.after});
         break;
       case 'meetings':return {items:(await get('/api/meetings')).filter(m=>m.permissions?.canInvite)};
       case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,initialDiscussionMode:a.mode})).meeting.meetingId};

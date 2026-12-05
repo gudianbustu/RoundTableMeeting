@@ -142,6 +142,12 @@ public sealed class MeetingWorkspaceService(
     }
 
     /// <inheritdoc/>
+    public Task<bool> MoveMeetingAsync(Guid meetingId, Guid targetId, bool after, CancellationToken ct) =>
+        TryUser(out var userId)
+            ? transactionRunner.RunAsync(token => meetings.MoveForUserAsync(userId, meetingId, targetId, after, token), ct)
+            : Task.FromResult(false);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<MeetingListItemDto>> ListAsync(CancellationToken cancellationToken = default, bool history = false)
     {
         if (!TryUser(out var userId)) return [];

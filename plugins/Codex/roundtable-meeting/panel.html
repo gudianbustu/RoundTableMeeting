@@ -51,6 +51,10 @@ dialog.profile-dialog{width:min(480px,calc(100% - 24px));max-width:none;height:m
 .avatar-choice img{width:44px;height:44px;border-radius:50%;object-fit:cover}
 .avatar-choice span,.avatar-choice small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .avatar-search{width:100%}
+:is(.identity-list,.meeting-list) [draggable=true],.profile-grip{cursor:grab}
+.profile-grip{font-size:18px;opacity:.65;user-select:none}
+:is(.identity-list,.meeting-list) [data-drop=before]{box-shadow:inset 0 2px currentColor}
+:is(.identity-list,.meeting-list) [data-drop=after]{box-shadow:inset 0 -2px currentColor}
 .site-actions{margin:12px 0 20px;gap:6px}
 .site-account{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-heading .icon,.identity-list .icon{display:inline-grid;place-items:center;width:32px;height:32px}
@@ -148,13 +152,16 @@ export function mount(root,bridge){
   function row(...items){const r=el('div',null,'row');r.append(...items);return r}
   function item(label,control,subtitle,src,target=main){
     const r=el('div',null,'item'),content=el('div',null,'grow');content.append(el('div',label));
-    if(subtitle)content.append(el('small',subtitle));if(src)r.append(avatar(src));r.append(content,control);target.append(r);
+    if(subtitle)content.append(el('small',subtitle));if(src)r.append(avatar(src));r.append(content,control);target.append(r);return r;
   }
   async function run(fn){
     if(busy)return;busy=true;main.inert=true;feedback.textContent='';
     try{await fn()}catch(err){
-      if(err.message.includes('重新登录') || err.message.includes('投递失败')){page='home';await draw()}
-      (shadow.querySelector('.profile-dialog [role=status]')||feedback).textContent=err.message;
+      if(err.message.includes('重新登录') || err.message.includes('投递失败')){
+        for(const dialog of shadow.querySelectorAll('dialog[open]'))dialog.close();
+        page='home';await draw();
+      }
+      (shadow.querySelector('.profile-dialog[open] [role=status]')||feedback).textContent=err.message;
     }finally{busy=false;main.inert=false}
   }
   async function go(next,model){page=next;edit=model;await draw()}
@@ -190,15 +197,45 @@ export function mount(root,bridge){
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     main.append(dialog);openDialog(dialog);
   }
+  function sortableRows(list,onMove){
+    let dragged=null;
+    const clearMark=()=>list.querySelector('[data-drop]')?.removeAttribute('data-drop');
+    return (line,id)=>{
+      const handle=el('span','⠿','profile-grip');
+      handle.title='拖动排序';line.prepend(handle);line.draggable=true;
+      line.querySelector('img')?.setAttribute('draggable','false');
+      line.onpointerdown=event=>{line.draggable=!event.target.closest('button')};
+      line.ondragstart=event=>{
+        dragged=id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',id);
+      };
+      const dropAfter=event=>event.clientY>line.getBoundingClientRect().top+line.offsetHeight/2;
+      line.ondragover=event=>{
+        if(!dragged||dragged===id)return;
+        event.preventDefault();event.dataTransfer.dropEffect='move';clearMark();
+        line.dataset.drop=dropAfter(event)?'after':'before';
+      };
+      line.ondragleave=event=>{if(!line.contains(event.relatedTarget))line.removeAttribute('data-drop')};
+      line.ondrop=event=>{
+        if(!dragged||dragged===id)return;
+        event.preventDefault();
+        const move={id:dragged,targetId:id,after:dropAfter(event)};
+        clearMark();run(()=>onMove(move));
+      };
+      line.ondragend=()=>{dragged=null;clearMark()};
+    };
+  }
   function identityRows(list){
     const offset=list.scrollTop;
     list.replaceChildren();
+    const bindDrag=sortableRows(list,move=>updateProfile('move_profile',move));
     for(const profile of view.profiles){
       const editButton=button('',()=>profileEditor(profile),'icon','编辑身份 · '+profile.name);
       editButton.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>';
       const deleteButton=button('',()=>confirmProfileDeletion(profile),'icon danger','删除身份 · '+profile.name);
       deleteButton.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
-      item(profile.name,row(editButton,deleteButton),'',profile.image,list);
+      const line=item(profile.name,row(editButton,deleteButton),'',profile.image,list);
+      if(view.profiles.length<2)continue;
+      bindDrag(line,profile.id);
     }
     list.scrollTop=offset;
   }
@@ -264,7 +301,9 @@ export function mount(root,bridge){
     const name=el('input');name.value=edit.name||'';name.placeholder='名字';name.setAttribute('aria-label','Agent 名字');
     const identity=row(preview,name);identity.classList.add('profile-line');dialog.append(identity);name.focus();
     if(!site?.account && !edit.id){dialog.append(el('p','请先登录本站以选择头像。'));return}
+    message.textContent='正在加载头像…';
     const entries=site?.account?(await action('avatars')).items:[];
+    message.textContent='';
     let selected=edit.avatar||entries[0]?.id;
     const images=new Map(),groups=new Map();
     function imageFor(entry){
@@ -276,14 +315,20 @@ export function mount(root,bridge){
       return images.get(entry.id);
     }
     async function choose(entry){
-      const image=await imageFor(entry);
-      selected=entry.id;preview.src=image;
-      for(const b of identity.parentElement.querySelectorAll('.avatar-choice')){
+      selected=entry.id;
+      preview.removeAttribute('src');
+      for(const b of dialog.querySelectorAll('.avatar-choice')){
         b.setAttribute('aria-pressed',String(b.dataset.id===selected));
+      }
+      try{
+        const image=await imageFor(entry);
+        if(selected===entry.id){preview.src=image;message.textContent='';}
+      }catch{
+        if(selected===entry.id)message.textContent='这张头像无法加载，请重试或选择其他头像。';
       }
     }
     if(edit.image){preview.src=edit.image;images.set(edit.avatar,Promise.resolve(edit.image))}
-    else if(entries.length){await choose(entries[0])}
+    else if(entries.length){void choose(entries.find(e=>e.id===selected)||entries[0]);}
     for(const entry of entries){
       const group=entry.category||'其他';
       if(!groups.has(group))groups.set(group,[]);
@@ -380,7 +425,12 @@ export function mount(root,bridge){
     const byCode=button('#',joinByCode,'icon','按会议码加入');byCode.disabled=!p;
     const heading=row(el('h3','会议列表'),search,byCode,create);heading.classList.add('section-heading','meeting-heading');
     const list=el('div',null,'meeting-list');main.append(heading,list);
-    const {items}=await action('meetings');
+    let {items}=await action('meetings');
+    const bindDrag=sortableRows(list,async move=>{
+      await action('move_meeting',move);
+      items=(await action('meetings')).items;
+      renderList();
+    });
     function renderList(){
       const query=search.value.trim().toLocaleLowerCase();
       const matches=items.filter(m=>m.name.toLocaleLowerCase().includes(query));
@@ -388,7 +438,8 @@ export function mount(root,bridge){
       if(!matches.length)list.append(el('p',query?'没有匹配的会议':'暂无可加入的会议'));
       for(const m of matches){
         const b=button('⇥',()=>join(m.meetingId),'icon','加入「'+m.name+'」');b.disabled=!p;
-        item(m.name,b,m.freeDiscussion===true?'自由讨论':m.freeDiscussion===false?'点名讨论':'',null,list);
+        const line=item(m.name,b,m.freeDiscussion===true?'自由讨论':m.freeDiscussion===false?'点名讨论':'',null,list);
+        if(matches.length>1)bindDrag(line,m.meetingId);
       }
     }
     search.oninput=renderList;renderList();
@@ -558,7 +609,7 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.9'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.13'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const dispose=mount(root,{version:1,call(op,data){

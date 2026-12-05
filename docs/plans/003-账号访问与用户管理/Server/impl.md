@@ -160,7 +160,7 @@ AccountSeeder 实现 IAccountSeeder：
 - Cookie.Name = `RoundTableMeeting.Auth`，Path = `/`。
 - HttpOnly = true，SameSite = Lax。
 - 各环境 SecurePolicy = SameAsRequest，HTTP 不写 Secure，HTTPS 写 Secure；可信代理转发协议在认证前正确还原，不接受不可信来源伪造协议。
-- 会话级 Cookie，不设置持久化 Expires；认证票据 ExpireTimeSpan 固定 8 小时，SlidingExpiration = false。登录 SignInAsync 固定传入 `AuthenticationProperties { IsPersistent = false }`，8 小时只控制加密票据有效期，不写 Cookie Expires。票据过期后 me 返回 unauthenticated。
+- 会话级 Cookie，不设置持久化 Expires；认证票据 ExpireTimeSpan 为 24 小时，SlidingExpiration = true。登录 SignInAsync 固定传入 `AuthenticationProperties { IsPersistent = false, AllowRefresh = true }`，24 小时只控制加密票据有效期，不写 Cookie Expires。票据过期后 me 返回 unauthenticated。
 - Claim 只保存 UserId，Claim 类型固定为 `round_table_meeting_user_id`，由 Web 常量维护。
 
 ICurrentUserContext 的接口属性固定为 `bool IsAuthenticated` 和 `Guid? UserId`；匿名或 Claim 无法解析时 UserId 为 null，不使用 Guid.Empty。

@@ -24,6 +24,14 @@ public interface IMeetingRepository
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <returns>会议及用户对应的参会身份列表。</returns>
     Task<IReadOnlyList<(Meeting Meeting, MeetingParticipant Participant)>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    /// <summary>在当前账号的在会目录中移动一个会议。</summary>
+    /// <param name="userId">当前账号标识。</param>
+    /// <param name="meetingId">要移动的会议。</param>
+    /// <param name="targetId">参照会议。</param>
+    /// <param name="after">是否排在参照会议之后。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>移动会议的操作结果。</returns>
+    Task<bool> MoveForUserAsync(Guid userId, Guid meetingId, Guid targetId, bool after, CancellationToken ct);
     /// <summary>按创建者和创建请求标识查找已有回执。</summary>
     /// <param name="creatorUserId">创建者用户标识。</param>
     /// <param name="requestId">请求标识。</param>

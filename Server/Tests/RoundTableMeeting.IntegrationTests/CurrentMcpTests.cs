@@ -191,14 +191,14 @@ public sealed class CurrentMcpTests
         var deletingWait = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, afterSequence = 2, timeoutSeconds = 5 }, false);
         await Post(human, $"/api/meetings/{id}/deletion", new { confirmationName = "MCP wait", operationId = Guid.NewGuid() });
         await deletingWait.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
-        JsonElement status = default;
         for (var attempt = 0; attempt < 100; attempt++)
         {
-            status = await Call(c, session.Session, "get_meeting_status", new { meetingId = id, lifecycleProof = joined.GetProperty("lifecycleProof").GetString() });
-            if (status.GetProperty("status").GetString() == "deleted") break;
+            using var available = await human.GetAsync($"/api/meetings/{id}", TestContext.Current.CancellationToken);
+            if (available.StatusCode == System.Net.HttpStatusCode.NotFound) break;
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
-        Assert.Equal("deleted", status.GetProperty("status").GetString());
+        var gone = await Call(c, session.Session, "get_meeting_status", new { meetingId = id, lifecycleProof = joined.GetProperty("lifecycleProof").GetString() }, false);
+        Assert.Equal("meeting_not_found", gone.GetProperty("errorCode").GetString());
     }
 
     [Fact]

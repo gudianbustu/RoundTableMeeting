@@ -1,7 +1,9 @@
 # 会议删除实现
 
-开始删除及清理完成的事务分别发布 MeetingAvailabilityChanged。MeetingAvailabilityPublisher 为受影响账号登记 SetMeetingAvailability，载荷区分 deleting 和 deleted。终止通知单独保存，可在成员及消息数据清理后读取。删除事务清理其余账号投递，包括没有消息外键的会议资料更新。
+开始删除的事务发布 MeetingAvailabilityChanged。后台在附件清理成功后，于同一数据库事务内物理删除本场业务记录、创建与删除回执、生命周期凭证哈希和账号通知。失败时保留删除中状态并重试。
 
-账号分发器按页面订阅投递。网页关闭原会议视图并重新读取列表，服务端在进入删除中即关闭读写。未收到通知的旧 room 或链接仍受服务端授权约束。
+提交成功后，EventBus 发布 MeetingRemoved，仅通知受影响账号的当前在线页面刷新。网页断线重连时重新读取目录。完成后再次查询生命周期或删除操作返回 404；旧的创建请求标识可用于一次新的创建。
+
+服务端数据迁移 PurgeDeletedMeetingRecords 清除已删除会议的旧记录，保留现存及删除中的会议。插件收到绑定失效结果后清除对应绑定、面板快照和已绑定的入会请求。
 
 [总体设计](design.md) · [集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingMembershipLifecycleTests.cs)

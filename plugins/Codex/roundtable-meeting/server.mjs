@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const resource = {
-  uri: 'ui://roundtable-meeting/0.3.9/panel.html',
+  uri: 'ui://roundtable-meeting/0.3.13/panel.html',
   name: '圆桌会议',
   mimeType: 'text/html;profile=mcp-app'
 };
@@ -38,7 +38,7 @@ function failure(message) {
 async function dispatch(method, params, signal) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.9' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.13' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [panel, workspace, ...meetingTools] };
     case 'resources/list': return { resources: [resource] };

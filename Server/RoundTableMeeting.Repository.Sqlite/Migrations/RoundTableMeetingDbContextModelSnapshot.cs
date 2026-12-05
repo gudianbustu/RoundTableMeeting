@@ -1187,6 +1187,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.Property<Guid?>("AgentRequestId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DirectoryPosition")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(64)

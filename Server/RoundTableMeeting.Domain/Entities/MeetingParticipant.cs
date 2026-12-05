@@ -16,6 +16,8 @@ public sealed class MeetingParticipant : BaseEntity
     public string DisplayName { get; private set; } = string.Empty;
     /// <summary>规范化的显示名。</summary>
     public string NormalizedDisplayName { get; private set; } = string.Empty;
+    /// <summary>本账号当前会议目录中的自定义位置。</summary>
+    public int? DirectoryPosition { get; private set; }
     /// <summary>加入时间（UTC）。</summary>
     public DateTimeOffset JoinedAtUtc { get; private set; }
     /// <summary>成员关系状态。</summary>

@@ -160,6 +160,7 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddScoped((Func<IServiceProvider, IMeetingChatSubscriptionService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
 		builder.Services.AddSingleton<IMessageEventConsumerCatalog, MessageEventConsumerCatalog>();
 		builder.Services.AddSingleton<AccountEventDispatcher>();
+        builder.Services.AddSingleton<RoundTableMeeting.Abstraction.Contracts.EventBus.IEventPublisher<MeetingRemoved>>(sp => sp.GetRequiredService<AccountEventDispatcher>());
 		builder.Services.AddHostedService(sp => sp.GetRequiredService<AccountEventDispatcher>());
 
 		builder.Services.AddSingleton<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
@@ -173,8 +174,8 @@ public static class ServiceCollectionExtensions
 			options.Cookie.HttpOnly = true;
 			options.Cookie.SameSite = SameSiteMode.Lax;
 			options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-			options.ExpireTimeSpan = TimeSpan.FromHours(8);
-			options.SlidingExpiration = false;
+			options.ExpireTimeSpan = TimeSpan.FromHours(24);
+			options.SlidingExpiration = true;
 			options.Events.OnValidatePrincipal = context =>
 			{
 				// MCP binds stateful sessions to the standard identifier, including for existing cookies.

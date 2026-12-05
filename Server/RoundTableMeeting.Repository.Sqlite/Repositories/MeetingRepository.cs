@@ -30,8 +30,27 @@ public sealed class MeetingRepository : IMeetingRepository, IScopedDependency<IM
                           join participant in dbContext.Set<MeetingParticipant>().AsNoTracking() on meeting.ID equals participant.MeetingId
                           where meeting.LifecycleState == MeetingLifecycleState.Active && participant.UserId == userId
                           select new { Meeting = meeting, Participant = participant }).ToListAsync(cancellationToken);
-        rows = rows.OrderByDescending(row => row.Participant.JoinedAtUtc).ThenBy(row => row.Meeting.ID).ToList();
+        rows = rows.OrderBy(row => row.Participant.MembershipState == MeetingMembershipState.Joined ? row.Participant.DirectoryPosition ?? int.MaxValue : int.MaxValue).ThenByDescending(row => row.Participant.JoinedAtUtc).ThenBy(row => row.Meeting.ID).ToList();
         return rows.Select(row => (row.Meeting, row.Participant)).ToArray();
+    }
+    /// <inheritdoc/>
+    public async Task<bool> MoveForUserAsync(Guid userId, Guid meetingId, Guid targetId, bool after, CancellationToken ct)
+    {
+        var rows = (await ListForUserAsync(userId, ct)).Select(row => row.Participant)
+            .Where(p => p.MembershipState == MeetingMembershipState.Joined).ToList();
+        var moved = rows.Find(p => p.MeetingId == meetingId);
+        var target = rows.Find(p => p.MeetingId == targetId);
+        if (moved is null || target is null || moved == target) return false;
+        rows.Remove(moved);
+        rows.Insert(rows.IndexOf(target) + (after ? 1 : 0), moved);
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var member = rows[index];
+            if (member.DirectoryPosition == index) continue;
+            await dbContext.Set<MeetingParticipant>().Where(p => p.ID == member.ID && p.UserId == userId)
+                .ExecuteUpdateAsync(update => update.SetProperty(p => p.DirectoryPosition, index), ct);
+        }
+        return true;
     }
     /// <inheritdoc/>
     public Task<MeetingCreationReceipt?> FindReceiptAsync(Guid creatorUserId, Guid requestId, CancellationToken cancellationToken = default)

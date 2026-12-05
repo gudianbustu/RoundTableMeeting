@@ -16,6 +16,32 @@ namespace RoundTableMeeting.IntegrationTests;
 public sealed class MeetingMembershipLifecycleTests
 {
     [Fact]
+    public async Task DirectoryOrderIsSharedByAccountAndRestrictedToCurrentMeetings()
+    {
+        using var factory = new TestApplicationFactory();
+        using var alice = Client(factory);
+        using var otherDevice = Client(factory);
+        using var bob = Client(factory);
+        await Login(alice, "alice"); await Login(otherDevice, "alice"); await Login(bob, "bob");
+        var ids = new List<Guid>();
+        foreach (var name in new[] { "First", "Second", "Third" })
+        {
+            var created = await Create(alice, name);
+            ids.Add(created.GetProperty("meeting").GetProperty("meetingId").GetGuid());
+            await Body(await Post(bob, "/api/meetings/join", new { meetingCode = created.GetProperty("invitation").GetProperty("meetingCode").GetString(), displayName = "Bob" }), HttpStatusCode.OK);
+        }
+        static async Task<Guid[]> List(HttpClient client) =>
+            (await client.GetFromJsonAsync<JsonElement[]>("/api/meetings", TestContext.Current.CancellationToken))!.Select(m => m.GetProperty("meetingId").GetGuid()).ToArray();
+        var before = await List(alice);
+        var bobBefore = await List(bob);
+        Assert.Equal(HttpStatusCode.NoContent, (await Post(alice, $"/api/meetings/{before[2]}/order", new { targetId = before[0], after = false })).StatusCode);
+        Assert.Equal(new[] { before[2], before[0], before[1] }, await List(otherDevice));
+        Assert.Equal(bobBefore, await List(bob));
+        await Body(await Post(bob, $"/api/meetings/{ids[0]}/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(bob, $"/api/meetings/{ids[0]}/order", new { targetId = ids[1], after = true })).StatusCode);
+    }
+
+    [Fact]
     public async Task LeaveBoundsEveryHistoryCursorAndExplicitRejoinKeepsIdentity()
     {
         using var factory = new TestApplicationFactory();
@@ -99,7 +125,7 @@ public sealed class MeetingMembershipLifecycleTests
     }
 
     [Fact]
-    public async Task DeletePurgesBusinessRowsButKeepsOnlyVerifiableDeletionAndCreationReceipts()
+    public async Task DeletePurgesMeetingReceiptsProofsAndNotifications()
     {
         using var factory = new TestApplicationFactory();
         using var owner = Client(factory); using var member = Client(factory); using var anonymous = Client(factory);
@@ -138,37 +164,25 @@ public sealed class MeetingMembershipLifecycleTests
         await WaitDeleted(owner, statusUrl);
         var restored = page with { ConnectionId = "restored-page" };
         Assert.True(await subscriptions.RegisterAsync(restored, page.ConnectionId, ct));
-        foreach (var state in new[] { "deleting", "deleted" })
-        {
-            var notice = Assert.IsType<AccountNotice>(await subscriptions.NextAsync(restored, ct));
-            Assert.True(notice.IsReplay);
-            Assert.Equal("SetMeetingAvailability", notice.Type);
-            Assert.Equal(state, notice.Availability);
-            Assert.Null(notice.MessageId);
-            Assert.False(await subscriptions.CanSendAsync(page, notice.EventId, ct));
-            Assert.True(await subscriptions.CanSendAsync(restored, notice.EventId, ct));
-            Assert.True(await subscriptions.AcknowledgeAsync(restored, notice.EventId, ct));
-        }
         Assert.Null(await subscriptions.NextAsync(restored, ct));
         Assert.False(await accountScope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>().Set<AccountEventTarget>()
-            .AnyAsync(e => e.MeetingId == id && e.Type != "SetMeetingAvailability", ct));
-        Assert.Equal(HttpStatusCode.NoContent, (await Post(owner, $"/api/meetings/{id}/deletion", new { confirmationName = "Delete all", operationId = Guid.NewGuid() })).StatusCode);
+            .AnyAsync(e => e.MeetingId == id, ct));
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(owner, $"/api/meetings/{id}/deletion", new { confirmationName = "Delete all", operationId = Guid.NewGuid() })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await member.GetAsync($"/api/meetings/{id}/messages", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Empty((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);
-        var final = await Body(await Post(anonymous, "/api/agent/v1/lifecycle-status", new { meetingId = id, lifecycleProof = proof }), HttpStatusCode.OK);
-        Assert.Equal("deleted", final.GetProperty("status").GetString());
-        Assert.Equal(2, final.EnumerateObject().Count());
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(anonymous, "/api/agent/v1/lifecycle-status", new { meetingId = id, lifecycleProof = proof })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(anonymous, "/api/agent/v1/lifecycle-status", new { meetingId = id, lifecycleProof = new string('0', 64) })).StatusCode);
-        Assert.Equal(HttpStatusCode.Gone, (await Post(owner, "/api/meetings", new { creationRequestId, name = "Delete all" })).StatusCode);
         await using var check = factory.Services.CreateAsyncScope();
         var dbCheck = check.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         Assert.False(await dbCheck.Meetings.AnyAsync(m => m.ID == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.MeetingParticipants.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.MeetingMessages.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.Set<MeetingLeaveOperation>().AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.True((await dbCheck.Set<MeetingDeletionOperation>().SingleAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken)).Completed);
-        Assert.NotEqual(proof, (await dbCheck.Set<MeetingLifecycleProof>().SingleAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken)).ProofHash);
-        Assert.Null((await dbCheck.MeetingCreationReceipts.SingleAsync(m => m.CreationRequestId == creationRequestId, cancellationToken: TestContext.Current.CancellationToken)).ExpiresAtUtc);
+        Assert.False(await dbCheck.Set<MeetingDeletionOperation>().AnyAsync(m => m.MeetingId == id, ct));
+        Assert.False(await dbCheck.Set<MeetingLifecycleProof>().AnyAsync(m => m.MeetingId == id, ct));
+        Assert.False(await dbCheck.MeetingCreationReceipts.AnyAsync(m => m.CreationRequestId == creationRequestId, ct));
+        var recreated = await Create(owner, "Reuse request", creationRequestId);
+        Assert.NotEqual(id, recreated.GetProperty("meeting").GetProperty("meetingId").GetGuid());
         Assert.True(await dbCheck.Meetings.AnyAsync(m => m.ID == otherId, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(0, await dbCheck.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_foreign_key_check").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
@@ -263,8 +277,9 @@ public sealed class MeetingMembershipLifecycleTests
     {
         for (var i = 0; i < 100; i++)
         {
-            var status = await owner.GetFromJsonAsync<JsonElement>(statusUrl);
-            if (status.GetProperty("status").GetString() == "deleted") return;
+            using var status = await owner.GetAsync(statusUrl);
+            if (status.StatusCode == HttpStatusCode.NotFound) return;
+            status.EnsureSuccessStatusCode();
             await Task.Delay(50);
         }
         Assert.Fail("Deletion did not complete.");

@@ -1,6 +1,6 @@
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
-using RoundTableMeeting.Application.EventBus;
+
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.UnitOfWork;
@@ -72,35 +72,26 @@ public sealed class MeetingDeletionRecoveryService(
             var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>();
             foreach (var resources in scope.ServiceProvider.GetServices<IMeetingDeletionResourceCleanup>())
                 await resources.DeleteForMeetingAsync(meetingId, cancellationToken);
-            await runner.RunAsync(async token =>
+            var removed = await runner.RunAsync(async token =>
             {
                 var meeting = await meetings.FindByIdAsync(meetingId, token);
-                if (meeting is null) return true;
+                if (meeting is null) return null;
                 if (meeting.LifecycleState != Domain.Enums.MeetingLifecycleState.Deleting)
                     throw new InvalidOperationException("Deletion recovery requires a Deleting meeting.");
                 var deletion = await lifecycle.FindDeletionAsync(meetingId, token);
-                if (deletion is null)
-                {
-                    deletion = MeetingDeletionOperation.Create(meetingId, meeting.CreatorUserId);
-                    unitOfWork.RegisterAdd(deletion);
-                }
-                else unitOfWork.RegisterEdit(deletion);
+                if (deletion is not null) unitOfWork.RegisterDelete(deletion);
                 await agents.DeleteForMeetingAsync(meetingId, deletedAt, token);
                 await messages.DeleteForMeetingAsync(meetingId, token);
                 foreach (var leave in await lifecycle.ListLeavesAsync(meetingId, token)) unitOfWork.RegisterDelete(leave);
                 var roster = await participants.ListAsync(meetingId, token);
                 foreach (var participant in roster) unitOfWork.RegisterDelete(participant);
                 var receipt = await meetings.FindActiveReceiptByMeetingIdAsync(meetingId, token);
-                if (receipt is not null)
-                {
-                    receipt.MarkDeleted(timeProvider.GetUtcNow());
-                    unitOfWork.RegisterEdit(receipt);
-                }
+                if (receipt is not null) unitOfWork.RegisterDelete(receipt);
                 unitOfWork.RegisterDelete(meeting);
-                deletion.Complete(timeProvider.GetUtcNow());
-                scope.ServiceProvider.GetRequiredService<IEventBus>().Publish(new MeetingAvailabilityChanged(deletion, roster));
-                return true;
+                return new MeetingRemoved(meetingId, roster.Where(p => p.UserId.HasValue && !p.HiddenFromHistory)
+                    .Select(p => p.UserId!.Value).ToHashSet());
             }, cancellationToken);
+            if (removed is not null) scope.ServiceProvider.GetRequiredService<IEventBus>().Publish(removed);
             realtimeTermination.TerminateMeeting(meetingId);
             realtimeGate.Forget(meetingId);
         }

@@ -120,7 +120,7 @@
 
 ## 9. HTTP IntegrationTests
 
-TestApplicationFactory 注入临时数据库、两个测试账号、AllowedOrigins 和真实 Cookie 认证。CreateClient 时使用 HandleCookies=true；需要检查 Set-Cookie 时禁用自动重定向。测试项目实现 `ManualTimeProvider : TimeProvider` 并通过 PostConfigure 当前 Cookie scheme 的 TimeProvider 注入，可手工 Advance，无需新增时间测试包或等待真实 8 小时。现有 002 IntegrationTests 和真实进程启动测试均注入有效认证配置，只有 AI-021 故意省略。
+TestApplicationFactory 注入临时数据库、两个测试账号、AllowedOrigins 和真实 Cookie 认证。CreateClient 时使用 HandleCookies=true；需要检查 Set-Cookie 时禁用自动重定向。测试项目实现 `ManualTimeProvider : TimeProvider` 并通过 PostConfigure 当前 Cookie scheme 的 TimeProvider 注入，可手工 Advance，无需新增时间测试包或等待真实 24 小时。现有 002 IntegrationTests 和真实进程启动测试均注入有效认证配置，只有 AI-021 故意省略。
 
 | 编号 | 优先级 | 场景 | 预期 |
 | --- | --- | --- | --- |
@@ -149,7 +149,7 @@ TestApplicationFactory 注入临时数据库、两个测试账号、AllowedOrigi
 | AI-023 | P1 | 系统状态匿名访问 | 仍返回框架约定状态，不泄露账号信息 |
 | AI-024 | P1 | 未知 API | 仍返回 002 的 JSON route_not_found，不进入 SPA fallback |
 | AI-025 | P1 | 真实登录后请求 ForbiddenTestController | 独立测试 Controller 使用始终失败的授权策略，返回 403 forbidden ProblemDetails，不 302 重定向；该端点仅用于冻结后续契约 |
-| AI-026 | P1 | ManualTimeProvider 推进超过 8 小时 | me 返回 401 unauthenticated |
+| AI-026 | P1 | 推进 11 小时、13 小时、26 小时，再空闲超过 24 小时 | 半程前无续签；半程后续签，跨原到期时间仍可访问；最终 me 返回 401 unauthenticated |
 | AI-027 | P1 | login/me/logout 全部最终响应缓存头 | 成功、401、403、415 等最终响应均包含 Cache-Control: no-store 和 Pragma: no-cache；me 账号不存在时同时清除 Cookie |
 | AI-028 | P0 | 002 独立启动失败回归 | 注入有效认证配置后，仍由目标数据库故障导致非零退出；ExceptionType 为 Microsoft.Data.Sqlite.SqliteException |
 | AI-029 | P1 | 未标记未知 API | Origin 中间件不拦截未知 `/api/*`，仍返回 route_not_found |
