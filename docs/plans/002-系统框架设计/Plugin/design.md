@@ -2,7 +2,7 @@
 
 ## 第一期交付范围
 
-002 第一期只验收[共享 WebUI](WebUI/design.md)在 [Codex 桌面](Codex/design.md)中的挂载、主题、只读宿主桥与卸载重开。其他宿主保留调研。进入 004 后，[服务端](../../004-EventBus事件总线/Server/design.md)接入事件处理与路由，[会议 Web](../../004-EventBus事件总线/Client/design.md)接入界面事件，[插件](../../004-EventBus事件总线/Plugin/design.md)接入后台订阅与原会话投递。
+002 第一期只验收[共享 WebUI](WebUI/design.md)在 [Codex 桌面](Codex/design.md)中的挂载、主题、只读宿主桥与卸载重开。DSH 和 ZCode 的桌面接入与安装见[插件实现](impl.md)，参会行为见 [004 验收](../../004-EventBus事件总线/testPlan.md)。进入 004 后，[服务端](../../004-EventBus事件总线/Server/design.md)接入事件处理与路由，[会议 Web](../../004-EventBus事件总线/Client/design.md)接入界面事件，[插件](../../004-EventBus事件总线/Plugin/design.md)接入后台订阅与原会话投递。
 
 ## 1. 结论与适用范围
 
@@ -47,7 +47,7 @@
 - [共享面板](../../../../Client/roundtable-panel/src/panel.js)提供 `mount(root, bridge)` 和卸载回调，使用 Shadow DOM。所有业务页面由同一入口产生。每个宿主提供有实际尺寸的 root、宿主主题和面板桥。
 - MCP Apps 壳加载单份自包含 HTML，注册 UI 资源和对应工具，完成宿主握手后挂载面板；根据宿主声明的能力选择侧栏或内联卡片。共享 HTML 资源生成逻辑，入口元数据、权限声明及收到宿主上下文的方式分别适配。当前 [Codex 渲染器](../../../../Client/roundtable-panel/codex/render.mjs) 可作为构建基线。
 - DSH 壳使用宿主允许的客户端模块格式将同一源码打包，在标签挂载时调用 mount，卸载时执行清理函数。它与 MCP Apps 壳向面板提供相同的调用结果和错误语义。
-- 目标目录为 plugins/Codex、plugins/DSH、plugins/ZCode、plugins/Antigravity、plugins/WorkBuddy。各目录拥有清单、薄壳、宿主桥、后台适配和打包入口。构建产物随各自包分发；业务面板只在共享源修改。当前工作树尚无 plugins/ 根目录，本文定义的是目标布局。
+- 目标目录为 plugins/Codex、plugins/DSH、plugins/ZCode、plugins/Antigravity、plugins/WorkBuddy。各目录拥有清单、薄壳、宿主桥、后台适配和打包入口。构建产物随各自包分发；业务面板只在共享源修改。Codex、DSH 和 ZCode 已提供宿主源码。DSH 与 ZCode 使用仓库根目录的 plugins/build-desktop.mjs 打包。
 
 ## 4. 框架交付与业务接入
 

@@ -1,0 +1,62 @@
+{
+  "name": "roundtable-meeting",
+  "version": "0.1.5",
+  "description": "圆桌会议面板与原会话参会工具",
+  "author": {
+    "name": "RoundTableMeeting"
+  },
+  "extension": {
+    "engines": {
+      "zcode": "^1.4.0"
+    },
+    "main": "extension.mjs",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "grants": [
+      "sessions.write"
+    ],
+    "protocols": {
+      "sessions": 1
+    }
+  },
+  "mcpServers": {
+    "roundtable_panel": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${ZCODE_PLUGIN_ROOT}/server.mjs"
+      ],
+      "timeoutMs": 1860000
+    }
+  },
+  "slots": {
+    "nav.primary": [
+      {
+        "id": "roundtable",
+        "title": {
+          "zh-CN": "圆桌会议",
+          "en-US": "RoundTable Meeting"
+        },
+        "target": {
+          "surface": "roundtable"
+        }
+      }
+    ]
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "roundtable",
+        "title": {
+          "zh-CN": "圆桌会议",
+          "en-US": "RoundTable Meeting"
+        },
+        "icon": "table",
+        "server": "roundtable_panel",
+        "resourceUri": "ui://roundtable-meeting/panel.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

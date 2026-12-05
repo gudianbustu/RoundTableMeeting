@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep}) {
+export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep, stableChatId}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS profile_order(id TEXT PRIMARY KEY, position INTEGER NOT NULL);
@@ -153,6 +153,7 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
       case 'confirm_join': {
         const request=db.prepare('SELECT * FROM join_requests WHERE id=? AND expires>?').get(a.requestId,Date.now());
         if(!request)throw Error('入会请求已过期，请在面板重新加入');
+        if (stableChatId && request.draft !== thread) throw Error('请在发起入会请求的原聊天中确认');
         if(request.binding){
           if(!overview(thread).pluginBindings.some(row=>row.id===request.binding))throw Error('该请求已结束');
           const mode=overview(thread).pluginBindings.find(row=>row.id===request.binding)?.mode;

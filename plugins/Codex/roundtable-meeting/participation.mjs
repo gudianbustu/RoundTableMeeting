@@ -1,17 +1,14 @@
 import { panelWorkspace } from './workspace.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync } from 'node:fs';
+import { host } from './host.mjs';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const execute = promisify(execFile);
-const directory = process.env.PLUGIN_DATA || join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'plugin-data', 'roundtable-panel');
+const directory = host.directory;
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(join(directory, 'bindings.sqlite'));
 db.exec(`PRAGMA busy_timeout=5000;
@@ -56,22 +53,19 @@ function retireGoal(id) {
   db.prepare("DELETE FROM participation_goals WHERE binding=? AND phase='preserved'").run(id);
   db.prepare("UPDATE participation_goals SET phase='closing',notify_at=0 WHERE binding=? AND phase IN ('prepare','owned')").run(id);
 }
-function readHostGoal(thread) {
-  const home=process.env.CODEX_SQLITE_HOME || process.env.CODEX_HOME || join(homedir(),'.codex');
-  const path=join(home,'goals_1.sqlite');
-  if(!existsSync(path))return null;
-  const host=new DatabaseSync(path,{readOnly:true});
-  try {
-    return host.prepare("SELECT objective,status FROM thread_goals WHERE thread_id=? AND status<>'complete'").get(thread);
-  } finally { host.close(); }
-}
-
 function goalStep(thread, bindingId=null) {
   const pending=db.prepare(`SELECT token,phase FROM participation_goals WHERE thread=? AND phase IN ('prepare','closing')
     AND (? IS NULL OR binding=?) ORDER BY (phase='closing') DESC,rowid`);
   for(const goal of pending.all(thread,bindingId,bindingId)){
     const objective='持续调用 meeting_next() 等待并处理圆桌消息，直到切回来信唤醒或退会。【圆桌 '+goal.token+'】';
-    const native=readHostGoal(thread);
+    const native=host.readGoal(thread, objective, goal.phase);
+    if (native?.unavailable && goal.phase === 'closing') {
+      return {state:'goal_closing',token:goal.token,objective,guide:'原聊天目标暂不可读。恢复本聊天后调用 meeting_goal_status 核对圆桌目标。'};
+    }
+    if(native?.manual && goal.phase==='prepare'){
+      db.prepare("UPDATE participation_goals SET phase='preserved' WHERE token=?").run(goal.token);
+      return {state:'manual_goal', objective, guide:'请先向本地用户提供可手动设置的目标示例：'+objective+'。随后调用 meeting_next() 持续参会。'};
+    }
     const matches=native?.objective===objective;
     if(goal.phase==='closing' && !matches){
       db.prepare("DELETE FROM participation_goals WHERE thread=? AND token=? AND phase='closing'").run(thread,goal.token);
@@ -268,7 +262,8 @@ export async function act(thread, operation, args, signal) {
 
 async function listen(row, controller) {
   const response = await request(row,'events',{},controller.signal);
-  const lines = createInterface({input:Readable.fromWeb(response.body), crlfDelay:Infinity});
+  const input = Readable.fromWeb(response.body);
+  const lines = createInterface({input, crlfDelay:Infinity});
   try {
     for await (const line of lines) {
       if (!line.trim()) continue;
@@ -296,7 +291,7 @@ async function listen(row, controller) {
           db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'next');
           beginGoal(row);
           const prompt='圆桌已请求持续参会。请先调用 meeting_goal_status，按指引检查并创建本聊天的参会目标，再调用 meeting_next。';
-          await execute('codex',['queue','--thread',row.thread,'--message',prompt],{windowsHide:true,timeout:30000,signal:controller.signal});
+          await host.deliver(row.thread,prompt,controller.signal);
           db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
         }
         continue;
@@ -304,15 +299,19 @@ async function listen(row, controller) {
       if (!event.eventId || !event.guide) throw Error('投递缺少事件标识或指引');
       if (current.accepted !== event.eventId) {
         db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'wake');
-        await execute('codex',['queue','--thread',row.thread,'--message',wakePrompt],{windowsHide:true,timeout:30000,signal:controller.signal});
+        await host.deliver(row.thread,wakePrompt,controller.signal);
         db.prepare('UPDATE bindings SET accepted=? WHERE id=? AND owner=?').run(event.eventId,row.id,owner);
       }
       await request(row,'accepted',{eventId:event.eventId});
     }
-  } finally { lines.close(); }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
 }
 
 function schedule() {
+  if(host.listen === false)return;
   db.prepare('DELETE FROM binding_operations WHERE expires<=?').run(Date.now());
   for(const goal of db.prepare("SELECT token,thread,binding FROM participation_goals WHERE phase='closing' AND notify_at<=?").all(Date.now())){
     const closing=goalStep(goal.thread,goal.binding);
@@ -321,7 +320,7 @@ function schedule() {
       AND (EXISTS (SELECT 1 FROM bindings WHERE id=participation_goals.binding)
         OR NOT EXISTS (SELECT 1 FROM binding_operations WHERE binding=participation_goals.binding AND kind='next' AND expires>?))`)
       .run(Date.now()+45000,goal.token,Date.now(),Date.now());
-    if(claim.changes)execute('codex',['queue','--thread',goal.thread,'--message','圆桌参会已变更，请调用 meeting_goal_status，按当前指引处理本聊天的目标。'],{windowsHide:true,timeout:30000})
+    if(claim.changes)host.deliver(goal.thread,'圆桌参会已变更，请调用 meeting_goal_status，按当前指引处理本聊天的目标。')
       .then(()=>db.prepare('UPDATE participation_goals SET notify_at=? WHERE token=?').run(Number.MAX_SAFE_INTEGER,goal.token))
       .catch(()=>console.error('圆桌目标收尾通知投递失败，将重试'));
   }
@@ -347,4 +346,4 @@ export function shutdown(){
   db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner);
 }
 
-export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,goalStep});
+export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,goalStep,stableChatId:host.stableChatId});
