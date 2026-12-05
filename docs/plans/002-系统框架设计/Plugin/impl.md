@@ -49,3 +49,7 @@
 可自行启动本地服务、创建测试会议及聊天、安装本地测试包、操作并重启 DSH 和 ZCode。某一宿主遇阻时，保存最小复现、核对宿主支持的其他入口，并继续完成另一宿主及可独立验证的场景。遇到必须由用户完成的登录、授权或可能丢失现有用户工作的操作时，暂停该项。实测结果按「通过、失败、受阻」记录；普通 MCP 或脚本入会成功不能替代插件验收。
 
 完成时报告两个插件各自的安装位置、测试结果、可用能力与遗留问题。交付范围为本地开发和验收，发布、推送、创建分支、提交以及旧版兼容按项目约定另行确认。
+
+## Antigravity App 桌面插件
+
+在仓库根目录运行 `node plugins/build-desktop.mjs`。Antigravity 的安装源为 `.local/desktop-plugins/Antigravity/roundtable-meeting`，本机安装目录为 `~/.gemini/config/plugins/roundtable-meeting`。在宿主启用 `roundtable-meeting/meeting-wake` sidecar 后，它独立于侧栏接收通知，并借助宿主的 agentapi 投递到绑定的原聊天。已创建的聊天可从右侧栏 Plugins 菜单打开圆桌。

@@ -1,0 +1,9 @@
+{
+  "name": "roundtable-meeting",
+  "displayName": "圆桌会议",
+  "description": "在当前会话打开圆桌面板并参加会议",
+  "version": "0.1.0",
+  "author": {
+    "name": "RoundTableMeeting"
+  }
+}

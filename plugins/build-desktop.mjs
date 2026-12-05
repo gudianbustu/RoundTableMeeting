@@ -7,7 +7,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const output=join(root,'.local','desktop-plugins');
 const codex=join(root,'plugins','Codex','roundtable-meeting');
 async function write(path,data) { await writeFile(path,data.replace(/\r?\n/g,'\r\n')); }
-for(const target of ['DSH','ZCode']) {
+for(const target of ['DSH','ZCode','Antigravity']) {
   const source=join(root,'plugins',target,'roundtable-meeting');
   const dest=join(output,target,'roundtable-meeting');
   await mkdir(dest,{recursive:true});
@@ -25,7 +25,7 @@ for(const target of ['DSH','ZCode']) {
 ${panel}
 ${adapter}
 </script></html>`);
-    await write(join(output,target,'marketplace.json'),JSON.stringify({name:'roundtable-desktop',owner:{name:'RoundTableMeeting'},
+    if (target === 'ZCode') await write(join(output,target,'marketplace.json'),JSON.stringify({name:'roundtable-desktop',owner:{name:'RoundTableMeeting'},
       plugins:[{name:'roundtable-meeting',version:JSON.parse(await readFile(join(source,'.zcode-plugin/plugin.json'),'utf8')).version,source:'./roundtable-meeting',description:'圆桌会议'}]},null,2));
   }
   console.log(target,dest);

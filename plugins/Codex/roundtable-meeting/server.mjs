@@ -13,7 +13,7 @@ const panel = {
   name: 'panel', title: '圆桌会议', description: '打开当前聊天的圆桌面板',
   inputSchema: { type: 'object', additionalProperties: false },
   annotations: { readOnlyHint: true },
-  _meta: { ui: { resourceUri: resource.uri }, 'openai/ui': { entrypoints: [{ type: 'thread' }] } }
+  _meta: { ui: { resourceUri: resource.uri }, ...(host.panelMetadata ?? { 'openai/ui': { entrypoints: [{ type: 'thread' }] } }) }
 };
 const workspace = {
   name: 'workspace', description: '读取当前聊天的面板状态',
@@ -28,14 +28,14 @@ async function dispatch(method, params, signal) {
     case 'initialize':
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.13' } };
     case 'ping': return {};
-    case 'tools/list': return { tools: host.panelResource ? [workspace, ...meetingTools] : [panel, workspace, ...meetingTools] };
+    case 'tools/list': return { tools: host.panelResource && !host.panelMetadata ? [workspace, ...meetingTools] : [panel, workspace, ...meetingTools] };
     case 'resources/list': return { resources: [resource] };
     case 'resources/templates/list': return { resourceTemplates: [] };
     case 'resources/read':
       if (params.uri !== resource.uri) throw Object.assign(Error('未知面板资源'), { code: -32602 });
       return { contents: [{ ...resource, text: await readFile(new URL('./panel.html', import.meta.url), 'utf8') }] };
     case 'tools/call': {
-      if (!host.panelResource && params.name === 'panel') return { content: [] };
+      if ((!host.panelResource || host.panelMetadata) && params.name === 'panel') return { content: [] };
       const thread = host.thread ? host.thread(params) : params._meta?.threadId;
       if (typeof thread !== 'string' || !thread || (!host.thread && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(thread))) return failure('宿主未提供当前聊天 ID');
       const args = params.arguments ?? {};

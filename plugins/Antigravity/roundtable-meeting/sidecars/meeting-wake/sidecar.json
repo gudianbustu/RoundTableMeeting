@@ -1,0 +1,7 @@
+{
+  "display_name": "圆桌来信唤醒",
+  "description": "将圆桌来信通知投递到已入会的原聊天。",
+  "command": "node",
+  "args": ["worker.mjs"],
+  "restart_policy": "on-failure"
+}

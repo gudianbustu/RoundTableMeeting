@@ -17,7 +17,7 @@
 | Codex（本地圆桌插件缓存 0.2.13） | 项目渲染器把共享 panel.js 与 Codex 桥内联为 HTML；本次在内存构建并检查输出完整包含共享源码。本机插件包也有 panel.html 和后台 server.py。沿用现有面板作为基线。 | 现有适配器执行 MCP UI 握手、接收主题、调用宿主工具。后台用可信线程上下文解析绑定。本次核验构建，没有重跑桌面端离线重投。 |
 | DeepSeek Harness 0.2.2-rc.5 | 本机 app.asar 内置 dsh-client-ui-sidebar-right，其 contract/slots.ts 声明 sidebar.right.pane.tab，session-view.ts 持有 sessionId。选用原生侧栏壳，在标签内容挂载共享 DOM。 | 壳在宿主视图生命周期中获取上下文，后端重新验证会话归属。确认切换 A/B 后上下文随之更新，以及关闭标签后服务端扩展仍可定向通知 A。 |
 | ZCode 4.1.2 | 官方 UI 插件契约支持清单声明 ui.surfaces、工具标明目标 surface、注册 ui:// HTML 资源；本机可见官方 UI 类插件包。采用会话侧面板与 MCP Apps 桥。 | 验证侧面板所属会话与工具调用上下文能否稳定对应；单独验证原聊天卸载、重新打开和面板销毁后的定向投递。 |
-| Antigravity App 2.37.0 | 官方自 2.34.0 起支持 MCP Apps；本机包含 mcpAppViews.js 和 mcpAppViewPreload.js。采用 aux_pane 会话侧栏，手动打开时允许空参数。 | 全局页面缺少会话级消息能力；侧栏关闭会中止视图内未完成的工具调用。需验证绑定归属、会话切换和独立后台通道。向新聊天发送消息不能作为原聊天唤醒验收。 |
+| Antigravity App 2.38.0 | 官方自 2.34.0 起支持 MCP Apps；本机包含 mcpAppViews.js 和 mcpAppViewPreload.js。采用 aux_pane 会话侧栏，手动打开时允许空参数。 | 全局页面缺少会话级消息能力；侧栏关闭会中止视图内未完成的工具调用。会话级工具通过宿主提供的 conversation_id 确认绑定。常驻 sidecar 使用 agentapi 向原聊天投递，收起侧栏和冷启动后已实测收到回复。向新聊天发送消息不能作为原聊天唤醒验收。 |
 | WorkBuddy AI 5.11.7 | 本机 app.asar 的 main/app-server-mcp-apps-host.js 含 ui/resourceUri、text/html;profile=mcp-app、tools/call 和 sessionId，另有专用 preload。优先试工具返回的会话内卡片。 | 厂商 MCP Apps 文档明确支持 WorkBuddy Code 的 Web UI 与 IDE 嵌入形态。当前桌面 AI 版仍须确认第三方工具准入、脚本执行、桥调用、同会话绑定和关闭后投递。企业导航页属于单独的企业配置入口。 |
 
 资料入口：[ZCode 官方 UI 插件规范](https://github.com/zai-org/ZCode/blob/main/UI_PLUGIN.md)、[Antigravity App 的 MCP Apps 契约](https://antigravity.google/docs/mcp-apps/)、[WorkBuddy Code 的 MCP Apps 支持矩阵](https://www.workbuddy.cn/docs/cli/mcp-apps)、[WorkBuddy Enterprise 客户端定制范围](https://cloud.tencent.cn/document/product/1831/139908)。Codex 和 DSH 的主要依据分别是仓库中的面板构建代码与上述本机安装包内的槽位声明。
@@ -47,7 +47,7 @@
 - [共享面板](../../../../Client/roundtable-panel/src/panel.js)提供 `mount(root, bridge)` 和卸载回调，使用 Shadow DOM。所有业务页面由同一入口产生。每个宿主提供有实际尺寸的 root、宿主主题和面板桥。
 - MCP Apps 壳加载单份自包含 HTML，注册 UI 资源和对应工具，完成宿主握手后挂载面板；根据宿主声明的能力选择侧栏或内联卡片。共享 HTML 资源生成逻辑，入口元数据、权限声明及收到宿主上下文的方式分别适配。当前 [Codex 渲染器](../../../../Client/roundtable-panel/codex/render.mjs) 可作为构建基线。
 - DSH 壳使用宿主允许的客户端模块格式将同一源码打包，在标签挂载时调用 mount，卸载时执行清理函数。它与 MCP Apps 壳向面板提供相同的调用结果和错误语义。
-- 目标目录为 plugins/Codex、plugins/DSH、plugins/ZCode、plugins/Antigravity、plugins/WorkBuddy。各目录拥有清单、薄壳、宿主桥、后台适配和打包入口。构建产物随各自包分发；业务面板只在共享源修改。Codex、DSH 和 ZCode 已提供宿主源码。DSH 与 ZCode 使用仓库根目录的 plugins/build-desktop.mjs 打包。
+- 目标目录为 plugins/Codex、plugins/DSH、plugins/ZCode、plugins/Antigravity、plugins/WorkBuddy。各目录拥有清单、薄壳、宿主桥、后台适配和打包入口。构建产物随各自包分发；业务面板只在共享源修改。Codex、DSH、ZCode 和 Antigravity 已提供宿主源码。DSH、ZCode 与 Antigravity 使用仓库根目录的 plugins/build-desktop.mjs 打包。
 
 ## 4. 框架交付与业务接入
 
