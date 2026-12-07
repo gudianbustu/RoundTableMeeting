@@ -11,6 +11,7 @@ vi.mock('@/shared/utils/copyText', () => ({ copyText: copyTextMock }))
 
 afterEach(() => {
   cleanup()
+  window.localStorage.removeItem('roundtable.invitePromptLanguage')
   auth.state.status = 'anonymous'
   copyTextMock.mockReset()
   copyTextMock.mockResolvedValue(true)
@@ -44,16 +45,25 @@ describe('PluginsPage', () => {
     // Orca 在矩阵中标注插件生效范围
     expect(screen.getByRole('rowheader', { name: /Orca/ })).toHaveTextContent('仅聊天方式')
 
-    // 切换到 ZCode 接入指南
     const guidePicker = screen.getByRole('group', { name: '选择 Harness 接入指南' })
-    fireEvent.click(within(guidePicker).getByRole('button', { name: /ZCode/ }))
-    expect(screen.getByRole('heading', { name: 'ZCode' })).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent('当前暂沿用通用安装提示词与操作步骤')
-
-    // 复制安装提示词
-    fireEvent.click(screen.getByRole('button', { name: '复制插件安装提示词' }))
-    await waitFor(() => expect(copyTextMock).toHaveBeenCalledOnce())
-    expect(screen.getByRole('button', { name: '已复制 ✓' })).toBeInTheDocument()
+    const commands = {
+      Codex: 'codex plugin add roundtable-meeting@roundtable-market',
+      ZCode: 'roundtable-meeting@roundtable-desktop',
+      'DeepSeek Harness': '.local/desktop-plugins/DSH/roundtable-meeting',
+      Orca: 'orca plugin install .local/desktop-plugins/Orca/roundtable-meeting',
+    }
+    for (const [host, command] of Object.entries(commands)) {
+      fireEvent.click(within(guidePicker).getByRole('button', { name: new RegExp(host) }))
+      expect(screen.getByRole('heading', { name: host })).toBeInTheDocument()
+      for (const [prefix, label] of [['请为我在', '切换为英文提示词'], ['Install the', '切换为中文提示词']]) {
+        const prompt = screen.getByText((text) => text.startsWith(prefix) && text.includes(command)).textContent
+        fireEvent.click(screen.getByRole('button', { name: '复制插件安装提示词' }))
+        await waitFor(() => expect(copyTextMock).toHaveBeenLastCalledWith(prompt))
+        expect(await screen.findByRole('button', { name: '已复制 ✓' })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: label }))
+        expect(window.localStorage.getItem('roundtable.invitePromptLanguage')).toBe(label === '切换为英文提示词' ? 'en' : 'zh')
+      }
+    }
   })
 
   it('切换到 Orca 时提示插件仅在以聊天方式启动的 Harness 中可用', () => {

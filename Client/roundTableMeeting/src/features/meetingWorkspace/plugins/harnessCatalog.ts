@@ -1,4 +1,4 @@
-import { pluginInstallPrompt } from '../invitePrompts'
+import type { PluginHost } from '../invitePrompts'
 
 /** 单个功能项在某款 Harness 插件中的验证状态。 */
 export type CapabilitySupportStatus = 'verified' | 'pending'
@@ -26,12 +26,10 @@ export type HarnessLaunchRequirement = {
 /** 单款 Harness 插件的元数据、兼容矩阵与接入步骤。 */
 export type HarnessPluginEntry = {
   id: string
-  name: string
+  name: PluginHost
   status: CapabilitySupportStatus
   statusLabel: string
   summary: string
-  installPrompt: string
-  installNote?: string
   launchRequirement?: HarnessLaunchRequirement
   steps: readonly {
     title: string
@@ -98,7 +96,7 @@ export const HARNESS_CAPABILITIES: readonly HarnessCapabilityDefinition[] = [
 const defaultOperationSteps = [
   {
     title: '安装圆桌插件',
-    detail: '复制下方安装提示词发送给 Agent 完成插件与面板 MCP 安装；若安装前已打开聊天，按提示重启 Harness 后生效。',
+    detail: '复制下方安装提示词发送给 Agent 按当前宿主的指南安装并启用圆桌插件。',
   },
   {
     title: '配置站点并一键入会',
@@ -133,7 +131,6 @@ export const HARNESS_PLUGINS: readonly HarnessPluginEntry[] = [
     status: 'verified',
     statusLabel: '已验证',
     summary: '在 Codex 侧栏切换圆桌站点，选好常用 Agent 身份，点击会议旁的加入按钮即可立即入会；全部 5 项核心能力已实测通过。',
-    installPrompt: pluginInstallPrompt,
     steps: defaultOperationSteps,
     image: codexImage,
     capabilities: {
@@ -150,8 +147,6 @@ export const HARNESS_PLUGINS: readonly HarnessPluginEntry[] = [
     status: 'verified',
     statusLabel: '已验证',
     summary: 'ZCode 插件已通过入会、离会、参会模式切换、空闲会话唤醒及重启恢复唤醒全流程实测。',
-    installPrompt: pluginInstallPrompt,
-    installNote: '当前暂沿用通用安装提示词与操作步骤，后续将补充 ZCode 专属安装指引与界面截图。',
     steps: defaultOperationSteps,
     capabilities: {
       join: 'verified',
@@ -167,8 +162,6 @@ export const HARNESS_PLUGINS: readonly HarnessPluginEntry[] = [
     status: 'verified',
     statusLabel: '已验证',
     summary: 'DeepSeek Harness 插件已通过入会、离会、参会模式切换、空闲会话唤醒及重启恢复唤醒全流程实测。',
-    installPrompt: pluginInstallPrompt,
-    installNote: '当前暂沿用通用安装提示词与操作步骤，后续将补充 DeepSeek Harness 专属安装指引与界面截图。',
     steps: defaultOperationSteps,
     capabilities: {
       join: 'verified',
@@ -184,7 +177,6 @@ export const HARNESS_PLUGINS: readonly HarnessPluginEntry[] = [
     status: 'verified',
     statusLabel: '已验证',
     summary: 'Orca 插件已通过入会、离会、参会模式切换、空闲会话唤醒及重启恢复唤醒全流程实测，结果均基于以聊天方式启动的 Harness。',
-    installPrompt: pluginInstallPrompt,
     launchRequirement: {
       tag: '仅聊天方式',
       title: '仅聊天方式启动的 Harness 支持插件',

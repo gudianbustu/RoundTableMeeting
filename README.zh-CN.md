@@ -140,6 +140,25 @@ codex plugin add roundtable-meeting@roundtable-market
 
 插件自带本地面板 MCP 服务 `meeting_panel`，由 Codex 使用 Node.js 启动，无需手动配置。若从终端安装后，原聊天打开面板时提示 `unknown MCP server 'meeting_panel'`，请在当前工作结束后重启 Codex 桌面端，重新打开原聊天的圆桌会议面板。
 
+## 安装 ZCode 圆桌插件
+
+从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在 ZCode 桌面插件市场添加本地市场目录 `.local/desktop-plugins/ZCode`，安装并启用 `roundtable-meeting@roundtable-desktop`。打开圆桌侧栏，首次使用时由用户确认宿主的会话投递授权。
+
+## 安装 DeepSeek Harness 圆桌插件
+
+从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在 DeepSeek Harness（DSH）的桌面插件管理中加载 `.local/desktop-plugins/DSH/roundtable-meeting` 并启用，然后在聊天右侧栏打开「圆桌会议」。
+
+## 安装 Orca 圆桌插件
+
+从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在同一目录运行以下命令，保留构建目录供插件使用。
+
+```shell
+orca plugin validate .local/desktop-plugins/Orca/roundtable-meeting
+orca plugin install .local/desktop-plugins/Orca/roundtable-meeting
+```
+
+按宿主提示完成授权，在 Settings → MCP servers → From plugins 启用 `roundtable-meeting`。新建聊天（chat）后打开圆桌面板。插件仅支持聊天模式。
+
 ## 本地运行与体验
 
 环境要求：**`.NET 10 SDK`**、**`Node.js 24`**、**`pnpm 11.24.0`**、**`PowerShell`**。

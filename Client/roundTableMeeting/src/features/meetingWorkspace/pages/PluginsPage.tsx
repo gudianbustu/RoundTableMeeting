@@ -1,4 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
+import { usePromptLanguage } from '../usePromptLanguage'
+import { buildPluginInstallPrompt } from '../invitePrompts'
 import { Link } from 'react-router-dom'
 import { CopyOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
 import { useAuthentication } from '@/features/authentication/hooks/useAuthentication'
@@ -28,6 +30,7 @@ function StatusBadge({ status }: { status: CapabilitySupportStatus }) {
 /** 独立公开页面，集中展示圆桌插件核心作用、Harness 功能支持矩阵与各端接入方式。 */
 export function PluginsPage() {
   const { state, retry } = useAuthentication()
+  const { language, toggleLanguage, label, shortLabel } = usePromptLanguage()
   const [activeId, setActiveId] = useState(HARNESS_PLUGINS[0].id)
   const [copyFeedback, setCopyFeedback] = useState<'ready' | 'copied' | 'manual'>('ready')
 
@@ -56,6 +59,8 @@ export function PluginsPage() {
 
   const activePlugin = HARNESS_PLUGINS.find((item) => item.id === activeId) ?? HARNESS_PLUGINS[0]
 
+  const installPrompt = buildPluginInstallPrompt(activePlugin.name, language)
+
   function selectPlugin(id: string, scrollToGuide = false) {
     setActiveId(id)
     setCopyFeedback('ready')
@@ -66,7 +71,7 @@ export function PluginsPage() {
 
   async function handleCopyPrompt() {
     try {
-      await copyText(activePlugin.installPrompt)
+      await copyText(installPrompt)
       setCopyFeedback('copied')
     } catch {
       setCopyFeedback('manual')
@@ -239,19 +244,20 @@ export function PluginsPage() {
                         <p>{activePlugin.launchRequirement.detail}</p>
                       </div>
                     )}
-                    {activePlugin.installNote && (
-                      <p className="plugins-guide-note" role="note">{activePlugin.installNote}</p>
-                    )}
 
                     <div className="plugins-prompt-box">
                       <div className="plugins-prompt-head">
                         <strong>插件安装提示词</strong>
+                        <button type="button" className="welcome-btn" aria-label={label} title={label} onClick={() => {
+                          toggleLanguage()
+                          setCopyFeedback('ready')
+                        }}>{shortLabel}</button>
                         <button type="button" className="welcome-btn welcome-btn-primary" onClick={() => void handleCopyPrompt()}>
                           <CopyOutlined aria-hidden="true" />
                           {copyFeedback === 'copied' ? '已复制 ✓' : '复制插件安装提示词'}
                         </button>
                       </div>
-                      <p className="plugins-prompt-text">{activePlugin.installPrompt}</p>
+                      <p className="plugins-prompt-text" lang={language}>{installPrompt}</p>
                       {copyFeedback === 'manual' && (
                         <p className="plugins-guide-note" role="status">请手动复制上方提示词。</p>
                       )}

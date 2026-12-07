@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Input, Tooltip } from 'antd'
 import { CheckOutlined, CopyOutlined, ExportOutlined } from '@ant-design/icons'
-import { type InviteLanguage, buildAgentInvitePrompt, pluginInstallPrompt as installPrompt } from '@/features/meetingWorkspace/invitePrompts'
+import { buildAgentInvitePrompt, genericPluginInstallPrompt } from '@/features/meetingWorkspace/invitePrompts'
 import { AvatarGrid } from './AvatarGrid'
 import { AvatarImage } from './AvatarImage'
 import { AvatarCatalogContent } from './AvatarCatalogContent'
 import { bindAgentAvatar } from './avatarApi'
 import { useAvatarCatalog } from './useAvatarCatalog'
 
-const languageKey = 'roundtable.invitePromptLanguage'
+import { usePromptLanguage } from '@/features/meetingWorkspace/usePromptLanguage'
 
 /** 将选定头像和显示名绑定到会议邀请，生成可复制给 Agent 的入会指令。 */
 export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
@@ -20,16 +20,9 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
   const [randomPosition] = useState(() => Math.random())
   const [chosenId, setChosenId] = useState('')
   const [ticket, setTicket] = useState('')
-  const [language, setLanguage] = useState<InviteLanguage>(() => {
-    try { return window.localStorage.getItem(languageKey) === 'en' ? 'en' : 'zh' }
-    catch { return 'zh' }
-  })
+  const { language, toggleLanguage, label, shortLabel } = usePromptLanguage()
+  const installPrompt = genericPluginInstallPrompt(language)
   const prompt = ticket && buildAgentInvitePrompt(mcpUrl, ticket, language)
-  function changeLanguage(value: InviteLanguage) {
-    setLanguage(value)
-    try { window.localStorage.setItem(languageKey, value) }
-    catch { /* 存储不可用时，当前弹窗仍可切换。 */ }
-  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>('ready')
@@ -53,6 +46,10 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
     } catch (cause) { setError(cause instanceof Error ? '生成邀请失败。' + cause.message : '生成邀请失败，请重试。') }
     finally { setBusy(false) }
   }
+  const languageButton = <Tooltip title={label}>
+    <Button type="text" size="small" className="rt-invite-lang-button" disabled={busy} aria-label={label}
+      onClick={() => { toggleLanguage(); setCopyState('ready') }}>{shortLabel}</Button>
+  </Tooltip>
   return <div className="invite-panel rt-avatar-form">
     <label htmlFor="invite-agent-name">Agent 显示名称</label>
     <Input id="invite-agent-name" placeholder="输入 Agent 显示名称" maxLength={64} allowClear disabled={busy}
@@ -76,13 +73,7 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
         <Tooltip title="复制邀请提示词">
           <Button type="text" size="small" aria-label="复制邀请提示词" icon={<CopyOutlined />} onClick={() => void onCopy(prompt)} />
         </Tooltip>
-        <Tooltip title={language === 'zh' ? '切换为英文提示词' : '切换为中文提示词'}>
-          <Button type="text" size="small" className="rt-invite-lang-button" disabled={busy}
-            aria-label={language === 'zh' ? '切换为英文提示词' : '切换为中文提示词'}
-            onClick={() => changeLanguage(language === 'zh' ? 'en' : 'zh')}>
-            {language === 'zh' ? '中' : 'En'}
-          </Button>
-        </Tooltip>
+        {languageButton}
       </Flex>
     </div>}
     {copyState === 'manual' && <Input.TextArea aria-label="插件安装提示词" value={installPrompt} readOnly autoSize onFocus={e => e.target.select()} />}
@@ -94,6 +85,7 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
             icon={copyState === 'copied' ? <CheckOutlined /> : <CopyOutlined />}
             onClick={async () => setCopyState(await onCopy(installPrompt) ? 'copied' : 'manual')} />
         </Tooltip>
+        {!prompt && languageButton}
       </Flex>
       <Flex gap={8} wrap>
         <Tooltip title="15 分钟内有效，每次读取指南或使用邀请入会都会续期 15 分钟。">
