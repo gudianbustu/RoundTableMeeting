@@ -5,15 +5,20 @@ stateDiagram-v2
     offline --> standby: join_meeting / attend / 活跃 next 或 wait_messages
     offline --> awaiting_wakeup: 仅消息唤醒通道在线（会话未激活）
 
-    standby --> processing: 领走 @自己 或发给自身的私聊消息
-    awaiting_wakeup --> processing: 收到唤醒消息并接入读取
+    standby --> processing: 领取行动待办
+    awaiting_wakeup --> processing: 被唤醒后实际领取行动待办
     standby --> awaiting_wakeup: 退出高频监听，切回唤醒待机
 
     processing --> working: 调用 renew_agent_lease / 附件传输等既有工具（可选带描述）
     working --> working: 再次续租或动作更新（覆盖描述并刷新 TTL）
 
-    processing --> standby: send_message 后重新等待，或跳过并直接回到等待
-    working --> standby: send_message 后重新等待，或跳过并直接回到等待
+    processing --> standby: 行动完成、跳过或撤销，无其他行动，持续等待
+    working --> standby: 行动完成、跳过或撤销，无其他行动，持续等待
+
+    standby --> standby: 仅领取告知
+    awaiting_wakeup --> awaiting_wakeup: 仅收到通知或领取告知
+    processing --> awaiting_wakeup: 无其他行动，回到唤醒等待
+    working --> awaiting_wakeup: 无其他行动，回到唤醒等待
 
     processing --> standby: 处理态超时衰减（无后续动作）
     working --> standby: 长任务/自定义描述 TTL 到期衰减

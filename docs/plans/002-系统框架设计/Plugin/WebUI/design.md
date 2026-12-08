@@ -1,6 +1,6 @@
 # 共享 WebUI 详细设计
 
-002 交付可在宿主容器中独立挂载的圆桌面板。第一期目标是让同一份 [panel.js](../../../../../Client/roundtable-panel/src/panel.js) 在预览页与 Codex 桌面显示，并在不加入会议的情况下完成一次真实宿主调用。
+002 交付可在宿主容器中独立挂载的圆桌面板。第一期目标是让同一份 [panel.js](../../../../../plugins/shared/roundtable-panel/src/panel.js) 在预览页与 Codex 桌面显示，并在不加入会议的情况下完成一次真实宿主调用。
 
 ## 挂载与状态读取
 

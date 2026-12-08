@@ -7,7 +7,7 @@
 | 输入事实 | 受众与持久化结果 |
 | --- | --- |
 | ParticipantJoined | 创建者自动入会、首次准入或正式重入产生一条 MeetingJoinFact；按当时的在会人类身份生成 UpdateParticipant。无传输连接的成员仍可成为接收者。资格恢复与重复打开页面见 [008 入会实现](../../008-成员入会事件/impl.md)。 |
-| MessageRecorded | [发布处理器](../../../../Server/RoundTableMeeting.Application/EventBus/MessageRecordedPublisher.cs)读取同一事务中的成员、发送者、提及和讨论轮次。网页目标保存在 WebEventTargets。目标会话、成员代次、稳定 eventId、用途、可信指引和授权的消息引用保存在 SessionInboxEntries。系统通知只产生网页侧投递，私聊只涉及双方。 |
+| MessageRecorded | [发布处理器](../../../../Server/RoundTableMeeting.Application/EventBus/MessageRecordedPublisher.cs)将同一事务中的成员和消息事实交给会议扩展。扩展返回网页受众和事件类型。发布处理器核验在场身份，通过核心成员记录解析账号，并在消息事务内登记 WebEventTargets 和 AccountEventTargets。会议扩展按受众生成待办并写入自己的发件箱。核心按 eventId 核对回执，在同一次提交中登记 SceneDeliveryReceipts 和有资格领取的 SessionInboxEntries。系统通知只产生网页侧投递，私聊只涉及双方。 |
 
 WebEventTargets 保存接收者、成员代次、来源、类型和授权业务引用。Web 展示和会话处理同一发言有不同的 eventId。网页投递的 visibleSequence 来自该身份的消息视图，数据库内部派发顺序不向客户端暴露。消息正文和附件仍从授权视图读取。账号未读和人类提及由同一消息事实派生，保存在 AccountEventTargets。
 
@@ -25,7 +25,7 @@ WebEventTargets 保存接收者、成员代次、来源、类型和授权业务�
 
 ## 上线范围
 
-SQLite 持久化包括入会事实、网页目标、网页订阅、消息待办、退会指引、账号事件和账号页面订阅。升级保留旧库业务历史；新发布的事实从升级后开始登记，不追溯生成历史待办。控制待办保存在 SessionLeaveDeliveries。升级为旧库中仍有效的退会请求补建待办，并撤销已越过点名模式边界的旧可选接话。AccountPageSubscriptions 按账号及页面分别记录未读、提醒和删除状态的投递进度。WebEventTargets 的状态载荷保存各接收者有权获得的公开或私聊投影；重连以新快照覆盖旧状态。
+SQLite 持久化包括入会事实、网页目标、网页订阅、消息待办、退会指引、账号事件和账号页面订阅。默认会议拆库时清理旧消息及其待办和通知。账号通知游标保留，新的场景事件从扩展提交后开始投递。控制待办保存在 SessionLeaveDeliveries。升级为旧库中仍有效的退会请求补建待办，并撤销已越过点名模式边界的旧可选接话。AccountPageSubscriptions 按账号及页面分别记录未读、提醒和删除状态的投递进度。WebEventTargets 的状态载荷保存各接收者有权获得的公开或私聊投影；重连以新快照覆盖旧状态。
 
 ## 网页账号订阅与状态投递
 

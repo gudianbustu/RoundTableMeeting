@@ -2,7 +2,7 @@
 
 ## 构建与装载
 
-从仓库根目录运行 `node Client/roundtable-panel/build.mjs`。渲染器把共享 [panel.js](../../../../Client/roundtable-panel/src/panel.js) 与 [Codex 桥](../../../../Client/roundtable-panel/codex/adapter.js) 内联到插件包的 panel.html。该资源随包分发，修改任一输入都要重新构建。市场清单引用 [Codex 包](../../../../plugins/Codex/roundtable-meeting/.codex-plugin/plugin.json)，Codex 按包内 .mcp.json 使用 Node 启动同目录的 [stdio 服务](../../../../plugins/Codex/roundtable-meeting/server.mjs)。
+从仓库根目录运行 `node plugins/Codex/panel/build.mjs`。渲染器把共享 [panel.js](../../../../plugins/shared/roundtable-panel/src/panel.js) 与 [Codex 桥](../../../../plugins/Codex/panel/adapter.js) 内联到插件包的 panel.html。该资源随包分发，修改任一输入都要重新构建。市场清单引用 [Codex 包](../../../../plugins/Codex/roundtable-meeting/.codex-plugin/plugin.json)，Codex 按包内 .mcp.json 使用 Node 启动同目录的 [stdio 服务](../../../../plugins/Codex/roundtable-meeting/server.mjs)。
 
 ## 面板调用
 

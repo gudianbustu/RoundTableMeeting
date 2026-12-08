@@ -10,13 +10,14 @@ Web 从[服务端契约](../Server/design.md)取得本账号在本场可见的 U
 
 ## 2. 入站分派
 
-统一接收器校验绑定与载荷类型，查找对应界面 Handler。一次成功应用同时更新页面状态、eventId 去重记录与本流进度，然后确认送达。重复事件可重复确认。遇到无法识别的类型、无效载荷或无法续接的进度时，保留最后有效位置，报告同步失败并请求授权快照；页面不能静默跳过后推进进度。
+宿主接收器校验绑定及代次，将授权的场景输出交给当前扩展的界面 Handler。公共房间事件由宿主处理。一次成功应用同时更新页面状态、eventId 去重记录与本流进度，然后确认送达。重复事件可重复确认。遇到无法识别的类型、无效载荷或无法续接的进度时，保留最后有效位置，报告同步失败并请求授权快照；页面不能静默跳过后推进进度。
 
 | 出站类型 | Web 处理 |
 | --- | --- |
-| AppendPublicMessage、AppendPrivateMessage | 按 meetingId、messageId 合并发送回执、历史和实时消息。私聊进入对应双方的视图；引用、附件使用授权引用。 |
+| 默认会议 UI 内的 AppendPublicMessage、AppendPrivateMessage | 按 meetingId、messageId 合并发送回执、历史和实时消息。私聊进入对应双方的视图；引用、附件使用授权引用。 |
 | UpdateParticipant、ShowAgentActivity | 名单按稳定成员标识合并，仅更新载荷提供的字段。活动按授权作用域更新，私聊活动只出现在双方有权的区域。 |
-| UpdateMeetingInfo、UpdateDiscussionMode | 更新当前会议资料或实际模式；模式变更的公开系统消息由独立的 AppendPublicMessage 应用。 |
+| UpdateMeetingInfo | 宿主更新房间资料。 |
+| 场景视图更新 | 宿主按实例转交；默认会议 UI 解释 UpdateDiscussionMode 并展示讨论模式。 |
 | ShowRequestPending、CloseParticipation | 前者跟踪本次请求。确认本人离会后关闭实时收发并切换到可用历史范围；其他成员的变化由名单事件更新。 |
 | SetMeetingAvailability | 删除中立即禁用访问；确认删除后清理会议入口和本页缓存，拒绝旧订阅回调。 |
 
@@ -34,6 +35,6 @@ Web 从[服务端契约](../Server/design.md)取得本账号在本场可见的 U
 
 每个已登录的网页独立建立账号提醒订阅，切换会议或回到列表页时继续接收。RefreshAccountUnread 触发按账号、会议及公屏／私聊范围同步授权未读数据。按本设备在该范围的已读水位合并，重复或乱序投递不得累加。只有本设备实际读到相应消息时才推进已读水位。送达确认、点击提醒或另一设备在线均不能代替阅读。退出账号时解除订阅，隔离不同账号的本地状态。
 
-每个页面独立消费 ShowHumanMention。展示时页面可见且浏览器窗口有焦点，视为激活：只更新页面状态。页面隐藏或窗口失焦时，实时首投按本人提醒设置弹一次。判断只看该页，用户在本页的其他会议或列表中工作也保持静默。同一电脑两个后台标签页各自可弹；后台与前台各一页时只有后台页可弹。补投（含断线后首次收到的积压项）一律静默。页面按 subscriptionId 和 eventId 记录处理结果并确认，已静默处理的项不会在稍后失焦时补弹。RefreshAccountUnread 照常更新有权查看的未读数。
+每个页面独立消费 SceneNotification。展示时页面可见且浏览器窗口有焦点，视为激活：只更新页面状态。页面隐藏或窗口失焦时，实时首投按本人提醒设置弹一次。判断只看该页，用户在本页的其他会议或列表中工作也保持静默。同一电脑两个后台标签页各自可弹；后台与前台各一页时只有后台页可弹。补投（含断线后首次收到的积压项）一律静默。页面按 subscriptionId 和 eventId 记录处理结果并确认，已静默处理的项不会在稍后失焦时补弹。RefreshAccountUnread 照常更新有权查看的未读数。
 
 提交插件切换请求后展示当前模式和待处理请求。按请求标识与切换代次消费终态：SessionDeliveryModeChanged 更新生效模式，SessionDeliveryModeChangeFailed 显示失败原因与当前模式，SessionDeliveryModeChangeCancelled 结束旧请求并显示取消原因。旧终态只清除匹配的待处理项。重连时按授权快照恢复请求结果。

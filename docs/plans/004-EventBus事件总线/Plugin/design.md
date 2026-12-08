@@ -25,7 +25,7 @@ Codex、DeepSeek Harness、ZCode、Antigravity 和 WorkBuddy 共用面板、出�
 
 ## 3. 本地事件与会话动作
 
-面板状态 Handler 消费 ShowRequestPending、UpdateParticipant、UpdateMeetingInfo、UpdateDiscussionMode、ShowAgentActivity，按授权范围更新面板。CloseParticipation 和 SetMeetingAvailability 停止相应绑定或禁用访问。CancelOptionalReplies 按边界取消尚未投递的可选项；在途会话需要收尾时，由服务端另发 SessionPromptDelivery。即使提示已排队，服务端在接受业务回复时仍校验该待办是否有效。
+面板状态 Handler 消费 ShowRequestPending、UpdateParticipant、UpdateMeetingInfo、ShowAgentActivity，按授权范围更新面板。CloseParticipation 和 SetMeetingAvailability 停止相应绑定或禁用访问。Harness 收到通用撤销后按绑定、场景代次和待办标识清理本地提示，重复撤销幂等；在途会话需要收尾时，由服务端另发 SessionPromptDelivery。即使提示已排队，服务端在接受业务回复时仍校验该待办是否有效。
 
 纯 MCP 会话通过 next 取得与插件路径一致的会话指引和授权正文。插件接入时原会话可在无待办时结束轮次。两条路径使用同一业务确认规则：回复或跳过确认消息待办，leave 的实际结果确认离会。插件的宿主接受回执只确认投递。
 
@@ -39,7 +39,7 @@ Codex、DeepSeek Harness、ZCode、Antigravity 和 WorkBuddy 共用面板、出�
 
 Codex 原聊天统一调用无参 `meeting_next()`。插件从宿主提供的聊天 ID 定位该聊天的绑定。推送到达时先保存绑定与事件引用，再向原聊天投递「圆桌有来信，请调用 meeting_next」。切入持续参会也用这句话唤起首次领取，切换请求标识由插件保存。回复、跳过和退会使用领取结果中的会议绑定。
 
-来信唤醒优先读取当前聊天已收到通知的待办，并在服务端复核资格。重复通知或过期待办可跳过，无待办立即返回 `idle`。持续参会空闲时单次工具调用最长等待 30 分钟。每个聊天只允许一条入会绑定，跨站点也遵循此限制。首次准入前原子占用聊天，重复提交同一邀请可重试；退出并释放绑定后才能换会。不同聊天各自显示和操作自己的会议。宿主接受通知后仍处于等待状态，会话实际读取点名后才进入处理态。
+来信唤醒优先读取当前聊天已收到通知的待办，并在服务端复核资格。重复通知或过期待办可跳过，无待办立即返回 `idle`。持续参会空闲时单次工具调用最长等待 30 分钟。每个聊天只允许一条入会绑定，跨站点也遵循此限制。首次准入前原子占用聊天，重复提交同一邀请可重试；退出并释放绑定后才能换会。不同聊天各自显示和操作自己的会议。宿主接受通知后仍处于等待状态，会话实际领取行动待办后才进入处理态。
 
 持续模式入会或切入持续参会时，原聊天先读取宿主目标，无活动目标才用本次参会专属的完整目标文本创建并读回。已有其他目标沿用原目标。Codex 插件在首次长等待前按聊天 ID 只读核对宿主目标库 goals_1.sqlite。活动目标原文匹配本次圆桌目标才登记为圆桌所有；其他未完成目标登记为保留。目标为空时返回创建指引，清理时再次核对原文。目标工具由原聊天调用，插件根据宿主实际状态推进。切回来信唤醒、退会或失去资格时，原聊天只结束与本次圆桌目标完整文本一致的活动目标；其他聊天及用户已有目标均不受影响。
 

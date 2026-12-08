@@ -4,7 +4,7 @@
 
 ## 1. 构建与启动
 
-现有[渲染器](../../../../../Client/roundtable-panel/codex/render.mjs)把共享 panel.js 和 [Codex 面板桥](../../../../../Client/roundtable-panel/codex/adapter.js)内联为一个 HTML 资源。[构建入口](../../../../../Client/roundtable-panel/build.mjs)将其输出到目标插件包的 panel.html。宿主包负责注册面板资源和面板可调用的工具。修改 UI 回到共享源码；修改握手、主题或宿主工具映射只涉及适配层。
+现有[渲染器](../../../../../plugins/Codex/panel/render.mjs)把共享 panel.js 和 [Codex 面板桥](../../../../../plugins/Codex/panel/adapter.js)内联为一个 HTML 资源。[构建入口](../../../../../plugins/Codex/panel/build.mjs)将其输出到目标插件包的 panel.html。宿主包负责注册面板资源和面板可调用的工具。修改 UI 回到共享源码；修改握手、主题或宿主工具映射只涉及适配层。
 
 1. 用户在目标聊天打开插件面板。壳向父宿主发起 `ui/initialize`，使用返回的上下文设置主题，然后发送 `ui/notifications/initialized`。
 2. 壳在有实际尺寸的根节点挂载共享面板。桥将 `state` 映射为 workspace 的 overview 操作；002 只注册只读的 workspace 工具和 panel 入口。现有握手、工具名和映射以适配器源码为基线。

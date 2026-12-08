@@ -18,14 +18,14 @@ note bottom of DiscussionModeChangedHandler
   本场可见公开系统通知；受影响会话停止迟到回复，点名与私聊继续。
 end note
 package "004 · 可复用出站事件" {
-  class UpdateDiscussionMode <<出站事件>>
+  class UpdateDiscussionMode <<默认会议视图更新>>
   class AppendPublicMessage <<出站事件>>
-  class CancelOptionalReplies <<出站事件>>
+  class RevokePendingItems <<出站事件>>
   class SessionPromptDelivery <<出站事件>>
 }
 DiscussionModeChangedHandler ..> UpdateDiscussionMode : 按授权目标派生
 DiscussionModeChangedHandler ..> AppendPublicMessage : 按授权目标派生
-DiscussionModeChangedHandler ..> CancelOptionalReplies : 按授权目标派生
+DiscussionModeChangedHandler ..> RevokePendingItems : 按授权目标派生
 DiscussionModeChangedHandler ..> SessionPromptDelivery : 需要会话行动时
 
 legend bottom

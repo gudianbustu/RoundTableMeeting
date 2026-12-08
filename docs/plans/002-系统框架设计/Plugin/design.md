@@ -51,8 +51,8 @@ MCP 进程优先使用 `ORCA_CLI_COMMAND` 投递，worker 进程从 `process.exe
 
 ## 3. 共享代码与安装包
 
-- [共享面板](../../../../Client/roundtable-panel/src/panel.js)提供 `mount(root, bridge)` 和卸载回调，使用 Shadow DOM。所有业务页面由同一入口产生。每个宿主提供有实际尺寸的 root、宿主主题和面板桥。
-- MCP Apps 壳加载单份自包含 HTML，注册 UI 资源和对应工具，完成宿主握手后挂载面板；根据宿主声明的能力选择侧栏或内联卡片。共享 HTML 资源生成逻辑，入口元数据、权限声明及收到宿主上下文的方式分别适配。当前 [Codex 渲染器](../../../../Client/roundtable-panel/codex/render.mjs) 可作为构建基线。
+- [共享面板](../../../../plugins/shared/roundtable-panel/src/panel.js)提供 `mount(root, bridge)` 和卸载回调，使用 Shadow DOM。所有业务页面由同一入口产生。每个宿主提供有实际尺寸的 root、宿主主题和面板桥。
+- MCP Apps 壳加载单份自包含 HTML，注册 UI 资源和对应工具，完成宿主握手后挂载面板；根据宿主声明的能力选择侧栏或内联卡片。共享 HTML 资源生成逻辑，入口元数据、权限声明及收到宿主上下文的方式分别适配。当前 [Codex 渲染器](../../../../plugins/Codex/panel/render.mjs) 可作为构建基线。
 - DSH 壳使用宿主允许的客户端模块格式将同一源码打包，在标签挂载时调用 mount，卸载时执行清理函数。它与 MCP Apps 壳向面板提供相同的调用结果和错误语义。
 - 目标目录为 plugins/Codex、plugins/DSH、plugins/ZCode、plugins/Antigravity、plugins/Orca、plugins/WorkBuddy。各目录拥有清单、薄壳、宿主桥、后台适配和打包入口。构建产物随各自包分发；业务面板只在共享源修改。Codex、DSH、ZCode、Antigravity 和 Orca 已提供宿主源码。DSH、ZCode、Antigravity 与 Orca 使用仓库根目录的 plugins/build-desktop.mjs 打包。
 

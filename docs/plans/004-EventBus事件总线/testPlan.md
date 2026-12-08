@@ -3,12 +3,22 @@
 | 场景 | 可观察结果 | 用例 |
 | --- | --- | --- |
 | 初次入会、重试、正式重入 | 创建者、人类和 Agent 发布的事实与本次成员修订一一对应；重复入会和连接恢复不新增事实；故意使目标写入失败时准入事务一并回滚。 | [入会事实与授权范围](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)、[网页接收入会更新](../../../Client/roundTableMeeting/tests/e2e/joinDelivery.spec.ts) |
-| 目标尚未调用 next | 提交点名后，在 SQLite 中检查目标会话项、用途和 ID，未被点名会话没有对应项；派生项写入失败不产生半条业务消息。 | [服务端投递与回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)、[会话待办](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
+| 目标尚未调用 next | 提交点名后，在 SQLite 中检查目标会话项、用途和 ID，未被点名会话没有对应项；拆库前基线核对同库回滚；拆库后按[默认会议测试计划](../005-默认会议/testPlan.md)分别注入扩展提交、核心接收和回执故障。 | [服务端投递与回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)、[会话待办](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
 | 浏览器重连与 MCP 领取 | 同一场会议、同一个网页订阅，实际断开 SignalR；在首次重连登记成功后丢弃订阅响应并再次断开，验证网页仍可接续原订阅。确认代次变化，提交点名；会话复用 room、重复领取同一 ID 并回复，网页接收和确认回复。 | [完整链路](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) |
 | 两个网页分别确认 | 第一个页面未确认时，其重连可重领；旧连接、其他身份、跳过当前项及未领取项的确认无法推进本页。另一个标签页可以拥有不同位置。 | [订阅隔离与恢复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/WebEventSubscriptionTests.cs) |
 | 页面激活状态与补投 | 同账号打开两个后台标签页和一个激活页。实时提及时两个后台页各弹一次，激活页静默，三页独立确认。激活页随后失焦不补弹。后台页恢复时，即使第一次取得离线期间的提及也只同步状态；旧成员代次的提及在重入后不再投递。 | [多页面实时与恢复](../../../Client/roundTableMeeting/tests/e2e/accountEventDelivery.spec.ts)、[提醒授权](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanMentionNotificationTests.cs)。 |
 | 切换未成功 | 插件准备失败、反向请求取消、成员离会使绑定失效。核对对应的失败或取消事件、请求标识、面板终态及实际模式；模拟迟到的成功回报与重复投递，验证不会覆盖新状态。 | 设计验收，待插件控制订阅接入后验证。 |
 | 公屏、私聊和退会交叉 | 公屏实时与历史合并；私聊旁观者只收到之后的公屏哨兵；离开前后权限按资格代次处理。 | [公屏](../../../Client/roundTableMeeting/tests/e2e/publicMessageDelivery.spec.ts)、[私聊](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)、[退会](../../../Client/roundTableMeeting/tests/e2e/leaveDelivery.spec.ts) |
+
+场景告知验收覆盖持续参会和来信唤醒。测试扩展向某个 AI 成员发一条仅需领取的说明，该成员无需回复，下一次领取可等待或返回空闲。分别在领取前断线、领取后确认丢失、Harness 确认后但原聊天取得结果前中断，核对按同一 eventId 恢复或去重，后续行动仍可领取。唤醒通知本身不完成领取。
+
+场景扩展接入后的公共验收使用不含会议规则的测试扩展：
+
+| 操作 | 验收结果 |
+| --- | --- |
+| 一次入场向同一成员生成告知和行动，重复处理入场，分别模拟两项确认丢失 | 两项 eventId 不同，重试各自沿用原标识；确认一项不会吞掉另一项，合法行动只生效一次。 |
+| 测试扩展发送界面更新并指定撤销一个待办，重复撤销，再提交已领取的旧动作 | 当前扩展 UI 正确更新。Harness 只清理该绑定和代次的目标项，其他待办仍可领取，旧动作被拒；过程无需会议模式事件。 |
+| 在无其他在办行动时依次接收唤醒通知、领取告知、领取行动、完成行动；另测已领取行动被撤销 | 通知和告知维持等待，领取行动进入处理，完成或撤销后回到当前通道的等待状态。使用足够长的行动观察处理态，用瞬时行动核对防抖只影响展示。 |
 
 Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQLite 开发库，保持真实后端、网页和 MCP 传输。插件显示和宿主投递由插件阶段单独验收。
 
@@ -19,12 +29,12 @@ Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQL
 | 主题 | 实现边界与验收证据 |
 | --- | --- |
 | 004 总线 | 发布器随业务事务登记输出。会议网页、账号网页和会话各自保存进度，页面确认须匹配当前连接代次。核对 [会议订阅](../../../Server/Tests/RoundTableMeeting.IntegrationTests/WebEventSubscriptionTests.cs)、[账号页面](../../../Client/roundTableMeeting/tests/e2e/accountEventDelivery.spec.ts) 及 [旧库升级](../../../Server/Tests/RoundTableMeeting.Repository.Sqlite.Tests/SessionLeaveMigrationTests.cs)。 |
-| 005 公屏 | 写入时展开点名和自由讨论受众。网页读取自己的授权序号，重复 next 保留原待办标识。核对 [同会重连与点名](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) 和 [群体点名](../../../Server/Tests/RoundTableMeeting.IntegrationTests/GroupMentionTests.cs)。 |
-| 006 私聊 | 发言双方取得各自的网页投影，只有接收 Agent 生成待办。提及第三人不会扩大私聊范围。核对 [会话受众](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs) 及 [实际网页](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)。 |
+| [默认会议 · 公屏发言事件](../005-默认会议/design.md#公屏发言事件) | 写入时展开点名和自由讨论受众。网页读取自己的授权序号，重复 next 保留原待办标识。核对 [同会重连与点名](../../../Client/roundTableMeeting/tests/e2e/publicMentionSession.spec.ts) 和 [群体点名](../../../Server/Tests/RoundTableMeeting.IntegrationTests/GroupMentionTests.cs)。 |
+| [默认会议 · 私聊事件](../005-默认会议/design.md#私聊事件) | 发言双方取得各自的网页投影，只有接收 Agent 生成待办。提及第三人不会扩大私聊范围。核对 [会话受众](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs) 及 [实际网页](../../../Client/roundTableMeeting/tests/e2e/privateMessageDelivery.spec.ts)。 |
 | 007 退会 | 请求先生成目标会话指引，离开另行发布事实。核对 [请求幂等与旧 room](../../../Server/Tests/RoundTableMeeting.IntegrationTests/LeaveEventTests.cs) 和 [下载脚本](../../../Client/roundTableMeeting/tests/e2e/scriptDelivery.spec.ts)。 |
 | 008 入会 | 新入会及正式重入发布成员事实，传输重连沿用原身份。核对 [入会与事务回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)。 |
 | 009 移除 | 创建者提交后即撤销资格，ParticipantRemoved 对旧代次派生 CloseParticipation，其余在会网页取得名单变动。核对 [在线及离线目标](../../../Server/Tests/RoundTableMeeting.IntegrationTests/ParticipantRemovalTests.cs)。 |
-| 010 讨论模式 | 模式、系统消息、网页通知和撤销边界共同提交。核对 [首次领取前的数据库状态及迟到回复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)。 |
+| [默认会议 · 讨论模式变更事件](../005-默认会议/design.md#讨论模式变更事件) | 模式、系统消息、网页通知和撤销边界共同提交。核对 [首次领取前的数据库状态及迟到回复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)。 |
 | 011 会议信息 | 会议页获得资料，账号订阅同时更新列表；重新进入读取已确认名称。核对 [管理事件浏览器用例](../../../Client/roundTableMeeting/tests/e2e/meetingManagementEvents.spec.ts) 中的独立列表、详情和页面标题。 |
 | 012 显示名称 | 真人和 Agent 共用改名入口，实际变化才登记名单刷新。核对 [改名与身份](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingNicknameTests.cs) 及管理事件浏览器用例。 |
 | 013 在线状态 | 真人按账号最后一条连接的宽限期发布，Agent 按有效连接和租约发布。网页在重连后恢复在线快照。核对 [账号跨会议和多连接](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanAccountPresenceTests.cs) 及 [MCP 在线状态](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpPresenceTests.cs)。 |
@@ -83,7 +93,7 @@ Codex 桌面 0.3.7 已实测。已登录的本地账号在原 GPT-5.6 Luna 低�
 
 ### 单聊天绑定与参会目标
 
-自动化回归使用两个独立聊天 ID、隔离的插件数据库和宿主目标库。覆盖同一聊天重复入会、退会换场、错误目标回执、已有用户目标以及目标在清理前被替换。运行命令为 `node --test Client/roundtable-panel/codex/participation.test.mjs`。
+自动化回归使用两个独立聊天 ID、隔离的插件数据库和宿主目标库。覆盖同一聊天重复入会、退会换场、错误目标回执、已有用户目标以及目标在清理前被替换。运行命令为 `node --test plugins/Codex/tests/participation.test.mjs`。
 
 本地市场安装 0.3.9，重启 Codex 后，用两个 GPT-5.6 Luna 低推理聊天分别通过插件 `meeting_attend` 加入两场本地会议。控制请求和点名通过 Web 使用的服务端接口发起。核对了宿主目标、服务端成员状态、插件绑定和面板 `workspace(overview)` 返回值。
 

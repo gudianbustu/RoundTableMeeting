@@ -20,14 +20,14 @@ end note
 package "004 · 可复用出站事件" {
   class AppendPrivateMessage <<出站事件>>
   class RefreshAccountUnread <<出站事件>>
-  class ShowHumanMention <<出站事件>>
+  class SceneNotification <<出站事件>>
   class SessionPromptDelivery <<出站事件>>
 }
 PrivateMessageHandler ..> AppendPrivateMessage : 按授权目标派生
 PrivateMessageHandler ..> SessionPromptDelivery : 需要会话行动时
 
 PrivateMessageHandler ..> RefreshAccountUnread : 有权接收该私聊的人类收件方
-PrivateMessageHandler ..> ShowHumanMention : 上述账号中的提及目标
+PrivateMessageHandler ..> SceneNotification : 上述账号中的提及目标
 
 legend bottom
   Web · 更新双方有权查看的私聊
