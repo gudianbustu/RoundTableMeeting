@@ -33,11 +33,9 @@ public sealed class AccountEventSubscriptions(RoundTableMeetingDbContext db)
 
     private IQueryable<AccountEventTarget> Authorized(Guid account)
         => db.Set<AccountEventTarget>().Where(e => e.UserId == account && (e.Type == "SetMeetingAvailability"
-                || (db.Meetings.Any(m => m.ID == e.MeetingId && m.LifecycleState == MeetingLifecycleState.Active)
+                || (e.Type == "UpdateMeetingInfo" && db.Meetings.Any(m => m.ID == e.MeetingId && m.LifecycleState == MeetingLifecycleState.Active)
                 && db.MeetingParticipants.Any(p => p.ID == e.ParticipantId && p.MeetingId == e.MeetingId && p.UserId == account
-                    && p.MembershipRevision == e.MembershipRevision && (p.MembershipState == MeetingMembershipState.Joined
-                        || (e.Type == "UpdateMeetingInfo" && !p.HiddenFromHistory)))
-                && (e.Type == "UpdateMeetingInfo" || db.Set<ParticipantMessageView>().Any(v => v.ParticipantId == e.ParticipantId && v.MeetingId == e.MeetingId && v.MessageId == e.MessageId)))));
+                    && p.MembershipRevision == e.MembershipRevision && (p.MembershipState == MeetingMembershipState.Joined || !p.HiddenFromHistory)))));
 
     /// <inheritdoc/>
     public Task<bool> CanSendAsync(AccountPageBinding binding, Guid eventId, CancellationToken ct)
@@ -50,9 +48,7 @@ public sealed class AccountEventSubscriptions(RoundTableMeetingDbContext db)
             from e in Authorized(binding.UserId)
             where e.Position > s.AppliedThrough
             orderby e.Position
-            select new { Target = e, s.AppliedThrough, s.OfferedPosition, s.RecoveryThrough,
-                VisibleSequence = db.Set<ParticipantMessageView>().Where(v => v.MeetingId == e.MeetingId
-                    && v.MessageId == e.MessageId && v.ParticipantId == e.ParticipantId).Select(v => (long?)v.Sequence).FirstOrDefault() }).FirstOrDefaultAsync(ct);
+            select new { Target = e, s.AppliedThrough, s.OfferedPosition, s.RecoveryThrough }).FirstOrDefaultAsync(ct);
         if (next is null) return null;
         var entry = next.Target;
         var replay = next.OfferedPosition == entry.Position || entry.Position <= next.RecoveryThrough;
@@ -62,7 +58,7 @@ public sealed class AccountEventSubscriptions(RoundTableMeetingDbContext db)
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.OfferedPosition, entry.Position), ct);
             if (claimed != 1) return null;
         }
-        return new(entry.ID, entry.Type, entry.MeetingId, entry.MessageId, replay, entry.Availability, next.VisibleSequence);
+        return new(entry.ID, entry.Type, entry.MeetingId, replay, entry.Availability);
     }
 
     /// <inheritdoc/>

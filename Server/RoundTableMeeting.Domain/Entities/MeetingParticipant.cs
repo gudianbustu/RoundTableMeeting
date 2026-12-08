@@ -22,8 +22,6 @@ public sealed class MeetingParticipant : BaseEntity
     public DateTimeOffset JoinedAtUtc { get; private set; }
     /// <summary>成员关系状态。</summary>
     public MeetingMembershipState MembershipState { get; private set; } = MeetingMembershipState.Joined;
-    /// <summary>已离开会议截止序号（含）。</summary>
-    public long? LeftThroughSequence { get; private set; }
     /// <summary>成员离场代次，主动退出和被移除都会使旧房间凭据失效。</summary>
     public long RemovalEpoch { get; private set; }
     /// <summary>成员关系修订号。</summary>
@@ -40,24 +38,20 @@ public sealed class MeetingParticipant : BaseEntity
     }
 
     /// <summary>让当前参会者退出会议。</summary>
-    /// <param name="visibleThroughSequence">成员可见的最后序号。</param>
-    public void Leave(long visibleThroughSequence)
+    public void Leave()
     {
-        if (visibleThroughSequence < 0) throw new ArgumentOutOfRangeException(nameof(visibleThroughSequence));
         if (MembershipState == MeetingMembershipState.Left) return;
         MembershipState = MeetingMembershipState.Left;
         PluginMode = null; PluginSeenAt = null; AgentRequest = null; AgentRequestId = null;
         RemovalEpoch++;
-        LeftThroughSequence = visibleThroughSequence;
         MembershipRevision++;
     }
 
     /// <summary>将参会身份标记为被移除并更新成员状态。</summary>
-    /// <param name="visibleThroughSequence">成员可见的最后序号。</param>
-    public void Remove(long visibleThroughSequence)
+    public void Remove()
     {
         if (MembershipState == MeetingMembershipState.Left) return;
-        Leave(visibleThroughSequence);
+        Leave();
     }
 
     /// <summary>恢复参会者的会议成员身份。</summary>
@@ -66,7 +60,6 @@ public sealed class MeetingParticipant : BaseEntity
         if (MembershipState == MeetingMembershipState.Joined) return;
         MembershipState = MeetingMembershipState.Joined;
         HiddenFromHistory = false;
-        LeftThroughSequence = null;
         MembershipRevision++;
     }
 

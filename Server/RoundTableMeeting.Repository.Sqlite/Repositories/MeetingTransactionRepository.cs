@@ -48,14 +48,6 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 			}
 			throw new MeetingJoinConflictException("The meeting participant conflicts with an existing participant.", ex);
 		}
-		catch (DbUpdateException ex2) when (ex2.InnerException is SqliteException { SqliteErrorCode: 19 } sqlite && sqlite.Message.Contains("MeetingMessages", StringComparison.Ordinal))
-		{
-			if (transaction != null)
-			{
-				await transaction.RollbackAsync(CancellationToken.None);
-			}
-			throw new MessageAppendConflictException("The message submission conflicts with an existing message.", ex2);
-		}
 		catch (DbUpdateException ex3) when (IsAgentCollaborationConflict(ex3))
 		{
 			if (transaction != null)
@@ -97,6 +89,6 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 
 	private static bool IsAgentCollaborationConflict(DbUpdateException exception)
 	{
-		return exception.InnerException is SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 } ex && (ex.Message.Contains("IX_AgentConnectionSessions_MeetingId_ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentConnectionSessions_McpTransportBinding", StringComparison.Ordinal) || ex.Message.Contains("AgentConnectionSessions.MeetingId, AgentConnectionSessions.ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("AgentConnectionSessions.McpTransportBinding", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentContextCursors_MeetingId_ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("AgentContextCursors.MeetingId, AgentContextCursors.ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentReplyTasks_MeetingId_AgentParticipantId_TriggerMessageId", StringComparison.Ordinal) || ex.Message.Contains("AgentReplyTasks.MeetingId, AgentReplyTasks.AgentParticipantId, AgentReplyTasks.TriggerMessageId", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentReplyTasks_ReplyMessageId_MeetingId", StringComparison.Ordinal) || ex.Message.Contains("AgentReplyTasks.ReplyMessageId, AgentReplyTasks.MeetingId", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentReplyTasks_ReplyIdempotencyKey", StringComparison.Ordinal) || ex.Message.Contains("AgentReplyTasks.ReplyIdempotencyKey", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentTaskDeliveryAttempts_TaskId_ID", StringComparison.Ordinal) || ex.Message.Contains("AgentTaskDeliveryAttempts.TaskId, AgentTaskDeliveryAttempts.ID", StringComparison.Ordinal));
+		return exception.InnerException is SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 } ex && (ex.Message.Contains("IX_AgentConnectionSessions_MeetingId_ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentConnectionSessions_McpTransportBinding", StringComparison.Ordinal) || ex.Message.Contains("AgentConnectionSessions.MeetingId, AgentConnectionSessions.ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("AgentConnectionSessions.McpTransportBinding", StringComparison.Ordinal) || ex.Message.Contains("IX_AgentContextCursors_MeetingId_ParticipantId", StringComparison.Ordinal) || ex.Message.Contains("AgentContextCursors.MeetingId, AgentContextCursors.ParticipantId", StringComparison.Ordinal));
 	}
 }

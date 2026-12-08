@@ -19,8 +19,6 @@ public sealed class AgentRecoveryOperation : BaseEntity
     public string? NormalizedDisplayName { get; private set; }
     /// <summary>连接会话标识。</summary>
     public Guid? ConnectionSessionId { get; private set; }
-    /// <summary>任务标识。</summary>
-    public Guid? TaskId { get; private set; }
     /// <summary>结果连接标识。</summary>
     public Guid? ResultConnectionId { get; private set; }
     /// <summary>结果用于区分新旧连接的代次。</summary>
@@ -29,8 +27,6 @@ public sealed class AgentRecoveryOperation : BaseEntity
     public long? ResultBindingVersion { get; private set; }
     /// <summary>目标传输会话的绑定值。</summary>
     public string? TargetTransportBinding { get; private set; }
-    /// <summary>结果重试周期。</summary>
-    public int? ResultRetryCycle { get; private set; }
     /// <summary>创建时间（UTC）。</summary>
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
@@ -80,27 +76,6 @@ public sealed class AgentRecoveryOperation : BaseEntity
         receipt.OperationKind = AgentRecoveryOperationKind.Resume;
         receipt.ConnectionSessionId = connectionSessionId;
         receipt.SetConnectionResult(connectionSessionId, generation, bindingVersion, targetTransportBinding);
-        return receipt;
-    }
-
-    /// <summary>用于重试。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="participantId">参会者标识。</param>
-    /// <param name="taskId">任务标识。</param>
-    /// <param name="operationId">用于识别重复操作的标识。</param>
-    /// <param name="fingerprint">指纹。</param>
-    /// <param name="resultRetryCycle">结果重试周期。</param>
-    /// <param name="createdAtUtc">创建时间（UTC）。</param>
-    /// <returns>Agent恢复操作。</returns>
-    public static AgentRecoveryOperation ForRetry(Guid meetingId, Guid participantId, Guid taskId, Guid operationId,
-        string fingerprint, int resultRetryCycle, DateTimeOffset createdAtUtc)
-    {
-        if (taskId == Guid.Empty) throw new ArgumentException("Task is required.", nameof(taskId));
-        ArgumentOutOfRangeException.ThrowIfLessThan(resultRetryCycle, 1);
-        var receipt = Create(meetingId, participantId, operationId, fingerprint, createdAtUtc);
-        receipt.OperationKind = AgentRecoveryOperationKind.Retry;
-        receipt.TaskId = taskId;
-        receipt.ResultRetryCycle = resultRetryCycle;
         return receipt;
     }
 

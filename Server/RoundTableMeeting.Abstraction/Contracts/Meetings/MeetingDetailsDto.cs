@@ -9,8 +9,6 @@ namespace RoundTableMeeting.Abstraction.Contracts.Meetings;
 /// <param name="Participants">参会者列表。</param>
 public sealed record MeetingDetailsDto(Guid MeetingId, string Name, string? Description, DateTimeOffset CreatedAt, ParticipantDto? CurrentParticipant, IReadOnlyList<ParticipantDto> Participants)
 {
-    /// <summary>是否启用自由讨论。</summary>
-    public bool FreeDiscussion { get; init; }
     /// <summary>成员关系状态。</summary>
     public string MembershipState { get; init; } = "joined";
     /// <summary>权限。</summary>

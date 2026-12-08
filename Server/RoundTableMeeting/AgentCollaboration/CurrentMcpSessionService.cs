@@ -30,7 +30,6 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="rateLimiter">Agent加入频率限制器。</param>
 /// <param name="recovery">Agent恢复仓储。</param>
 /// <param name="membershipLifecycle">会议生命周期仓储。</param>
-/// <param name="visibility">消息可见范围仓储。</param>
 /// <param name="termination">会议实时终止服务。</param>
 /// <param name="presence">在线状态。</param>
 /// <param name="accounts">账号集合。</param>
@@ -42,7 +41,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     IAgentConnectionRegistry registry, IAgentJoinCoordinator joins, IMeetingRealtimeGate gate,
     MeetingAgentContext actor, IMeetingLifecycleService lifecycle, IAgentActivityNotifier notifier,
     IAgentActivityService activity, TimeProvider time, IAgentJoinRateLimiter rateLimiter,
-    IAgentRecoveryRepository recovery, IMeetingLifecycleRepository membershipLifecycle, IMessageVisibilityRepository visibility, IMeetingRealtimeTermination termination, RoundTableMeeting.RealtimeChat.MeetingPresenceRegistry presence,
+    IAgentRecoveryRepository recovery, IMeetingLifecycleRepository membershipLifecycle, IMeetingRealtimeTermination termination, RoundTableMeeting.RealtimeChat.MeetingPresenceRegistry presence,
     RoundTableMeeting.RealtimeChat.HumanAccountPresence accounts,
     IEventBus eventBus, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
 {
@@ -125,7 +124,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 if (p.MembershipState != MeetingMembershipState.Joined) throw new McpOperationException("membership_left");
                 if (cursor?.CurrentConnectionId != expectedConnection) throw new McpOperationException("connection_unavailable");
             }
-            if (cursor is null) { cursor = AgentContextCursor.Create(meeting.ID, p.ID, 0, time.GetUtcNow()); unitOfWork.RegisterAdd(cursor); }
+            if (cursor is null) { cursor = AgentContextCursor.Create(meeting.ID, p.ID, time.GetUtcNow()); unitOfWork.RegisterAdd(cursor); }
             previous = registry.ListRegistrations(meeting.ID).SingleOrDefault(r => r.ParticipantId == p.ID);
             var old = cursor.CurrentConnectionId is Guid oldId ? await agents.FindConnectionAsync(meeting.ID, oldId, token) : null;
             if (joinMode == "reconnect" && previous is not null && old?.LeaseExpiresAtUtc > time.GetUtcNow()) throw new McpOperationException("agent_online");
@@ -311,12 +310,12 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         var result = await transactions.RunAsync(r.MeetingId, async token =>
         {
             var prior = await membershipLifecycle.FindLeaveAsync(r.MeetingId, p.ID, operationId, token);
-            if (prior is not null) return new MeetingMembershipDto(p.ID, "left", prior.VisibleThroughSequence, prior.MembershipRevision);
-            p.Leave(await visibility.HighWatermarkAsync(r.MeetingId, p.ID, token));
+            if (prior is not null) return new MeetingMembershipDto(p.ID, "left", prior.MembershipRevision);
+            p.Leave();
             c.DisconnectBinding(c.BindingVersion, "membership_left", time.GetUtcNow());
             unitOfWork.RegisterEdit(c); unitOfWork.RegisterEdit(p); unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(p, operationId));
             eventBus.Publish(new MembershipEnded(p, await participants.ListAsync(r.MeetingId, token), false));
-            return new MeetingMembershipDto(p.ID, "left", p.LeftThroughSequence, p.MembershipRevision);
+            return new MeetingMembershipDto(p.ID, "left", p.MembershipRevision);
         }, ct);
         using (tracker?.SuppressTerminationOffline(r.MeetingId, p.ID))
             await termination.TerminateParticipantAsync(r.MeetingId, p.ID, ParticipantLeft.FactIdFor(r.MeetingId, p.ID, result.MembershipRevision), CancellationToken.None);

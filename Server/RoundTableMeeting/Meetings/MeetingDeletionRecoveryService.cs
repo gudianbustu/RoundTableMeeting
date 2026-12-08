@@ -66,7 +66,6 @@ public sealed class MeetingDeletionRecoveryService(
             var meetings = scope.ServiceProvider.GetRequiredService<IMeetingRepository>();
             var participants = scope.ServiceProvider.GetRequiredService<IMeetingParticipantRepository>();
             var lifecycle = scope.ServiceProvider.GetRequiredService<IMeetingLifecycleRepository>();
-            var messages = scope.ServiceProvider.GetRequiredService<IMessageCleanupService>();
             var agents = scope.ServiceProvider.GetRequiredService<IAgentCollaborationCleanupService>();
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             var runner = scope.ServiceProvider.GetRequiredService<IMeetingTransactionService>();
@@ -81,7 +80,7 @@ public sealed class MeetingDeletionRecoveryService(
                 var deletion = await lifecycle.FindDeletionAsync(meetingId, token);
                 if (deletion is not null) unitOfWork.RegisterDelete(deletion);
                 await agents.DeleteForMeetingAsync(meetingId, deletedAt, token);
-                await messages.DeleteForMeetingAsync(meetingId, token);
+                await scope.ServiceProvider.GetRequiredService<IMeetingCleanupRepository>().DeleteRoomAccessAsync(meetingId, token);
                 foreach (var leave in await lifecycle.ListLeavesAsync(meetingId, token)) unitOfWork.RegisterDelete(leave);
                 var roster = await participants.ListAsync(meetingId, token);
                 foreach (var participant in roster) unitOfWork.RegisterDelete(participant);

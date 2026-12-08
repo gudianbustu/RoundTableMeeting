@@ -1,6 +1,5 @@
 import { PersonalAvatarDialog } from '@/features/avatars/PersonalAvatarDialog'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
-import { MentionNotificationSettings } from '../components/MentionNotificationSettings'
 import { Alert, Button, Card, Form, Input } from 'antd'
 import { TeamOutlined } from '@ant-design/icons'
 import { Link, useLocation } from 'react-router-dom'
@@ -104,7 +103,6 @@ export function PersonalSettingsPage() {
       </div>
       {changingAvatar && <PersonalAvatarDialog currentUrl={state.user.avatarUrl} onClose={() => setChangingAvatar(false)} onSaved={() => { setChangingAvatar(false); void refreshCurrentUser() }} />}
       <AppearanceSettings />
-      <MentionNotificationSettings />
     </aside>
     <div className="profile-column">
       <Card title="账号昵称">

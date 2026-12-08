@@ -188,93 +188,6 @@ public sealed class AgentActivityTracker
         if (notification is { } item) await PublishSafeAsync(item, cancellationToken);
     }
 
-    /// <summary>在向 Agent 交付消息后推断是否进入处理态（自由讨论可选消息走 1.5 秒防抖）。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="participantId">参会者标识。</param>
-    /// <param name="messages">本次交付的消息集合。</param>
-    /// <param name="listenMode">可选监听模式。</param>
-    /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
-    public async Task OnMessagesDeliveredAsync(Guid meetingId, Guid participantId, IEnumerable<MessageDto> messages, string? listenMode = null, CancellationToken cancellationToken = default)
-    {
-        MessageDto? nonOptional = null;
-        MessageDto? optional = null;
-        foreach (var message in messages)
-        {
-            if (!message.IsForAgent(participantId)) continue;
-            if (!message.OptionalAgentResponse) nonOptional = message;
-            else optional = message;
-        }
-        var target = nonOptional ?? optional;
-        if (target is null) return;
-
-        var isOptional = nonOptional is null && target.OptionalAgentResponse;
-        var isPrivate = string.Equals(target.Visibility, PrivateScope, StringComparison.Ordinal);
-        var scope = isPrivate ? PrivateScope : PublicScope;
-        Guid? peerId = isPrivate ? target.Author.ParticipantId : null;
-
-        ActivityNotification? notification = null;
-        CancellationTokenSource? debounceCts = null;
-        long debounceGen = 0;
-
-        lock (sync)
-        {
-            var now = timeProvider.GetUtcNow();
-            if (!entries.TryGetValue((meetingId, participantId), out var entry))
-            {
-                var baseline = ResolveBaselineState(listenMode);
-                entry = CreateEntry(meetingId, participantId, baseline, now);
-                entries[(meetingId, participantId)] = entry;
-            }
-            else if (listenMode is not null)
-            {
-                entry.BaselineState = ResolveBaselineState(listenMode);
-            }
-
-            if (entry.State == WorkingState && entry.ExpiresAtUtc > now && entry.ActiveMessageId == target.MessageId)
-                return;
-
-            if (isOptional)
-            {
-                if (entry.State == ProcessingState && entry.ExpiresAtUtc > now && entry.ActiveMessageId == target.MessageId)
-                    return;
-
-                CancelDebounce(entry);
-                debounceCts = new CancellationTokenSource();
-                debounceGen = ++entry.PendingDebounceGeneration;
-                entry.PendingDebounce = debounceCts;
-            }
-            else
-            {
-                CancelDebounce(entry);
-                entry.State = ProcessingState;
-                entry.Scope = scope;
-                entry.PeerParticipantId = peerId;
-                entry.ActivityText = DefaultProcessingText;
-                entry.ActiveMessageId = target.MessageId;
-                entry.ChangedAt = now;
-                entry.ExpiresAtUtc = now + DefaultProcessingTtl;
-                entry.Revision = NextRevision();
-                if (isPrivate && peerId.HasValue)
-                {
-                    entry.RecordPrivatePeer(peerId.Value, entry.Revision);
-                    SyncPrivatePeers(entry);
-                    notification = new(ToDto(entry), new HashSet<Guid> { participantId, peerId.Value }, null);
-                }
-                else
-                {
-                    notification = BuildPublicNotification(entry, ToDto(entry));
-                }
-            }
-        }
-
-        if (debounceCts is not null)
-        {
-            _ = RunDebounceAsync(meetingId, participantId, target.MessageId, debounceGen, debounceCts);
-            return;
-        }
-        if (notification is { } item) await PublishSafeAsync(item, cancellationToken);
-    }
-
     /// <summary>在调用续租或长耗时动作类工具时进入或刷新执行态（working）。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="participantId">参会者标识。</param>
@@ -563,44 +476,6 @@ public sealed class AgentActivityTracker
                 lastPublicRevisions.Remove(key);
             foreach (var key in lastPrivatePeerRevisions.Keys.Where(k => k.MeetingId == meetingId).ToArray())
                 lastPrivatePeerRevisions.Remove(key);
-        }
-    }
-
-    private async Task RunDebounceAsync(Guid meetingId, Guid participantId, Guid messageId, long generation, CancellationTokenSource cts)
-    {
-        try
-        {
-            await Task.Delay(optionalDebounce, timeProvider, cts.Token);
-            ActivityNotification? notification = null;
-            lock (sync)
-            {
-                if (cts.IsCancellationRequested || !entries.TryGetValue((meetingId, participantId), out var entry)) return;
-                if (!ReferenceEquals(entry.PendingDebounce, cts) || entry.PendingDebounceGeneration != generation) return;
-                entry.PendingDebounce = null;
-                if (entry.State == OfflineState) return;
-                var now = timeProvider.GetUtcNow();
-                entry.State = ProcessingState;
-                entry.Scope = PublicScope;
-                entry.PeerParticipantId = null;
-                entry.ActivityText = DefaultProcessingText;
-                entry.ActiveMessageId = messageId;
-                entry.ChangedAt = now;
-                entry.ExpiresAtUtc = now + DefaultProcessingTtl;
-                entry.Revision = NextRevision();
-                notification = BuildPublicNotification(entry, ToDto(entry));
-            }
-            if (notification is { } item) await PublishSafeAsync(item, CancellationToken.None);
-        }
-        catch (OperationCanceledException) { }
-        catch { }
-        finally
-        {
-            lock (sync)
-            {
-                if (entries.TryGetValue((meetingId, participantId), out var entry) && ReferenceEquals(entry.PendingDebounce, cts))
-                    entry.PendingDebounce = null;
-            }
-            cts.Dispose();
         }
     }
 

@@ -48,7 +48,6 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddOptions<AgentCollaborationOptions>().Bind(builder.Configuration.GetSection("AgentCollaboration")).ValidateDataAnnotations()
 			.ValidateOnStart();
 		builder.Services.AddSingleton((IServiceProvider sp) => sp.GetRequiredService<IOptions<AgentCollaborationOptions>>().Value);
-		builder.Services.AddScoped<IResolvedMessageAppendCore, ResolvedMessageAppendCore>();
 		builder.Services.AddSingleton<IAgentJoinRateLimiter, AgentJoinRateLimiter>();
 		builder.Services.AddSingleton<IAgentConnectionRegistry, AgentConnectionRegistry>();
 		builder.Services.AddSingleton<IAgentJoinCoordinator, AgentJoinCoordinator>();
@@ -59,9 +58,7 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddScoped<MeetingAgentContext>();
         builder.Services.AddScoped<CurrentMcpSessionService>();
         builder.Services.AddScoped<MeetingNicknameService>();
-        builder.Services.AddScoped<McpLongText>();
         builder.Services.AddHostedService<AgentConnectionStartupReconciler>();
-        builder.Services.AddSingleton<McpTransferTickets>();
         var publicUrl = builder.Configuration["Federation:PublicSiteUrl"];
         builder.Services.AddSingleton(new RoundTableMeeting.Abstraction.Contracts.Meetings.MeetingSiteAddress(
             string.IsNullOrWhiteSpace(publicUrl) ? null : PeerTransport.Normalize(publicUrl).AbsoluteUri));
@@ -130,35 +127,15 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddOptions<MeetingJoinRateLimitOptions>().Bind(builder.Configuration.GetSection("MeetingJoinRateLimit")).ValidateDataAnnotations()
 			.ValidateOnStart();
 		builder.Services.AddOptions<RealtimeChatOptions>().Bind(builder.Configuration.GetSection("RealtimeChat")).ValidateDataAnnotations()
-			.Validate((RealtimeChatOptions options) => options.HistoryPageSize <= options.MaxHistoryPageSize, "History page size cannot exceed maximum page size.")
-			.Validate((RealtimeChatOptions options) => options.EventRetryMaxSeconds >= options.EventRetryBaseSeconds, "Event retry maximum must not be lower than the base delay.")
-			.Validate(delegate(RealtimeChatOptions options)
-			{
-				MessageSendRateLimitOptions sendRateLimit = options.SendRateLimit;
-				return sendRateLimit != null && sendRateLimit.WindowSeconds > 0 && sendRateLimit.PerUserLimit > 0 && sendRateLimit.PerParticipantLimit > 0 && sendRateLimit.PerSourceLimit > 0;
-			}, "Message send rate limits are invalid.")
 			.ValidateOnStart();
 		builder.Services.AddSingleton((IServiceProvider sp) => sp.GetRequiredService<IOptions<RealtimeChatOptions>>().Value);
-        builder.Services.AddOptions<AttachmentOptions>().Bind(builder.Configuration.GetSection(AttachmentOptions.SectionName))
-            .ValidateDataAnnotations().Validate(o => !string.IsNullOrWhiteSpace(o.RootPath), "Attachment root is required.").ValidateOnStart();
-        builder.Services.AddSingleton<IAttachmentStore, LocalAttachmentStore>();
-        builder.Services.AddSingleton<IMeetingDeletionResourceCleanup, AttachmentMeetingCleanup>();
-        builder.Services.AddHostedService<AttachmentMaintenanceService>();
 		builder.Services.AddSignalR();
 		builder.Services.AddSingleton<MeetingPresenceRegistry>();
 		builder.Services.AddSingleton<HumanAccountPresence>();
 		builder.Services.AddSingleton<IMeetingRealtimeTermination, MeetingRealtimeTermination>();
-		builder.Services.AddSingleton<MessageSendRateLimiter>();
-		builder.Services.AddScoped<MessageSendRateLimitFilter>();
 		builder.Services.AddSingleton<MeetingRealtimeGate>();
         builder.Services.AddSingleton<IMeetingRealtimeGate>(sp => sp.GetRequiredService<MeetingRealtimeGate>());
         builder.Services.AddSingleton<IMeetingFileTransferGate>(sp => sp.GetRequiredService<MeetingRealtimeGate>());
-		builder.Services.AddSingleton<IMessageMentionParser, MessageMentionParser>();
-		builder.Services.AddScoped<RealtimeChatService>();
-		builder.Services.AddScoped((Func<IServiceProvider, IMessageAppendService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
-		builder.Services.AddScoped((Func<IServiceProvider, IMessageHistoryService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
-		builder.Services.AddScoped((Func<IServiceProvider, IMeetingChatSubscriptionService>)((IServiceProvider sp) => sp.GetRequiredService<RealtimeChatService>()));
-		builder.Services.AddSingleton<IMessageEventConsumerCatalog, MessageEventConsumerCatalog>();
 		builder.Services.AddSingleton<AccountEventDispatcher>();
         builder.Services.AddSingleton<RoundTableMeeting.Abstraction.Contracts.EventBus.IEventPublisher<MeetingRemoved>>(sp => sp.GetRequiredService<AccountEventDispatcher>());
 		builder.Services.AddHostedService(sp => sp.GetRequiredService<AccountEventDispatcher>());
@@ -216,9 +193,6 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddSingleton((Func<IServiceProvider, IMeetingDeletionSignal>)((IServiceProvider services) => services.GetRequiredService<MeetingDeletionSignal>()));
 		builder.Services.AddHostedService<MeetingDeletionRecoveryService>();
 
-		builder.Services.AddHostedService<MessageEventDispatcherService>();
-		builder.Services.AddSingleton<WebEventDispatcher>();
-		builder.Services.AddHostedService(sp => sp.GetRequiredService<WebEventDispatcher>());
 		builder.Services.AddSingleton<MeetingJoinRateLimiter>();
 		builder.Services.AddScoped<MeetingJoinRateLimitFilter>();
 		builder.Services.AddExceptionHandler<ApiExceptionHandler>();

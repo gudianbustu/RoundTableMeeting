@@ -8,8 +8,6 @@ import { ApiRequestBuilderNavigationMetadata, type ApiRequestBuilder } from './a
 // @ts-ignore
 import { AvatarsRequestBuilderNavigationMetadata, type AvatarsRequestBuilder } from './avatars/index.js';
 // @ts-ignore
-import { McpFilesRequestBuilderRequestsMetadata, type McpFilesRequestBuilder } from './mcpFiles/index.js';
-// @ts-ignore
 import { apiClientProxifier, ParseNodeFactoryRegistry, SerializationWriterFactoryRegistry, type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type RequestAdapter } from '@microsoft/kiota-abstractions';
 // @ts-ignore
 import { FormParseNodeFactory, FormSerializationWriterFactory } from '@microsoft/kiota-serialization-form';
@@ -67,10 +65,6 @@ export interface RoundTableMeetingApiClient extends BaseRequestBuilder<RoundTabl
      * The Avatars property
      */
     get avatars(): AvatarsRequestBuilder;
-    /**
-     * The mcpFiles property
-     */
-    get mcpFiles(): McpFilesRequestBuilder;
 }
 /**
  * Uri template for the request builder.
@@ -88,9 +82,6 @@ export const RoundTableMeetingApiClientNavigationMetadata: Record<Exclude<keyof 
     },
     avatars: {
         navigationMetadata: AvatarsRequestBuilderNavigationMetadata,
-    },
-    mcpFiles: {
-        requestsMetadata: McpFilesRequestBuilderRequestsMetadata,
     },
 };
 /* tslint:enable */

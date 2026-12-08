@@ -23,12 +23,6 @@ public interface IMeetingWorkspaceService
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>操作状态。</returns>
     Task<MeetingOperationResult<object>> UpdateInformationAsync(Guid meetingId, UpdateMeetingInformationRequest request, CancellationToken ct);
-    /// <summary>切换会议的讨论模式。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="mode">模式。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>操作状态。</returns>
-    Task<MeetingOperationResult<object>> SetDiscussionModeAsync(Guid meetingId, string mode, CancellationToken ct);
     /// <summary>列出当前用户的会议，可选择历史会议列表。</summary>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     /// <param name="history">是否查询历史会议。</param>

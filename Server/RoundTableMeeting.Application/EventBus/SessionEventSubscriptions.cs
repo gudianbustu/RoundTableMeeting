@@ -7,8 +7,7 @@ namespace RoundTableMeeting.Application.EventBus;
 
 /// <summary>读取本次身份仍可见的待办，复用写入时保存的收件范围、用途和提示词。</summary>
 /// <param name="inbox">会议会话的持久化待办。</param>
-/// <param name="mapper">将授权消息映射为本身份当前可见的载荷。</param>
-public sealed class SessionEventSubscriptions(ISessionInboxRepository inbox, VisibleMessageMapper mapper)
+public sealed class SessionEventSubscriptions(ISessionInboxRepository inbox)
     : ISessionEventSubscriptions, IScopedDependency<ISessionEventSubscriptions>
 {
     /// <inheritdoc/>
@@ -21,9 +20,8 @@ public sealed class SessionEventSubscriptions(ISessionInboxRepository inbox, Vis
         var deliveries = new List<MeetingDelivery<SessionPrompt>>(rows.Count);
         foreach (var row in rows)
         {
-            var message = await mapper.MapAsync(row.View, ct);
-            deliveries.Add(new(row.EventId, binding.MeetingId, message.Sequence, "SessionPromptDelivery",
-                new SessionPrompt(row.Purpose, row.Guide, message)));
+            deliveries.Add(new(row.EventId, binding.MeetingId, 0, "SessionPromptDelivery",
+                new SessionPrompt(row.Purpose, row.Guide)));
         }
         return new(deliveries, rows.Count == pageSize);
     }

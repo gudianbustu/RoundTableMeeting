@@ -6,11 +6,7 @@ import { createApiProblemDetailsFromDiscriminatorValue, createMeetingDetailsDtoF
 // @ts-ignore
 import { AgentInvitationsRequestBuilderRequestsMetadata, type AgentInvitationsRequestBuilder } from './agentInvitations/index.js';
 // @ts-ignore
-import { AttachmentsRequestBuilderNavigationMetadata, AttachmentsRequestBuilderRequestsMetadata, type AttachmentsRequestBuilder } from './attachments/index.js';
-// @ts-ignore
 import { DeletionRequestBuilderNavigationMetadata, DeletionRequestBuilderRequestsMetadata, type DeletionRequestBuilder } from './deletion/index.js';
-// @ts-ignore
-import { DiscussionModeRequestBuilderRequestsMetadata, type DiscussionModeRequestBuilder } from './discussionMode/index.js';
 // @ts-ignore
 import { HistoryRequestBuilderRequestsMetadata, type HistoryRequestBuilder } from './history/index.js';
 // @ts-ignore
@@ -20,15 +16,11 @@ import { InvitationRequestBuilderRequestsMetadata, type InvitationRequestBuilder
 // @ts-ignore
 import { LeaveRequestBuilderRequestsMetadata, type LeaveRequestBuilder } from './leave/index.js';
 // @ts-ignore
-import { MessagesRequestBuilderNavigationMetadata, MessagesRequestBuilderRequestsMetadata, type MessagesRequestBuilder } from './messages/index.js';
+import { OrderRequestBuilderRequestsMetadata, type OrderRequestBuilder } from './order/index.js';
 // @ts-ignore
 import { ParticipantsRequestBuilderNavigationMetadata, type ParticipantsRequestBuilder } from './participants/index.js';
 // @ts-ignore
 import { RejoinRequestBuilderRequestsMetadata, type RejoinRequestBuilder } from './rejoin/index.js';
-// @ts-ignore
-import { SubmissionsRequestBuilderNavigationMetadata, type SubmissionsRequestBuilder } from './submissions/index.js';
-// @ts-ignore
-import { type UnreadActivityRequestBuilder, UnreadActivityRequestBuilderRequestsMetadata } from './unreadActivity/index.js';
 // @ts-ignore
 import { type BaseRequestBuilder, type KeysToExcludeForNavigationMetadata, type NavigationMetadata, type Parsable, type ParsableFactory, type RequestConfiguration, type RequestInformation, type RequestsMetadata } from '@microsoft/kiota-abstractions';
 
@@ -41,17 +33,9 @@ export interface WithMeetingItemRequestBuilder extends BaseRequestBuilder<WithMe
      */
     get agentInvitations(): AgentInvitationsRequestBuilder;
     /**
-     * The attachments property
-     */
-    get attachments(): AttachmentsRequestBuilder;
-    /**
      * The deletion property
      */
     get deletion(): DeletionRequestBuilder;
-    /**
-     * The discussionMode property
-     */
-    get discussionMode(): DiscussionModeRequestBuilder;
     /**
      * The history property
      */
@@ -69,9 +53,9 @@ export interface WithMeetingItemRequestBuilder extends BaseRequestBuilder<WithMe
      */
     get leave(): LeaveRequestBuilder;
     /**
-     * The messages property
+     * The order property
      */
-    get messages(): MessagesRequestBuilder;
+    get order(): OrderRequestBuilder;
     /**
      * The participants property
      */
@@ -80,14 +64,6 @@ export interface WithMeetingItemRequestBuilder extends BaseRequestBuilder<WithMe
      * The rejoin property
      */
     get rejoin(): RejoinRequestBuilder;
-    /**
-     * The submissions property
-     */
-    get submissions(): SubmissionsRequestBuilder;
-    /**
-     * The unreadActivity property
-     */
-    get unreadActivity(): UnreadActivityRequestBuilder;
     /**
      * 获取当前用户可见的会议详情。
      * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
@@ -116,16 +92,9 @@ export const WithMeetingItemRequestBuilderNavigationMetadata: Record<Exclude<key
     agentInvitations: {
         requestsMetadata: AgentInvitationsRequestBuilderRequestsMetadata,
     },
-    attachments: {
-        requestsMetadata: AttachmentsRequestBuilderRequestsMetadata,
-        navigationMetadata: AttachmentsRequestBuilderNavigationMetadata,
-    },
     deletion: {
         requestsMetadata: DeletionRequestBuilderRequestsMetadata,
         navigationMetadata: DeletionRequestBuilderNavigationMetadata,
-    },
-    discussionMode: {
-        requestsMetadata: DiscussionModeRequestBuilderRequestsMetadata,
     },
     history: {
         requestsMetadata: HistoryRequestBuilderRequestsMetadata,
@@ -139,21 +108,14 @@ export const WithMeetingItemRequestBuilderNavigationMetadata: Record<Exclude<key
     leave: {
         requestsMetadata: LeaveRequestBuilderRequestsMetadata,
     },
-    messages: {
-        requestsMetadata: MessagesRequestBuilderRequestsMetadata,
-        navigationMetadata: MessagesRequestBuilderNavigationMetadata,
+    order: {
+        requestsMetadata: OrderRequestBuilderRequestsMetadata,
     },
     participants: {
         navigationMetadata: ParticipantsRequestBuilderNavigationMetadata,
     },
     rejoin: {
         requestsMetadata: RejoinRequestBuilderRequestsMetadata,
-    },
-    submissions: {
-        navigationMetadata: SubmissionsRequestBuilderNavigationMetadata,
-    },
-    unreadActivity: {
-        requestsMetadata: UnreadActivityRequestBuilderRequestsMetadata,
     },
 };
 /**

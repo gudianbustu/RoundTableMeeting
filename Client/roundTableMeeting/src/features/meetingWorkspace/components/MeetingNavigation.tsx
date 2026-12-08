@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { SortableList } from '@/features/avatars/SortableList'
 import { useMeetingOrder } from '../hooks/useMeetingOrder'
 import { Badge, Button, Dropdown, Empty, Flex, Input, Popover, Segmented, Skeleton, Typography } from 'antd'
-import { SearchOutlined, RightOutlined, DeleteOutlined, EllipsisOutlined, InfoCircleOutlined, LoginOutlined, PlusOutlined } from '@ant-design/icons'
+import { SearchOutlined, RightOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined, InfoCircleOutlined, LoginOutlined, PlusOutlined } from '@ant-design/icons'
 import type { MeetingDetails, MeetingListItem } from '../types/meetingWorkspace'
 
 function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HTMLButtonElement> & { meetingId: string }) {
@@ -16,7 +16,7 @@ function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HT
 }
 
 /** 在会议间切换，显示未读数并支持调整当前会议顺序，以及重新加入或隐藏历史会议。 */
-export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { onOrderRefresh?: () => void; orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
+export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onEditInformation, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { onOrderRefresh?: () => void; orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onEditInformation?: (id: string) => void; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const [historyExpanded, setHistoryExpanded] = useState(false)
@@ -42,9 +42,10 @@ export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {
           { key: 'rejoin', label: '重新入会', icon: <LoginOutlined />, disabled: operationLoading },
           { key: 'hide', label: '从我的历史移除', icon: <DeleteOutlined />, danger: true, disabled: operationLoading },
         ] : !current ? [{ key: 'loading', label: '等待会议详情', disabled: true }] : history ? [{ key: 'none', label: '暂无可用操作', disabled: true }] : [
+          ...(current.currentParticipant?.isCreator && onEditInformation ? [{ key: 'edit', label: '编辑房间信息', icon: <EditOutlined /> }] : []),
           ...(current.canLeave ? [{ key: 'leave', label: '退出会议' }] : []),
           ...(current.canDelete ? [{ key: 'delete', label: '永久删除会议', icon: <DeleteOutlined />, danger: true }] : []),
-          ...(!current.canLeave && !current.canDelete ? [{ key: 'none', label: '暂无可用操作', disabled: true }] : []),
+          ...(!current.canLeave && !current.canDelete && !(current.currentParticipant?.isCreator && onEditInformation) ? [{ key: 'none', label: '暂无可用操作', disabled: true }] : []),
         ]
       const selection = {
         type: 'button' as const, className: 'meeting-navigation-select',
@@ -60,7 +61,7 @@ export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {
           <Popover trigger="click" placement="rightTop" open={infoId === meeting.meetingId} onOpenChange={open => { setInfoId(open ? meeting.meetingId : undefined); setMenuId(undefined); if (open) activate(meeting.meetingId) }} title={meeting.name} content={<div className="meeting-description">{current ? current.description || '暂无会议描述' : '会议详情加载中或暂不可用，请稍后重试。'}</div>}>
             <Button type="text" size="small" aria-label={`会议信息 ${meeting.name}`} title="会议信息" icon={<InfoCircleOutlined />} />
           </Popover>
-          <Dropdown trigger={['click']} placement="bottomRight" open={menuId === meeting.meetingId} onOpenChange={open => { setMenuId(open ? meeting.meetingId : undefined); setInfoId(undefined); if (open && !history) activate(meeting.meetingId) }} menu={{ items: menuItems, onClick: ({ key }) => { setMenuId(undefined); if (historical && key === 'rejoin') onRejoin?.(meeting.meetingId); if (historical && key === 'hide') onHide?.(meeting.meetingId); if (key === 'delete' && current?.canDelete) onDelete?.(); if (key === 'leave' && current?.canLeave) onLeave?.() } }}>
+          <Dropdown trigger={['click']} placement="bottomRight" open={menuId === meeting.meetingId} onOpenChange={open => { setMenuId(open ? meeting.meetingId : undefined); setInfoId(undefined); if (open && !history) activate(meeting.meetingId) }} menu={{ items: menuItems, onClick: ({ key }) => { setMenuId(undefined); if (historical && key === 'rejoin') onRejoin?.(meeting.meetingId); if (historical && key === 'hide') onHide?.(meeting.meetingId); if (key === 'edit' && current?.currentParticipant?.isCreator) onEditInformation?.(meeting.meetingId); if (key === 'delete' && current?.canDelete) onDelete?.(); if (key === 'leave' && current?.canLeave) onLeave?.() } }}>
             <Button type="text" size="small" aria-label={`更多会议操作 ${meeting.name}`} title="更多会议操作" icon={<EllipsisOutlined />} />
           </Dropdown>
         </div>

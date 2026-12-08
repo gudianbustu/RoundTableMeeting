@@ -8,6 +8,5 @@ namespace RoundTableMeeting.Abstraction.Contracts.Meetings;
 /// <param name="CanEdit">当前用户能否修改会议信息。</param>
 /// <param name="CanDelete">当前用户能否删除会议。</param>
 /// <param name="CanLeave">当前身份能否离会。</param>
-/// <param name="VisibleThroughSequence">成员可见的最后序号。</param>
 /// <param name="MembershipRevision">成员关系修订号。</param>
-public sealed record MeetingPermissionsDto(bool CanReadHistory, bool CanSend, bool CanSubscribe, bool CanInvite, bool CanEdit, bool CanDelete, bool CanLeave, long? VisibleThroughSequence, long MembershipRevision);
+public sealed record MeetingPermissionsDto(bool CanReadHistory, bool CanSend, bool CanSubscribe, bool CanInvite, bool CanEdit, bool CanDelete, bool CanLeave, long MembershipRevision);

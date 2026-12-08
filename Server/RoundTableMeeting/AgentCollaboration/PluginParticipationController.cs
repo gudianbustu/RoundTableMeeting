@@ -155,22 +155,6 @@ public sealed class PluginParticipationController : ControllerBase
         return delivery.EventId == input.EventId ? Ok(delivery) : Conflict();
     });
 
-    /// <summary>处理回复并确认待办。</summary>
-    /// <param name="input">本次插件请求。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>该参会身份的操作结果。</returns>
-    [HttpPost("reply")]
-    public Task<IActionResult> Reply(ReplyInput input, CancellationToken ct) => Execute(async () =>
-        Ok(new { state = await Meetings.Reply(input.Room, input.MessageId, input.Content, ct) }));
-
-    /// <summary>跳过当前待办。</summary>
-    /// <param name="input">本次插件请求。</param>
-    /// <param name="ct">请求取消信号。</param>
-    /// <returns>该参会身份的操作结果。</returns>
-    [HttpPost("skip")]
-    public Task<IActionResult> Skip(SkipInput input, CancellationToken ct) => Execute(async () =>
-        Ok(new { state = await Meetings.Skip(input.Room, input.MessageId, ct) }));
-
     /// <summary>结束参会绑定。</summary>
     /// <param name="input">本次插件请求。</param>
     /// <param name="ct">请求取消信号。</param>

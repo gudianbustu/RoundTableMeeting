@@ -14,7 +14,6 @@ public sealed class AgentConnectionSessionConfiguration : IEntityTypeConfigurati
 		builder.ToTable("AgentConnectionSessions", delegate(TableBuilder<AgentConnectionSession> table)
 		{
 			table.HasCheckConstraint("CK_AgentConnectionSessions_State", "State IN ('Connected', 'Disconnected', 'Activating', 'Superseded')");
-			table.HasCheckConstraint("CK_AgentConnectionSessions_CharacterLimit", "DeclaredContextCharacterLimit > 0");
 			table.HasCheckConstraint("CK_AgentConnectionSessions_StateTimes", "(State IN ('Connected', 'Activating') AND DisconnectedAtUtc IS NULL) OR (State IN ('Disconnected', 'Superseded') AND DisconnectedAtUtc IS NOT NULL)");
 		});
 		builder.HasKey((AgentConnectionSession x) => x.ID);
@@ -23,7 +22,6 @@ public sealed class AgentConnectionSessionConfiguration : IEntityTypeConfigurati
 		builder.Property((AgentConnectionSession x) => x.State).HasConversion<string>().HasMaxLength(16)
 			.IsRequired();
 		builder.Property((AgentConnectionSession x) => x.McpTransportBinding).HasMaxLength(128).IsRequired();
-		builder.Property((AgentConnectionSession x) => x.DeclaredContextCharacterLimit).IsRequired();
 		builder.Property((AgentConnectionSession x) => x.ConnectedAtUtc).IsRequired();
 		builder.Property((AgentConnectionSession x) => x.LastActivityAtUtc).IsRequired();
 		builder.Property((AgentConnectionSession x) => x.CreatedAtUtc).IsRequired();

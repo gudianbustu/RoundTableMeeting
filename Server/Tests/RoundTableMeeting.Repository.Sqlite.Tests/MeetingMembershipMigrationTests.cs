@@ -31,7 +31,7 @@ public sealed class MeetingMembershipMigrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UpgradePreservesOldMeetingStateAndHistoryAndMakesDeletedReceiptsPermanent(bool deleting)
+    public async Task UpgradePreservesMembershipAndPurgesDeletedReceiptsAndMessages(bool deleting)
     {
         var path = Path.Combine(Path.GetTempPath(), "meeting-membership-" + Guid.NewGuid().ToString("N") + ".db");
         try
@@ -46,8 +46,6 @@ public sealed class MeetingMembershipMigrationTests
             db.Add(user);
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             await LegacyMeetingSeed.InsertAsync(db, meeting);
-            db.Add(AgentCollaborationBoundary.Create(meeting.ID));
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             var participant = MeetingParticipant.CreateHuman(meeting.ID, user.ID, "Migration", now);
             await LegacyMeetingParticipantSeed.InsertAsync(db, participant);
             var message = MeetingMessage.CreateParticipant(meeting.ID, 1, participant.ID, MessageAuthorKind.Human, participant.DisplayName, "Exact old history", Guid.NewGuid(), now);
@@ -61,11 +59,10 @@ public sealed class MeetingMembershipMigrationTests
             var migrated = await db.MeetingParticipants.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(MeetingMembershipState.Joined, migrated.MembershipState);
             Assert.Equal(1, migrated.MembershipRevision);
-            Assert.Null(migrated.LeftThroughSequence);
             Assert.Equal(participant.ID, migrated.ID);
             Assert.Equal(deleting ? MeetingLifecycleState.Deleting : MeetingLifecycleState.Active, (await db.Meetings.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).LifecycleState);
-            Assert.Equal("Exact old history", (await db.MeetingMessages.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).Content);
-            Assert.Null((await db.MeetingCreationReceipts.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).ExpiresAtUtc);
+            Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM sqlite_schema WHERE name = 'MeetingMessages'").SingleAsync(TestContext.Current.CancellationToken));
+            Assert.False(await db.MeetingCreationReceipts.AnyAsync(r => r.ID == receipt.ID, TestContext.Current.CancellationToken));
             Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_foreign_key_check").SingleAsync(cancellationToken: TestContext.Current.CancellationToken));
         }
         finally { File.Delete(path); }

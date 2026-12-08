@@ -40,28 +40,6 @@ public sealed class MeetingsController(IMeetingWorkspaceService service) : Contr
         };
     }
 
-    /// <summary>切换会议的讨论模式。</summary>
-    /// <param name="meetingId">会议标识。</param>
-    /// <param name="request">设置讨论模式请求。</param>
-    /// <param name="ct">用于取消本次操作的令牌。</param>
-    /// <returns>包含切换会议的讨论模式结果的 HTTP 响应。</returns>
-    [HttpPut("{meetingId:guid}/discussion-mode")]
-    [RequireBrowserOrigin(true)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> SetDiscussionMode(Guid meetingId, SetDiscussionModeRequest request, CancellationToken ct)
-    {
-        var result = await service.SetDiscussionModeAsync(meetingId, request.Mode, ct);
-        return result.Status switch
-        {
-            MeetingOperationStatus.Success => NoContent(),
-            MeetingOperationStatus.CreatorRequired => ApiProblemDetailsWriter.CreateResult(HttpContext, 403, "meeting_creator_required"),
-            MeetingOperationStatus.ValidationFailed => ApiProblemDetailsWriter.CreateResult(HttpContext, 400, "validation_failed", result.Errors),
-            MeetingOperationStatus.DeleteBusy => ApiProblemDetailsWriter.CreateResult(HttpContext, 409, "meeting_busy"),
-            MeetingOperationStatus.Unauthenticated => ApiProblemDetailsWriter.CreateResult(HttpContext, 401, "unauthenticated"),
-            _ => ApiProblemDetailsWriter.CreateResult(HttpContext, 404, "meeting_not_found")
-        };
-    }
-
     /// <summary>移动当前账号目录中的会议。</summary>
     /// <param name="meetingId">要移动的会议。</param>
     /// <param name="request">目标会议与移动方向。</param>

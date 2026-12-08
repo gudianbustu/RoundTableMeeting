@@ -19,26 +19,10 @@ public sealed class RoundTableMeetingDbContext(DbContextOptions<RoundTableMeetin
     public DbSet<RoundTableMeeting.Domain.Entities.MeetingParticipant> MeetingParticipants => Set<RoundTableMeeting.Domain.Entities.MeetingParticipant>();
     /// <summary>会议创建回执列表。</summary>
     public DbSet<RoundTableMeeting.Domain.Entities.MeetingCreationReceipt> MeetingCreationReceipts => Set<RoundTableMeeting.Domain.Entities.MeetingCreationReceipt>();
-    /// <summary>会议消息列表。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.MeetingMessage> MeetingMessages => Set<RoundTableMeeting.Domain.Entities.MeetingMessage>();
-    /// <summary>消息提及记录。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.MessageMention> MessageMentions => Set<RoundTableMeeting.Domain.Entities.MessageMention>();
-    /// <summary>消息已追加事件集合。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.MessageAppendedEvent> MessageAppendedEvents => Set<RoundTableMeeting.Domain.Entities.MessageAppendedEvent>();
-    /// <summary>消息事件投递记录。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.MessageEventDelivery> MessageEventDeliveries => Set<RoundTableMeeting.Domain.Entities.MessageEventDelivery>();
     /// <summary>Agent连接会话集合。</summary>
     public DbSet<RoundTableMeeting.Domain.Entities.AgentConnectionSession> AgentConnectionSessions => Set<RoundTableMeeting.Domain.Entities.AgentConnectionSession>();
     /// <summary>Agent上下文游标集合。</summary>
     public DbSet<RoundTableMeeting.Domain.Entities.AgentContextCursor> AgentContextCursors => Set<RoundTableMeeting.Domain.Entities.AgentContextCursor>();
-    /// <summary>Agent回复任务集合。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.AgentReplyTask> AgentReplyTasks => Set<RoundTableMeeting.Domain.Entities.AgentReplyTask>();
-    /// <summary>Agent协作边界记录。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.AgentCollaborationBoundary> AgentCollaborationBoundaries => Set<RoundTableMeeting.Domain.Entities.AgentCollaborationBoundary>();
-    /// <summary>Agent任务投递尝试次数。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.AgentTaskDeliveryAttempt> AgentTaskDeliveryAttempts => Set<RoundTableMeeting.Domain.Entities.AgentTaskDeliveryAttempt>();
-    /// <summary>Agent初始上下文投递记录。</summary>
-    public DbSet<RoundTableMeeting.Domain.Entities.AgentInitialContextDelivery> AgentInitialContextDeliveries => Set<RoundTableMeeting.Domain.Entities.AgentInitialContextDelivery>();
     /// <summary>Agent恢复操作记录。</summary>
     public DbSet<RoundTableMeeting.Domain.Entities.AgentRecoveryOperation> AgentRecoveryOperations => Set<RoundTableMeeting.Domain.Entities.AgentRecoveryOperation>();
 

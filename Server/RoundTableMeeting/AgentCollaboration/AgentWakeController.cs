@@ -27,7 +27,7 @@ public sealed class AgentWakeController : ControllerBase
         try
         {
             var delivery = await tools.ReadInbox(request.Room, request.Wait, ct, AgentActivityTracker.WakeupListenMode);
-            return Ok(new { delivery.State, messageId = delivery.Message?.MessageId });
+            return Ok(new { delivery.State, delivery.EventId });
         }
         catch (Exception e) when (e is McpException or McpOperationException)
         {

@@ -4,7 +4,6 @@ import type { Participant } from '@/features/meetingWorkspace/types/meetingWorks
 import {
   detailsDto,
   meetingList,
-  mockImageUrls,
   mockStateRef,
   participants,
   renderWorkspace,
@@ -42,70 +41,10 @@ vi.mock('@/api/client/apiClient', () => ({
   }),
 }))
 
-vi.mock('@/features/meetingWorkspace/api/meetingChatConnection', () => ({
-  MeetingChatConnection: class {
-    callbacks: {
-      onState?: (state: string) => void
-      onMembershipLeft?: (participantId?: string) => void
-      onMembershipChanged?: () => void
-      onPresence?: (participantId: string, state: 'online' | 'offline') => void
-    }
-    constructor(callbacks: {
-      onState?: (state: string) => void
-      onMembershipLeft?: (participantId?: string) => void
-      onMembershipChanged?: () => void
-      onPresence?: (participantId: string, state: 'online' | 'offline') => void
-    }) {
-      this.callbacks = callbacks
-      liveConnectionRef.onMembershipLeft = callbacks.onMembershipLeft
-      liveConnectionRef.onMembershipChanged = callbacks.onMembershipChanged
-      liveConnectionRef.onPresence = callbacks.onPresence
-    }
-    async start() {
-      const result = await mockStateRef.state.connection.start()
-      this.callbacks.onState?.('connected')
-      return result
-    }
-    async stop() {
-      if (liveConnectionRef.onMembershipLeft === this.callbacks.onMembershipLeft) {
-        liveConnectionRef.onMembershipLeft = undefined
-      }
-      if (liveConnectionRef.onMembershipChanged === this.callbacks.onMembershipChanged) {
-        liveConnectionRef.onMembershipChanged = undefined
-      }
-      if (liveConnectionRef.onPresence === this.callbacks.onPresence) {
-        liveConnectionRef.onPresence = undefined
-      }
-    }
-  },
-}))
 
-vi.mock('@/features/meetingWorkspace/api/accountActivityConnection', () => ({
-  subscribeAccountActivity: () => () => {},
-}))
 
-vi.mock('@/features/meetingWorkspace/api/sendMessage', () => ({
-  sendMessage: () => mockStateRef.state.send(),
-}))
 
-vi.mock('@/features/meetingWorkspace/api/listMessages', () => ({
-  RealtimeChatApiError: class extends Error {
-    code: string
-    constructor(code: string) { super(code); this.code = code }
-  },
-  mapMessage: (value: unknown) => value,
-  mapAttachment: (value: unknown) => value,
-  listMessages: vi.fn(async () => mockStateRef.state.messagesPage),
-}))
 
-vi.mock('@/features/meetingWorkspace/api/messageResources', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/features/meetingWorkspace/api/messageResources')>()
-  return {
-    ...actual,
-    attachmentUrl: (meetingId: string, attachmentId: string, preview = false) =>
-      mockImageUrls[attachmentId] ?? actual.attachmentUrl(meetingId, attachmentId, preview),
-  }
-})
 
 const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
 

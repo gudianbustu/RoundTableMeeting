@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MeetingListItem } from '@/features/meetingWorkspace/types/meetingWorkspace'
 import {
   detailsDto,
-  mockImageUrls,
   mockStateRef,
   participants,
   renderWorkspace,
@@ -86,51 +85,10 @@ vi.mock('@/api/client/apiClient', () => ({
   }),
 }))
 
-vi.mock('@/features/meetingWorkspace/api/meetingChatConnection', () => ({
-  MeetingChatConnection: class {
-    callbacks: { onState?: (state: string) => void }
-    constructor(callbacks: { onState?: (state: string) => void }) {
-      this.callbacks = callbacks
-    }
-    async start(meetingId: string) {
-      const target = activeDetailsMap[meetingId]
-      this.callbacks.onState?.('connected')
-      return {
-        onlineParticipantIds: (target?.participants ?? participants).map(p => p.participantId),
-        highWatermarkSequence: 5,
-        agentActivities: [],
-      }
-    }
-    async stop() {}
-  },
-}))
 
-vi.mock('@/features/meetingWorkspace/api/accountActivityConnection', () => ({
-  subscribeAccountActivity: () => () => {},
-}))
 
-vi.mock('@/features/meetingWorkspace/api/sendMessage', () => ({
-  sendMessage: () => mockStateRef.state.send(),
-}))
 
-vi.mock('@/features/meetingWorkspace/api/listMessages', () => ({
-  RealtimeChatApiError: class extends Error {
-    code: string
-    constructor(code: string) { super(code); this.code = code }
-  },
-  mapMessage: (value: unknown) => value,
-  mapAttachment: (value: unknown) => value,
-  listMessages: vi.fn(async () => mockStateRef.state.messagesPage),
-}))
 
-vi.mock('@/features/meetingWorkspace/api/messageResources', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/features/meetingWorkspace/api/messageResources')>()
-  return {
-    ...actual,
-    attachmentUrl: (meetingId: string, attachmentId: string, preview = false) =>
-      mockImageUrls[attachmentId] ?? actual.attachmentUrl(meetingId, attachmentId, preview),
-  }
-})
 
 beforeEach(() => {
   localStorage.removeItem('rtm-right-panel-width-v1')

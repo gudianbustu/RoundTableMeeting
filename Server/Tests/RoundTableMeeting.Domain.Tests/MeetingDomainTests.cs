@@ -49,13 +49,11 @@ public sealed class MeetingDomainTests
     {
         var participant = MeetingParticipant.CreateAgent(Guid.NewGuid(), "Worker", DateTimeOffset.UtcNow);
         var id = participant.ID;
-        participant.Leave(12);
-        participant.Leave(99);
-        Assert.Equal(12, participant.LeftThroughSequence);
+        participant.Leave();
+        participant.Leave();
         Assert.Equal(2, participant.MembershipRevision);
         participant.Rejoin();
         Assert.Equal(id, participant.ID);
-        Assert.Null(participant.LeftThroughSequence);
         Assert.Equal(MeetingMembershipState.Joined, participant.MembershipState);
         Assert.Equal(3, participant.MembershipRevision);
         participant.Rejoin();

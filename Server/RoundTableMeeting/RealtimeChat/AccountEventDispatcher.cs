@@ -10,7 +10,7 @@ namespace RoundTableMeeting.RealtimeChat;
 /// <param name="scopes">按次创建授权和投递作用域。</param>
 /// <param name="hub">账号通知的网页传输。</param>
 /// <param name="logger">记录可重试的交付故障。</param>
-public sealed class AccountEventDispatcher(IServiceScopeFactory scopes, IHubContext<MentionNotificationHub> hub,
+public sealed class AccountEventDispatcher(IServiceScopeFactory scopes, IHubContext<RoomDirectoryHub> hub,
     ILogger<AccountEventDispatcher> logger) : BackgroundService, IEventPublisher<MeetingRemoved>
 {
     private readonly ConcurrentDictionary<string, AccountPageBinding> bindings = new();
@@ -76,10 +76,6 @@ public sealed class AccountEventDispatcher(IServiceScopeFactory scopes, IHubCont
             if (meeting is null) return;
             frame = new { item.EventId, item.Type, item.MeetingId, meeting.Name, meeting.Description, item.IsReplay, deliveryGeneration = page.ConnectionId };
         }
-        else if (item.Type == "RefreshAccountUnread")
-            frame = new { item.EventId, item.Type, item.MeetingId, item.MessageId, item.VisibleSequence, item.IsReplay, deliveryGeneration = page.ConnectionId };
-        else if (item.Type == "ShowHumanMention")
-            frame = new { item.EventId, item.Type, item.MeetingId, item.MessageId, item.IsReplay, deliveryGeneration = page.ConnectionId };
         else
             frame = new { item.EventId, item.Type, item.MeetingId, item.Availability, item.IsReplay, deliveryGeneration = page.ConnectionId };
         await hub.Clients.Client(page.ConnectionId).SendAsync("accountEvent", frame, ct);

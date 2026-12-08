@@ -16,26 +16,16 @@ public sealed class PeerTransport : IDisposable
     private readonly HashSet<Uri> trusted;
     private readonly HttpClient publicClient;
     private readonly HttpClient trustedClient;
-    private readonly IDataProtector files;
-    private readonly TimeProvider clock;
-    private readonly long fileLimit;
     /// <summary>公开站点。</summary>
     public Uri? PublicSite { get; }
-    internal sealed record FileRoute(string Site, string Secret, string Method, DateTimeOffset ExpiresAt, long Limit);
 
     /// <summary>初始化跨站会议请求的 HTTP 传输。</summary>
     /// <param name="config">映射配置。</param>
     /// <param name="address">地址。</param>
-    /// <param name="protection">业务数据保护器Provider。</param>
-    /// <param name="clock">时钟。</param>
-    /// <param name="limits">附件配置项配置。</param>
-    public PeerTransport(IConfiguration config, MeetingSiteAddress address, IDataProtectionProvider protection, TimeProvider clock, IOptions<AttachmentOptions> limits)
+    public PeerTransport(IConfiguration config, MeetingSiteAddress address)
     {
-        this.clock = clock;
-        fileLimit = limits.Value.MaxFileBytes;
         PublicSite = address.PublicUrl is null ? null : Normalize(address.PublicUrl);
         trusted = (config.GetSection("Federation:TrustedSites").Get<string[]>() ?? []).Select(Normalize).ToHashSet();
-        files = protection.CreateProtector("RoundTableMeeting.PeerFile.v1");
         publicClient = Client(false);
         trustedClient = Client(true);
     }
@@ -127,29 +117,6 @@ public sealed class PeerTransport : IDisposable
     /// <summary>对端错误。</summary>
     /// <param name="Code">代码。</param>
     public sealed record PeerError(string Code);
-    /// <summary>将传输票据包装为可在对应站点使用的凭据。</summary>
-    /// <param name="site">站点。</param>
-    /// <param name="ticket">票据。</param>
-    /// <param name="pathBase">路径基础。</param>
-    /// <returns>MCP传输票据。</returns>
-    public McpTransferTicket WrapTicket(string site, McpTransferTicket ticket, string pathBase)
-    {
-        if (ticket.Method is not ("GET" or "POST") || ticket.ExpiresAt <= clock.GetUtcNow() || ticket.MaxFileBytes <= 0)
-            throw new McpException("invalid_peer_ticket");
-        var route = new FileRoute(site, ticket.BearerToken, ticket.Method, ticket.ExpiresAt, Math.Min(ticket.MaxFileBytes, fileLimit));
-        return new(pathBase + "/roundtable-peer-files", route.Method, files.Protect(JsonSerializer.Serialize(route)), route.ExpiresAt, route.Limit);
-    }
-
-    internal FileRoute? OpenTicket(string token, string method)
-    {
-        try
-        {
-            var route = JsonSerializer.Deserialize<FileRoute>(files.Unprotect(token));
-            return route?.Method == method && route.ExpiresAt > clock.GetUtcNow() ? route : null;
-        }
-        catch (Exception e) when (e is CryptographicException or JsonException or FormatException) { return null; }
-    }
-
     /// <inheritdoc/>
     public void Dispose() { publicClient.Dispose(); trustedClient.Dispose(); }
 }

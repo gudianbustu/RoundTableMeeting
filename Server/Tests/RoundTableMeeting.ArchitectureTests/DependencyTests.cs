@@ -103,7 +103,8 @@ public sealed class DependencyTests
         foreach (var type in Load("RoundTableMeeting.Domain").GetTypes().Where(type => type.IsInterface && type.Name.EndsWith("Repository", StringComparison.Ordinal)))
         {
             var allowed = type == typeof(IUserAccountRepository)
-                ? new[] { "UpdateNicknameAsync", "UpdatePasswordHashAsync", "UpdateAdministratorAsync" } : [];
+                ? new[] { "UpdateNicknameAsync", "UpdatePasswordHashAsync", "UpdateAdministratorAsync" }
+                : type == typeof(IMeetingCleanupRepository) ? new[] { nameof(IMeetingCleanupRepository.DeleteRoomAccessAsync) } : [];
             Assert.DoesNotContain(type.GetMethods(), method => !allowed.Contains(method.Name)
                 && (method.Name.StartsWith("Add", StringComparison.Ordinal) || method.Name.StartsWith("Update", StringComparison.Ordinal) || method.Name.StartsWith("Delete", StringComparison.Ordinal)));
         }

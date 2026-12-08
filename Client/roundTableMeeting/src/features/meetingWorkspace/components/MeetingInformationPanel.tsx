@@ -4,7 +4,6 @@ import { Alert, Button, Form, Input, Typography } from 'antd'
 import { getApiClient } from '@/api/client/apiClient'
 import { meetingError } from '../api/helpers'
 import type { MeetingDetails } from '../types/meetingWorkspace'
-import { DiscussionModeControl } from './DiscussionModeControl'
 
 /** 在工作区内展示会议资料和讨论模式，仍在会的创建者可就地编辑会议资料。 */
 export function MeetingInformationPanel({ meeting, onSaved }: {
@@ -66,8 +65,6 @@ export function MeetingInformationPanel({ meeting, onSaved }: {
         <p className="meeting-info-desc">{meeting.description || '暂无会议介绍'}</p>
       </div>}
     </section>
-    <section className="meeting-info-card">
-      <DiscussionModeControl meeting={meeting} onModeChanged={onSaved} />
-    </section>
+
   </div>
 }

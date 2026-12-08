@@ -6,9 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mapMeetingDetails } from './api/mappers'
 import { InviteMeetingDialog } from './components/InviteMeetingDialog'
 import { JoinMeetingDialog } from './components/JoinMeetingDialog'
-import { DiscussionModeControl } from './components/DiscussionModeControl'
 import { ParticipantList } from './components/ParticipantList'
-import { hasUnknownAgentActivity, hasUnknownOnlineParticipant } from './pages/MeetingWorkspacePage'
 
 afterEach(cleanup)
 
@@ -37,22 +35,6 @@ describe('meeting workspace contracts', () => {
     expect(preview).toHaveBeenCalledWith('8f14e45f-ea5e-4f5a-a7e9-2c9d5a02b761')
   })
 
-  it('shows the current mode as read-only to ordinary members', () => {
-    render(<DiscussionModeControl meeting={{ meetingId: 'm', name: 'Meeting', freeDiscussion: true, canDelete: false, canManageInvitation: true, participants: [] }} onModeChanged={vi.fn()} />)
-    expect(screen.getByText('自由讨论')).toBeVisible()
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-  })
-
-  it('allows only an active creator to change a known mode', () => {
-    const meeting = { meetingId: 'm', name: 'Meeting', freeDiscussion: false, canDelete: true, canManageInvitation: true, participants: [],
-      currentParticipant: { participantId: 'p', displayName: 'Creator', type: 'human' as const, isCreator: true, isCurrentUser: true } }
-    const view = render(<DiscussionModeControl meeting={meeting} onModeChanged={vi.fn()} />)
-    expect(screen.getByRole('combobox', { name: '讨论模式' })).toBeEnabled()
-    view.rerender(<DiscussionModeControl meeting={{ ...meeting, membershipState: 'left' }} onModeChanged={vi.fn()} />)
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-    expect(screen.getByText('点名讨论')).toBeVisible()
-  })
-
   it('shows site address and meeting code when inviting a human', () => {
     render(<ConfigProvider><InviteMeetingDialog open invitation={{ meetingId: 'm', meetingCode: '0e04091b-4287-4b4c-8c99-70217a3aeea0' }} onCancel={vi.fn()} siteUrl="http://test.local" mcpUrl="http://test.local/mcp" /></ConfigProvider>)
     expect(screen.getByRole('radio', { name: '人类成员' })).toBeChecked()
@@ -73,25 +55,6 @@ describe('meeting workspace contracts', () => {
     expect(bind).toHaveBeenCalledWith('m', '助手一号', 'fox', true)
     expect(await screen.findByText(/^请用 curl 阅读并遵循/)).toHaveTextContent('http://test.local/agent/invite?t=')
     expect(screen.getByRole('button', { name: '复制邀请提示词' })).toBeEnabled()
-  })
-
-  it('detects an online participant missing from the current detail snapshot', () => {
-    const participants = [{ participantId: '11111111-1111-1111-1111-111111111111', displayName: 'Alice', type: 'human' as const, isCreator: true, isCurrentUser: true }]
-    expect(hasUnknownOnlineParticipant(participants, {
-      '11111111-1111-1111-1111-111111111111': 'online',
-      '22222222-2222-2222-2222-222222222222': 'online',
-    })).toBe(true)
-    expect(hasUnknownOnlineParticipant(participants, {
-      '11111111-1111-1111-1111-111111111111': 'online',
-      '22222222-2222-2222-2222-222222222222': 'offline',
-    })).toBe(false)
-  })
-
-  it('detects Agent activity that arrives before participant details', () => {
-    const participants = [{ participantId: '11111111-1111-1111-1111-111111111111', displayName: 'Alice', type: 'human' as const, isCreator: true, isCurrentUser: true }]
-    expect(hasUnknownAgentActivity(participants, {
-      '22222222-2222-4222-8222-222222222222': { meetingId: '33333333-3333-4333-8333-333333333333', participantId: '22222222-2222-4222-8222-222222222222', state: 'waiting', revision: 1, changedAt: new Date() },
-    })).toBe(true)
   })
 
   it('does not let retired Agent activity override current presence', () => {

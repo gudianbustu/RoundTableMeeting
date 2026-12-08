@@ -15,7 +15,7 @@ public sealed partial class AgentConnectionSession
     /// <returns>Agent 在会议中的连接会话。</returns>
     public static AgentConnectionSession CreateParticipantSequence(Guid meetingId, Guid participantId, string binding, long generation, DateTimeOffset now)
     {
-        var connection = CreateActivating(meetingId, participantId, 100000, binding, generation,
+        var connection = CreateActivating(meetingId, participantId, binding, generation,
             Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), now);
         connection.Transport = ParticipantSequenceTransport;
         return connection;

@@ -42,7 +42,7 @@ public sealed class MeetingMembershipLifecycleTests
     }
 
     [Fact]
-    public async Task LeaveBoundsEveryHistoryCursorAndExplicitRejoinKeepsIdentity()
+    public async Task LeaveAndExplicitRejoinKeepIdentity()
     {
         using var factory = new TestApplicationFactory();
         using var owner = Client(factory);
@@ -53,41 +53,20 @@ public sealed class MeetingMembershipLifecycleTests
         var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var joined = await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Member" }), HttpStatusCode.OK);
         var participantId = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
-        await Message(owner, id, "one"); await Message(member, id, "two");
         var operationId = Guid.NewGuid();
-        var left = await Body(await Post(member, $"/api/meetings/{id}/leave", new { operationId }), HttpStatusCode.OK);
-        Assert.Equal(2, left.GetProperty("visibleThroughSequence").GetInt64());
-        await Message(owner, id, "after leave");
-        var repeated = await Body(await Post(member, $"/api/meetings/{id}/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.OK);
-        Assert.Equal(2, repeated.GetProperty("visibleThroughSequence").GetInt64());
-        foreach (var query in new[] { "", "?beforeSequence=999", "?afterSequence=0&throughSequence=999", "?limit=1" })
-        {
-            var page = await member.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}/messages{query}", cancellationToken: TestContext.Current.CancellationToken);
-            Assert.All(page.GetProperty("items").EnumerateArray(), message => Assert.True(message.GetProperty("sequence").GetInt64() <= 2));
-        }
+        await Body(await Post(member, $"/api/meetings/{id}/leave", new { operationId }), HttpStatusCode.OK);
         Assert.Empty((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings", cancellationToken: TestContext.Current.CancellationToken))!);
         Assert.Single((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);
-        var denied = await Body(await Post(member, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "denied" }), HttpStatusCode.Conflict);
-        Assert.Equal("membership_left", denied.GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await Post(member, $"/api/meetings/{id}/invitation", null)).StatusCode);
         var creatorLeave = await Body(await Post(owner, $"/api/meetings/{id}/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.Conflict);
         Assert.Equal("creator_cannot_leave", creatorLeave.GetProperty("code").GetString());
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            var person = await db.MeetingParticipants.SingleAsync(p => p.ID == participantId, cancellationToken: TestContext.Current.CancellationToken);
-            var access = await scope.ServiceProvider.GetRequiredService<IMeetingChatSubscriptionService>().AuthorizeAsync(id, person.UserId!.Value, TestContext.Current.CancellationToken);
-            Assert.Equal(MessageOperationStatus.MembershipLeft, access.Status);
-        }
+
         var rejoined = await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Ignored rename" }), HttpStatusCode.OK);
         Assert.Equal(participantId, rejoined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid());
         Assert.Equal("Member", rejoined.GetProperty("currentParticipant").GetProperty("displayName").GetString());
         Assert.Equal("joined", rejoined.GetProperty("membershipState").GetString());
-        var all = await member.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}/messages", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(3, all.GetProperty("items").GetArrayLength());
         Assert.Equal(HttpStatusCode.OK, (await Post(member, $"/api/meetings/{id}/leave", new { operationId })).StatusCode);
         // Replaying the earlier leave intent after rejoin must not leave again.
-        await Message(member, id, "still joined");
         Assert.Single((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings", cancellationToken: TestContext.Current.CancellationToken))!);
     }
 
@@ -108,7 +87,6 @@ public sealed class MeetingMembershipLifecycleTests
         var joined = await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Member" }), HttpStatusCode.OK);
         var identity = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         Assert.Equal(HttpStatusCode.Conflict, (await member.DeleteAsync(path + "/history", TestContext.Current.CancellationToken)).StatusCode);
-        await Message(owner, id, "keep");
         await Body(await Post(member, path + "/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.OK);
         Assert.Equal(HttpStatusCode.NoContent, (await Post(member, path + "/rejoin", null)).StatusCode);
         var active = await member.GetFromJsonAsync<JsonElement>(path, cancellationToken: TestContext.Current.CancellationToken);
@@ -118,7 +96,6 @@ public sealed class MeetingMembershipLifecycleTests
             Assert.Equal(HttpStatusCode.NoContent, (await member.DeleteAsync(path + "/history", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Empty((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);
         Assert.Single((await owner.GetFromJsonAsync<JsonElement[]>("/api/meetings", cancellationToken: TestContext.Current.CancellationToken))!);
-        Assert.Single((await owner.GetFromJsonAsync<JsonElement>(path + "/messages", cancellationToken: TestContext.Current.CancellationToken)).GetProperty("items").EnumerateArray());
         await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Member" }), HttpStatusCode.OK);
         await Body(await Post(member, path + "/leave", new { operationId = Guid.NewGuid() }), HttpStatusCode.OK);
         Assert.Single((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);
@@ -138,7 +115,6 @@ public sealed class MeetingMembershipLifecycleTests
         var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var joined = await Body(await Post(member, "/api/meetings/join", new { meetingCode = code, displayName = "Member" }), HttpStatusCode.OK);
         var participantId = joined.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
-        await Message(owner, id, "destroy this content");
         var ct = TestContext.Current.CancellationToken;
         await using var accountScope = factory.Services.CreateAsyncScope();
         using var info = new HttpRequestMessage(HttpMethod.Put, $"/api/meetings/{id}/information")
@@ -168,7 +144,6 @@ public sealed class MeetingMembershipLifecycleTests
         Assert.False(await accountScope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>().Set<AccountEventTarget>()
             .AnyAsync(e => e.MeetingId == id, ct));
         Assert.Equal(HttpStatusCode.NotFound, (await Post(owner, $"/api/meetings/{id}/deletion", new { confirmationName = "Delete all", operationId = Guid.NewGuid() })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await member.GetAsync($"/api/meetings/{id}/messages", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Empty((await member.GetFromJsonAsync<JsonElement[]>("/api/meetings?view=history", cancellationToken: TestContext.Current.CancellationToken))!);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(anonymous, "/api/agent/v1/lifecycle-status", new { meetingId = id, lifecycleProof = proof })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(anonymous, "/api/agent/v1/lifecycle-status", new { meetingId = id, lifecycleProof = new string('0', 64) })).StatusCode);
@@ -176,7 +151,6 @@ public sealed class MeetingMembershipLifecycleTests
         var dbCheck = check.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         Assert.False(await dbCheck.Meetings.AnyAsync(m => m.ID == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.MeetingParticipants.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.False(await dbCheck.MeetingMessages.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.Set<MeetingLeaveOperation>().AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(await dbCheck.Set<MeetingDeletionOperation>().AnyAsync(m => m.MeetingId == id, ct));
         Assert.False(await dbCheck.Set<MeetingLifecycleProof>().AnyAsync(m => m.MeetingId == id, ct));
@@ -198,23 +172,19 @@ public sealed class MeetingMembershipLifecycleTests
         await Login(owner, "alice");
         var created = await Create(owner, "Recover cleanup");
         var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        await Message(owner, id, "must remain inaccessible until purged");
         var deletion = await Body(await Post(owner, $"/api/meetings/{id}/deletion", new { confirmationName = "Recover cleanup", operationId = Guid.NewGuid() }), HttpStatusCode.Accepted);
         await cleanup.Attempted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         var url = deletion.GetProperty("statusUrl").GetString()!;
         Assert.Equal("deleting", (await owner.GetFromJsonAsync<JsonElement>(url, cancellationToken: TestContext.Current.CancellationToken)).GetProperty("status").GetString());
-        Assert.Equal(HttpStatusCode.Gone, (await owner.GetAsync($"/api/meetings/{id}/messages", TestContext.Current.CancellationToken)).StatusCode);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            Assert.True(await db.MeetingMessages.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
             Assert.False((await db.Set<MeetingDeletionOperation>().SingleAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken)).Completed);
         }
         cleanup.AllowCompletion = true;
         factory.Services.GetRequiredService<IMeetingDeletionSignal>().Notify();
         await WaitDeleted(owner, url);
         await using var final = factory.Services.CreateAsyncScope();
-        Assert.False(await final.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>().MeetingMessages.AnyAsync(m => m.MeetingId == id, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -227,8 +197,6 @@ public sealed class MeetingMembershipLifecycleTests
         var paths = document.RootElement.GetProperty("paths");
         foreach (var (path, method, code) in new[]
         {
-            ("/api/meetings/{meetingId}/messages", "get", "410"),
-            ("/api/meetings/{meetingId}/messages", "post", "410"),
             ("/api/meetings/{meetingId}/leave", "post", "410"),
             ("/api/meetings/{meetingId}/deletion", "post", "202"),
             ("/api/meetings/{meetingId}/deletion/{operationId}", "get", "200"),
@@ -258,8 +226,6 @@ public sealed class MeetingMembershipLifecycleTests
     private static async Task Login(HttpClient client, string name) => await Body(await Post(client, "/api/auth/login", new { username = name, password = "test-password-" + name }), HttpStatusCode.OK);
     private static async Task<JsonElement> Create(HttpClient client, string name, Guid? requestId = null)
         => await Body(await Post(client, "/api/meetings", new { creationRequestId = requestId ?? Guid.NewGuid(), name }), HttpStatusCode.Created);
-    private static async Task Message(HttpClient client, Guid id, string content)
-        => await Body(await Post(client, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content }), HttpStatusCode.Created);
     private static async Task<HttpResponseMessage> Post(HttpClient client, string path, object? body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);

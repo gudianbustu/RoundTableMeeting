@@ -6,8 +6,6 @@ public sealed partial class AgentContextCursor
     public Guid? CurrentConnectionId { get; private set; }
     /// <summary>用于区分新旧连接的代次。</summary>
     public long ConnectionGeneration { get; private set; }
-    /// <summary>首个加入快照序号。</summary>
-    public long FirstJoinSnapshotSequence { get; private set; }
     /// <summary>所需的可靠性模式。</summary>
     public string RequiredReliabilityMode { get; private set; } = "explicit_ack_v1";
     /// <summary>活动状态修订号。</summary>
@@ -37,13 +35,6 @@ public sealed partial class AgentContextCursor
         ConnectionGeneration = connection.ConnectionGeneration;
         UpdatedAtUtc = now;
     }
-
-    /// <summary>将确认位置推进到指定序号。</summary>
-    /// <param name="sequence">序号。</param>
-    /// <param name="now">本次操作使用的时间。</param>
-    /// <returns>成功完成将确认位置推进到指定序号时为 true。</returns>
-    public bool ConfirmThrough(long sequence, DateTimeOffset now) =>
-        AdvanceDeliveredThrough(Math.Max(DeliveredThroughSequence, sequence), now);
 
     /// <summary>记录活动变化时间并推进修订号。</summary>
     /// <param name="now">本次操作使用的时间。</param>

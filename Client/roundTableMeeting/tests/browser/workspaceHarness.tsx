@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { vi } from 'vitest'
-import type { ChatMessage, MessageAuthor } from '@/features/meetingWorkspace/types/realtimeChat'
 import type { MeetingListItem, Participant } from '@/features/meetingWorkspace/types/meetingWorkspace'
 import { AuthenticationContext } from '@/features/authentication/context/AuthenticationContext'
 import type { AuthenticationContextValue } from '@/features/authentication/types/authentication'
@@ -11,6 +10,13 @@ import { appearanceTheme } from '@/app/theme/appearance'
 import { colors } from '@/app/theme/appearanceColors'
 import '@/shared/styles/global.css'
 import '@/features/meetingWorkspace/pages/MeetingWorkspaceShell.css'
+
+type MessageAuthorKind = 'human' | 'agent' | 'system'
+type MessageMention = { participantId: string; displayName: string; startOffset: number; length: number }
+type MessageAuthor = { avatarUrl?: string; avatarColorSlot?: number; participantId?: string; kind: MessageAuthorKind; displayName: string }
+type MessageVisibility = 'public' | 'private'
+type ChatAttachment = { attachmentId: string; name: string; sizeBytes: number; mediaType: string; state: string; localPreviewFile?: File; uploadRequestId?: string; uploadedAttachmentId?: string }
+type ChatMessage = { originalTextAttachmentId?: string; visibility?: MessageVisibility; recipient?: { participantId: string; displayName: string }; attachments?: ChatAttachment[]; replyToMessageId?: string; messageId: string; meetingId: string; sequence: number; author: MessageAuthor; content: string; mentions: MessageMention[]; createdAt: Date }
 
 /**
  * 会议工作区浏览器测试工具。

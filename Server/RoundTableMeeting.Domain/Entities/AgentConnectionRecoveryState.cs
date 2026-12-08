@@ -23,19 +23,18 @@ public sealed partial class AgentConnectionSession
     /// <summary>创建等待激活的连接记录。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="participantId">参会者标识。</param>
-    /// <param name="characterLimit">字符最大返回条数。</param>
     /// <param name="binding">用于核对连接归属的传输绑定。</param>
     /// <param name="generation">代次。</param>
     /// <param name="recoveryKeyHash">恢复密钥的哈希值。</param>
     /// <param name="now">本次操作使用的时间。</param>
     /// <returns>Agent 在会议中的连接会话。</returns>
-    public static AgentConnectionSession CreateActivating(Guid meetingId, Guid participantId, int characterLimit,
+    public static AgentConnectionSession CreateActivating(Guid meetingId, Guid participantId,
         string binding, long generation, string recoveryKeyHash, DateTimeOffset now)
     {
         if (generation is < 1 or > MaximumSequence) throw new ArgumentOutOfRangeException(nameof(generation));
         if (recoveryKeyHash is not { Length: 64 } || recoveryKeyHash.Any(character => !Uri.IsHexDigit(character)))
             throw new ArgumentException("Invalid recovery digest.");
-        var connection = new AgentConnectionSession(meetingId, participantId, characterLimit, binding, now);
+        var connection = new AgentConnectionSession(meetingId, participantId, binding, now);
         connection.ConnectionGeneration = generation;
         connection.RecoveryKeyHash = recoveryKeyHash.ToUpperInvariant();
         connection.State = AgentConnectionState.Activating;

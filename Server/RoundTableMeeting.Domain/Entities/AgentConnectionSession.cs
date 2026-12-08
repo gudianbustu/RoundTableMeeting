@@ -22,8 +22,6 @@ public sealed partial class AgentConnectionSession : BaseEntity
 	/// <summary>状态。</summary>
 	public AgentConnectionState State { get; private set; }
 
-	/// <summary>声明的上下文字符数上限。</summary>
-	public int DeclaredContextCharacterLimit { get; private set; }
 
 	/// <summary>MCP传输会话的绑定值。</summary>
 	public string McpTransportBinding { get; private set; } = string.Empty;
@@ -45,7 +43,7 @@ public sealed partial class AgentConnectionSession : BaseEntity
 	{
 	}
 
-	private AgentConnectionSession(Guid meetingId, Guid participantId, int declaredContextCharacterLimit, string mcpTransportBinding, DateTimeOffset connectedAtUtc)
+	private AgentConnectionSession(Guid meetingId, Guid participantId, string mcpTransportBinding, DateTimeOffset connectedAtUtc)
 	{
 		if (meetingId == Guid.Empty)
 		{
@@ -55,14 +53,9 @@ public sealed partial class AgentConnectionSession : BaseEntity
 		{
 			throw new ArgumentException("Participant is required.", "participantId");
 		}
-		if (declaredContextCharacterLimit < 1)
-		{
-			throw new ArgumentOutOfRangeException("declaredContextCharacterLimit");
-		}
 		McpTransportBinding = NormalizeBinding(mcpTransportBinding);
 		MeetingId = meetingId;
 		ParticipantId = participantId;
-		DeclaredContextCharacterLimit = declaredContextCharacterLimit;
 		State = AgentConnectionState.Connected;
 		ConnectedAtUtc = connectedAtUtc;
 		LastActivityAtUtc = connectedAtUtc;

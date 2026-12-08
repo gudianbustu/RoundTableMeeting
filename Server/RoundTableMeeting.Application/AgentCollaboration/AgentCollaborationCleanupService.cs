@@ -15,8 +15,6 @@ public sealed class AgentCollaborationCleanupService(IMeetingCleanupRepository c
         if (await cleanup.ReadStateForCleanupAsync(meetingId, cancellationToken) != MeetingLifecycleState.Deleting)
             throw new InvalidOperationException("Agent cleanup requires a Deleting meeting.");
 
-        var tasks = await cleanup.ListUnfinishedTasksAsync(meetingId, cancellationToken);
-        foreach (var task in tasks) task.Cancel(cancelledAtUtc);
-        await cleanup.PurgeAgentDataAsync(meetingId, tasks, cancellationToken);
+        await cleanup.PurgeAgentDataAsync(meetingId, cancellationToken);
     }
 }

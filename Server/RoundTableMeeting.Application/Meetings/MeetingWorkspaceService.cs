@@ -27,8 +27,6 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleRepository lifecycle,
     IMeetingMembershipService membership,
     IMeetingLifecycleService lifecycleService,
-    IMeetingDiscussionRepository discussion,
-    IResolvedMessageAppendCore appendCore,
     IAvatarRepository avatars, IEventBus eventBus, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
     /// <inheritdoc/>
@@ -36,9 +34,6 @@ public sealed class MeetingWorkspaceService(
     {
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
         if (request.CreationRequestId == Guid.Empty) return Invalid<CreateMeetingResultDto>("creationRequestId");
-        if (request.InitialDiscussionMode is not ("directed" or "free"))
-            return Invalid<CreateMeetingResultDto>("initialDiscussionMode");
-        var initiallyFree = request.InitialDiscussionMode == "free";
         var account = await users.FindByIdAsync(userId, cancellationToken);
         if (account is null) return new(MeetingOperationStatus.Unauthenticated);
         string normalizedName;
@@ -60,8 +55,7 @@ public sealed class MeetingWorkspaceService(
                 var existing = await meetings.FindByIdAsync(receipt.MeetingId.Value, token);
                 if (existing is null || existing.LifecycleState != Domain.Enums.MeetingLifecycleState.Active)
                     return (MeetingOperationStatus.CreationRequestConsumed, (Meeting?)null);
-                if (!existing.MatchesCreationInformation(normalizedName, normalizedDescription)
-                    || await discussion.IsFreeAsync(existing.ID, 0, token) != initiallyFree)
+                if (!existing.MatchesCreationInformation(normalizedName, normalizedDescription))
                     return (MeetingOperationStatus.CreationRequestMismatch, (Meeting?)null);
                 return (MeetingOperationStatus.Replayed, existing);
             }
@@ -70,8 +64,6 @@ public sealed class MeetingWorkspaceService(
             var owner = MeetingParticipant.CreateHuman(meeting.ID, userId, account.Nickname, UtcNow());
             var newReceipt = MeetingCreationReceipt.Create(userId, request.CreationRequestId, meeting.ID, UtcNow());
             unitOfWork.RegisterAdd(meeting);
-            unitOfWork.RegisterAdd(AgentCollaborationBoundary.Create(meeting.ID));
-            if (initiallyFree) unitOfWork.RegisterAdd(MeetingDiscussionChange.Create(meeting.ID, 0, true));
             unitOfWork.RegisterAdd(owner);
             eventBus.Publish(new ParticipantJoined(owner, []));
             await AvatarColors.ReserveAsync(avatars, owner, await avatars.GetAccountAsync(userId, token), token);
@@ -111,34 +103,6 @@ public sealed class MeetingWorkspaceService(
             eventBus.Publish(new MeetingInformationChanged(meeting, await participants.ListAsync(meetingId, token)));
             return new(MeetingOperationStatus.Success);
         }, ct);
-    }
-
-    /// <inheritdoc/>
-    public async Task<MeetingOperationResult<object>> SetDiscussionModeAsync(Guid meetingId, string mode, CancellationToken ct)
-    {
-        if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
-        if (mode is not ("directed" or "free")) return Invalid<object>("mode");
-        using var lease = await realtimeGate.AcquireExclusiveMutationAsync(meetingId, TimeSpan.FromSeconds(realtimeChatOptions.GateCloseTimeoutSeconds), ct);
-        if (lease is null) return new(MeetingOperationStatus.DeleteBusy);
-        var status = await transactionRunner.RunAsync(async token =>
-        {
-            var meeting = await meetings.FindActiveByIdAsync(meetingId, token);
-            var member = await participants.FindByUserAsync(meetingId, userId, token);
-            if (meeting is null || member is null) return MeetingOperationStatus.MeetingNotFound;
-            if (meeting.CreatorUserId != userId) return MeetingOperationStatus.CreatorRequired;
-            var enabled = mode == "free";
-            if (await discussion.IsFreeAsync(meetingId, long.MaxValue, token) != enabled)
-            {
-                var notification = await appendCore.AppendAsync(meetingId, new(null, "会议", Abstraction.Contracts.RealtimeChat.MessageAuthorKind.System),
-                    enabled ? "已开启自由讨论" : "已切回点名讨论", Guid.NewGuid(), cancellationToken: token);
-                var change = MeetingDiscussionChange.Create(meetingId, notification.Sequence, enabled);
-                unitOfWork.RegisterAdd(change);
-                if (!enabled) await discussion.CancelOptionalRepliesAsync(meetingId, change.Sequence, token);
-                eventBus.Publish(new DiscussionModeChanged(change, await participants.ListAsync(meetingId, token)));
-            }
-            return MeetingOperationStatus.Success;
-        }, ct);
-        return new(status);
     }
 
     /// <inheritdoc/>
@@ -393,7 +357,7 @@ public sealed class MeetingWorkspaceService(
             MembershipState = MembershipName(p), AvatarUrl = photos?.GetValueOrDefault(p.ID)?.Url, AvatarColorSlot = photos?.GetValueOrDefault(p.ID)?.ColorSlot }).ToArray();
         var permissions = Permissions(meeting, current);
         return new(meeting.ID, meeting.Name, meeting.Description, meeting.CreatedAtUtc, mapped.FirstOrDefault(p => p.IsCurrentUser), mapped)
-        { FreeDiscussion = await discussion.IsFreeAsync(meeting.ID, long.MaxValue, cancellationToken), MembershipState = MembershipName(current), Permissions = permissions };
+        { MembershipState = MembershipName(current), Permissions = permissions };
     }
     private async Task<MeetingOperationStatus> UnavailableStatus(Guid meetingId, Guid userId, CancellationToken cancellationToken)
         => await lifecycleService.GetMemberStateAsync(meetingId, userId, cancellationToken) switch
@@ -415,7 +379,7 @@ public sealed class MeetingWorkspaceService(
         var joined = participant.MembershipState == Domain.Enums.MeetingMembershipState.Joined;
         var creator = participant.UserId == meeting.CreatorUserId;
         return new(true, joined, joined, joined && participant.ParticipantType == Domain.Enums.ParticipantType.Human,
-            joined && creator, joined && creator, joined && !creator, participant.LeftThroughSequence, participant.MembershipRevision);
+            joined && creator, joined && creator, joined && !creator, participant.MembershipRevision);
     }
     private bool TryUser(out Guid userId) { userId = currentUser.UserId.GetValueOrDefault(); return currentUser.IsAuthenticated && userId != Guid.Empty; }
     private DateTimeOffset UtcNow() => timeProvider.GetUtcNow();

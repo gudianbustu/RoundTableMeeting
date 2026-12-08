@@ -13,7 +13,7 @@ namespace RoundTableMeeting.Application.Meetings;
 
 /// <inheritdoc/>
 public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
-    IMessageVisibilityRepository visibility, IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner,
+    IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner,
     IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options, IEventBus bus)
     : IMeetingMembershipService, IScopedDependency<IMeetingMembershipService>
 {
@@ -46,22 +46,21 @@ public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeeti
             if (participant.UserId == meeting.CreatorUserId) return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.CreatorCannotLeave), false);
             var previous = await lifecycle.FindLeaveAsync(meetingId, participantId, operationId, token);
             if (previous is not null) return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.Success,
-                new(participantId, "left", previous.VisibleThroughSequence, previous.MembershipRevision)),
+                new(participantId, "left", previous.MembershipRevision)),
                 participant.MembershipState == MeetingMembershipState.Left && participant.MembershipRevision == previous.MembershipRevision);
             if (participant.MembershipState == MeetingMembershipState.Left)
             {
                 unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(participant, operationId));
                 return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.Success,
-                    new(participantId, "left", participant.LeftThroughSequence, participant.MembershipRevision)), false);
+                    new(participantId, "left", participant.MembershipRevision)), false);
             }
-            var sequence = await visibility.HighWatermarkAsync(meetingId, participantId, token);
-            if (requesterUserId.HasValue) participant.Remove(sequence);
-            else participant.Leave(sequence);
+            if (requesterUserId.HasValue) participant.Remove();
+            else participant.Leave();
             unitOfWork.RegisterEdit(participant);
             unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(participant, operationId));
             bus.Publish(new MembershipEnded(participant, roster, requesterUserId.HasValue));
             return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.Success,
-                new(participantId, "left", participant.LeftThroughSequence, participant.MembershipRevision)), true);
+                new(participantId, "left", participant.MembershipRevision)), true);
         }, cancellationToken);
         if (result.Item2 && result.Item1.Data is { } receipt)
         {

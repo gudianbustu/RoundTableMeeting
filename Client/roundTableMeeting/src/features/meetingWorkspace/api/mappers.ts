@@ -37,7 +37,6 @@ export function mapMeetingDetails(value: Partial<MeetingDetailsDto>): MeetingDet
     membershipState: value.membershipState === 'left' ? 'left' : 'joined',
     canLeave: Boolean(value.permissions?.canLeave),
     canSend: Boolean(value.permissions?.canSend),
-    freeDiscussion: value.freeDiscussion ?? undefined,
     canDelete: Boolean(value.permissions?.canDelete),
     canManageInvitation: Boolean(value.permissions?.canInvite),
     participants: (value.participants ?? []).map(mapParticipant),

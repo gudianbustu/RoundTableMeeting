@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Identity;
+using RoundTableMeeting.Domain.Entities;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -13,27 +15,22 @@ public sealed class MeetingWorkspaceContractTests
     private const string Origin = "http://localhost:5173";
 
     [Fact]
-    public async Task CreationReplayChecksInitialModeAndPreservesTheCurrentMode()
+    public async Task CreationReplayReturnsSameRoomAndRejectsChangedName()
     {
         using var factory = new TestApplicationFactory();
         using var client = factory.CreateClient();
         await LoginAsync(client, "alice", "test-password-alice");
         client.DefaultRequestHeaders.Add("Origin", Origin);
         var id = Guid.NewGuid();
-        var payload = new { creationRequestId = id, name = "Modes", initialDiscussionMode = "free" };
+        var payload = new { creationRequestId = id, name = "Modes" };
         using var created = await client.PostAsJsonAsync("/api/meetings", payload, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var result = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-        var meeting = result.GetProperty("meeting");
-        Assert.True(meeting.GetProperty("freeDiscussion").GetBoolean());
-        var meetingId = meeting.GetProperty("meetingId").GetGuid();
-        using var changed = await client.PutAsJsonAsync($"/api/meetings/{meetingId}/discussion-mode", new { mode = "directed" }, cancellationToken: TestContext.Current.CancellationToken);
-        changed.EnsureSuccessStatusCode();
         using var replay = await client.PostAsJsonAsync("/api/meetings", payload, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         var replayed = await replay.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(replayed.GetProperty("meeting").GetProperty("freeDiscussion").GetBoolean());
-        using var conflict = await client.PostAsJsonAsync("/api/meetings", new { creationRequestId = id, name = "Modes", initialDiscussionMode = "directed" }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(result.GetProperty("meeting").GetProperty("meetingId").GetGuid(), replayed.GetProperty("meeting").GetProperty("meetingId").GetGuid());
+        using var conflict = await client.PostAsJsonAsync("/api/meetings", new { creationRequestId = id, name = "Other room" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
     }
 
@@ -102,9 +99,6 @@ public sealed class MeetingWorkspaceContractTests
         Assert.Equal(HttpStatusCode.NotFound, (await bob.SendAsync(oldCode, TestContext.Current.CancellationToken)).StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-        Assert.False(await context.MeetingMessages.AnyAsync(message => message.MeetingId == meetingId, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.False(await context.MessageMentions.AnyAsync(mention => mention.MeetingId == meetingId, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.False(await context.MessageAppendedEvents.AnyAsync(item => item.MeetingId == meetingId, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -133,14 +127,100 @@ public sealed class MeetingWorkspaceContractTests
         using var client = factory.CreateClient();
         var document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
         var paths = document.GetProperty("paths");
-        foreach (var path in new[] { "/api/meetings/join", "/api/meetings/join/preview", "/api/meetings/{meetingId}/messages" })
+        foreach (var path in new[] { "/api/meetings/join", "/api/meetings/join/preview" })
         {
             var headers = paths.GetProperty(path).GetProperty("post").GetProperty("responses").GetProperty("429").GetProperty("headers");
             Assert.True(headers.TryGetProperty("Retry-After", out _));
         }
+        Assert.False(paths.TryGetProperty("/api/meetings/{meetingId}/messages", out _));
+        Assert.False(paths.TryGetProperty("/api/meetings/{meetingId}/attachments", out _));
         Assert.False(paths.GetProperty("/api/meetings").GetProperty("post").GetProperty("responses").TryGetProperty("429", out _));
         Assert.True(paths.GetProperty("/api/meetings/{meetingId}/deletion").GetProperty("post").GetProperty("responses").TryGetProperty("409", out _));
         Assert.False(paths.GetProperty("/api/meetings/{meetingId}").GetProperty("get").GetProperty("responses").TryGetProperty("409", out _));
+    }
+
+    [Fact]
+    public async Task UpgradedAccountKeepsRoomAndDeliveryAndCanCreateAndDeleteRooms()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new TestApplicationFactory();
+        var options = new DbContextOptionsBuilder<RoundTableMeetingDbContext>()
+            .UseSqlite($"Data Source={factory.DatabasePath};Foreign Keys=True;Pooling=False").Options;
+        var now = DateTimeOffset.UtcNow;
+        var account = UserAccount.Create("upgrade-owner", "Upgrade Owner");
+        const string password = "Original-fixture-password";
+        account.InitializePasswordHash(new PasswordHasher<UserAccount>().HashPassword(account, password));
+        var room = Meeting.Create("Existing room", null, account.ID, now);
+        var member = MeetingParticipant.CreateHuman(room.ID, account.ID, "Owner", now);
+        var pending = Guid.NewGuid();
+        var completed = Guid.NewGuid();
+        await using (var old = new RoundTableMeetingDbContext(options))
+        {
+            await old.Database.MigrateAsync("20261205041654_PurgeDeletedMeetingRecords", ct);
+            old.AddRange(account, room, member);
+            await old.SaveChangesAsync(ct);
+            var connectionId = Guid.NewGuid();
+            var message = Guid.NewGuid();
+            await old.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO AgentConnectionSessions(ID,MeetingId,ParticipantId,BindingVersion,ConnectionGeneration,
+                    ConnectedAtUtc,CreatedAtUtc,LastActivityAtUtc,DeclaredContextCharacterLimit,McpTransportBinding,
+                    RecoveryKeyHash,ReliabilityMode,State,Transport)
+                VALUES ({connectionId},{room.ID},{member.ID},1,1,{now},{now},{now},100,'original-binding',
+                    {new string('A', 64)},'explicit_ack_v1','Activating','mcp-streamable-http');
+                INSERT INTO AgentContextCursors(ID,ActivityChangedAtUtc,ActivityRevision,AllocatedThroughSequence,
+                    ConnectionGeneration,CurrentConnectionId,DeliveredThroughSequence,FirstJoinSnapshotSequence,
+                    MeetingId,ParticipantId,RequiredReliabilityMode,UpdatedAtUtc)
+                VALUES ({Guid.NewGuid()},{now},2,3,1,{connectionId},1,1,{room.ID},{member.ID},'explicit_ack_v1',{now});
+                INSERT INTO AgentRecoveryOperations(ID,MeetingId,ParticipantId,OperationKind,OperationId,RequestFingerprint,
+                    NormalizedDisplayName,ResultConnectionId,ResultConnectionGeneration,ResultBindingVersion,TargetTransportBinding,CreatedAtUtc)
+                VALUES ({Guid.NewGuid()},{room.ID},{member.ID},'Join',{Guid.NewGuid()},{new string('B', 64)},
+                    'OWNER',{connectionId},1,1,'original-binding',{now});
+                INSERT INTO MeetingMessages(ID,MeetingId,Sequence,AuthorKind,AuthorDisplayName,Content,ClientSubmissionId,CreatedAtUtc)
+                VALUES ({message},{room.ID},1,'System','system','obsolete',{Guid.NewGuid()},{now});
+                INSERT INTO SessionInboxEntries(ID,MeetingId,ParticipantId,RemovalEpoch,MessageId,Purpose,Guide,Completed)
+                VALUES ({pending},{room.ID},{member.ID},0,{message},'ActionRequired','pending guide',0),
+                       ({completed},{room.ID},{member.ID},0,{message},'ActionRequired','completed guide',1);
+                INSERT INTO AccountEventTargets(Position,ID,MeetingId,MembershipRevision,ParticipantId,Type,UserId)
+                VALUES (10,{Guid.NewGuid()},{room.ID},1,{member.ID},'MeetingStateChanged',{account.ID}),
+                       (20,{Guid.NewGuid()},{room.ID},1,{member.ID},'ShowHumanMention',{account.ID});
+                """, ct);
+        }
+
+        using var client = factory.CreateClient();
+        await LoginAsync(client, account.Username, password);
+        var directory = await client.GetFromJsonAsync<JsonElement[]>("/api/meetings", ct);
+        Assert.Equal(room.ID, Assert.Single(directory!).GetProperty("meetingId").GetGuid());
+        await using var db = new RoundTableMeetingDbContext(options);
+        Assert.Equal(account.PasswordHash, (await db.UserAccounts.SingleAsync(u => u.ID == account.ID, ct)).PasswordHash);
+        Assert.Equal(member.ID, (await db.MeetingParticipants.SingleAsync(m => m.MeetingId == room.ID, ct)).ID);
+        var cursor = await db.AgentContextCursors.SingleAsync(ct);
+        Assert.Equal(2, cursor.ActivityRevision);
+        Assert.Equal(cursor.CurrentConnectionId, (await db.AgentRecoveryOperations.SingleAsync(ct)).ResultConnectionId);
+        Assert.Equal("original-binding", (await db.AgentConnectionSessions.SingleAsync(ct)).McpTransportBinding);
+        var entries = await db.Set<SessionInboxEntry>().ToDictionaryAsync(e => e.ID, ct);
+        Assert.Equal("pending guide", entries[pending].Guide);
+        Assert.False(entries[pending].Completed);
+        Assert.True(entries[completed].Completed);
+        Assert.Equal(10, (await db.Set<AccountEventTarget>().SingleAsync(e => e.MeetingId == room.ID, ct)).Position);
+        Assert.Equal(20, await db.Database.SqlQueryRaw<long>("SELECT seq AS Value FROM sqlite_sequence WHERE name = 'AccountEventTargets'").SingleAsync(ct));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM sqlite_schema WHERE name IN ('MeetingMessages','AgentInboxStarts','MeetingDiscussionTurns','MeetingAttachments')").SingleAsync(ct));
+
+        using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "After upgrade" });
+        using var created = await client.SendAsync(create, ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+        var newId = body.GetProperty("meeting").GetProperty("meetingId").GetGuid();
+        foreach (var (id, name) in new[] { (room.ID, room.Name), (newId, "After upgrade") })
+        {
+            using var delete = JsonPost($"/api/meetings/{id}/deletion", new { confirmationName = name, operationId = Guid.NewGuid() });
+            Assert.Equal(HttpStatusCode.Accepted, (await client.SendAsync(delete, ct)).StatusCode);
+            for (var i = 0; i < 100 && await db.Meetings.AnyAsync(m => m.ID == id, ct); i++)
+                await Task.Delay(50, ct);
+            Assert.False(await db.Meetings.AnyAsync(m => m.ID == id, ct));
+        }
+        Assert.Empty(await db.Set<SessionInboxEntry>().ToArrayAsync(ct));
+        Assert.True(await db.UserAccounts.AnyAsync(u => u.ID == account.ID, ct));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM pragma_foreign_key_check").SingleAsync(ct));
     }
 
     private static async Task LoginAsync(HttpClient client, string username, string password)
