@@ -432,6 +432,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.Property<DateTimeOffset?>("ExpiresAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("InitialSceneId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MeetingId")
                         .HasColumnType("TEXT");
 
@@ -640,6 +643,22 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomScene", b =>
+                {
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExtensionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("Generation")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("MeetingId");
+
+                    b.ToTable("RoomScenes", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SessionInboxEntry", b =>
                 {
                     b.Property<Guid>("ID")
@@ -665,6 +684,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
 
                     b.Property<long>("RemovalEpoch")
                         .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("SceneGeneration")
+                        .HasColumnType("TEXT");
 
                     b.Property<bool>("Withdrawn")
                         .HasColumnType("INTEGER");
@@ -969,6 +991,15 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomScene", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.Meeting", null)
+                        .WithMany()
+                        .HasForeignKey("MeetingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SessionInboxEntry", b =>

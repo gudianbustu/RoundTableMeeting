@@ -16,7 +16,15 @@ vi.mock('@/api/client/apiClient', () => ({
   getApiClient: () => ({ api: { meetings: { byMeetingId: (id: string) => ({ information: { put: (value: unknown) => save(id, value) } }) } } }),
 }))
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+it('将场景选择器放在顶栏成员按钮之前', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: null, scenes: [] }) }))
+  render(<MemoryRouter><MeetingWorkspacePage /></MemoryRouter>)
+  const members = screen.getByRole('button', { name: '成员 0' })
+  const selector = await screen.findByRole('combobox', { name: '切换场景' })
+  expect(members.previousElementSibling?.contains(selector)).toBe(true)
+})
 
 it('将标题和成员点击交给场景，房主从更多菜单编辑当前房间', async () => {
   render(<MemoryRouter><MeetingWorkspacePage /></MemoryRouter>)

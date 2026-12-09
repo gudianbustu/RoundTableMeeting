@@ -6,12 +6,12 @@ import { AgentAvatarInvitation } from '@/features/avatars/AgentAvatarInvitation'
 import type { MeetingInvitation } from '../types/meetingWorkspace'
 
 /** 展示当前会议的邀请信息，供用户复制入会内容或准备 Agent 邀请指令。 */
-export function InviteMeetingDialog({ open, invitation, meetingName, loading, onCancel, siteUrl: siteOverride, mcpUrl: mcpOverride }: { open: boolean; invitation?: MeetingInvitation; meetingName?: string; loading?: boolean; onCancel: () => void; siteUrl?: string; mcpUrl?: string }) {
+export function InviteMeetingDialog({ open, initialStep = 'human', invitation, meetingName, loading, onCancel, siteUrl: siteOverride, mcpUrl: mcpOverride }: { initialStep?: 'human' | 'agent'; open: boolean; invitation?: MeetingInvitation; meetingName?: string; loading?: boolean; onCancel: () => void; siteUrl?: string; mcpUrl?: string }) {
   const siteUrl = invitation?.publicSiteUrl ?? siteOverride ?? window.location.origin
   const mcpUrl = mcpOverride ?? new URL('mcp', siteUrl.replace(/\/?$/, '/')).href
-  const [step, setStep] = useState<'human' | 'agent'>('human')
+  const [step, setStep] = useState<'human' | 'agent'>(initialStep)
   const [messageApi, contextHolder] = message.useMessage()
-  if (!open && step !== 'human') setStep('human')
+  if (!open && step !== initialStep) setStep(initialStep)
   const meetingCode = invitation?.meetingCode ?? ''
   const copyValue = async (value: string, success: string) => {
     try {

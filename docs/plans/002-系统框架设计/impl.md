@@ -295,3 +295,15 @@ Kiota 通过仓库内 .NET Tool Manifest 使用 `Microsoft.OpenApi.Kiota` `1.34.
 11. Cookie 写请求 Origin 元数据、中间件顺序、方法不匹配旁路、403/415 错误契约和统一 ProblemDetails 写入已通过 I-018 至 I-026；首个 Cookie 消费方直接复用该冻结形态，并在自身主题中完成业务 operation 的 OpenAPI 与认证回归。
 
 账号、会议、群聊、宿主原生 MCP Agent 和通信恢复必须留给总体设计中后续业务主题实现，不能为了让框架页面显得完整而提前加入模拟实现。
+
+## 计数器扩展的本地构建与验收
+
+在仓库根目录执行以下命令。构建脚本将两个 SDK 打包到本地包源，再通过扩展自己的前后端工程生成安装目录。
+
+```powershell
+dotnet build Server/RoundTableMeeting -c Debug
+./extensions/counter/build.ps1 -Configuration Debug
+node extensions/counter/tests/installed.mjs Server/RoundTableMeeting/bin/Debug/net10.0
+```
+
+集成验收应复制安装产物到临时目录，启动真实宿主，通过 HTTP MCP 与 Harness stdio 的常驻入口检查场景操作查询与调用、切换、计数持久化、定向投递和回执重试。发布脚本将计数器安装到发布根目录下的 `extensions/counter/`，同一验收脚本也可以接收发布根目录。

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations/001_Initial.sql" LogicalName="Counter.Initial.sql" />
+    <ProjectReference Include="../Counter.Abstraction/Counter.Abstraction.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+</Project>

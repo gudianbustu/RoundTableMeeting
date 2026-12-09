@@ -9,6 +9,8 @@ public sealed class MeetingCreationReceipt : BaseEntity
     public Guid CreationRequestId { get; private set; }
     /// <summary>会议标识。</summary>
     public Guid? MeetingId { get; private set; }
+    /// <summary>首次创建时选定的场景，用于核对重复请求。</summary>
+    public string? InitialSceneId { get; private set; }
     /// <summary>状态。</summary>
     public MeetingCreationReceiptState State { get; private set; }
     /// <summary>创建时间（UTC）。</summary>
@@ -27,8 +29,10 @@ public sealed class MeetingCreationReceipt : BaseEntity
     /// <param name="requestId">请求标识。</param>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="createdAtUtc">创建时间（UTC）。</param>
+    /// <param name="initialSceneId">初始场景标识。</param>
     /// <returns>识别重复创建会议请求的回执。</returns>
-    public static MeetingCreationReceipt Create(Guid creatorUserId, Guid requestId, Guid meetingId, DateTimeOffset createdAtUtc) => new(creatorUserId, requestId, meetingId, createdAtUtc);
+    public static MeetingCreationReceipt Create(Guid creatorUserId, Guid requestId, Guid meetingId, DateTimeOffset createdAtUtc, string? initialSceneId = null) =>
+        new(creatorUserId, requestId, meetingId, createdAtUtc) { InitialSceneId = initialSceneId };
     /// <summary>将记录标记为已删除。</summary>
     /// <param name="deletedAtUtc">已删除时间（UTC）。</param>
     public void MarkDeleted(DateTimeOffset deletedAtUtc) { State = MeetingCreationReceiptState.Deleted; MeetingId = null; ExpiresAtUtc = null; }

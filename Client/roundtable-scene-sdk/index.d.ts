@@ -1,0 +1,16 @@
+export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human' }
+export interface SceneContext { meetingId: string; participantId: string; members: SceneMember[] }
+export type HeaderTarget = 'title' | 'members'
+export interface RoomMember extends SceneMember { online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
+export interface RoomRoster { members: RoomMember[] }
+export interface SceneClient {
+  room(name: 'members'): Promise<RoomRoster>
+  room(name: 'renameSelf'): Promise<void>
+  room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>
+  context: SceneContext
+  action<T>(name: string, input?: unknown): Promise<T>
+  onHeaderClick(listener: (target: HeaderTarget) => void): () => void
+}
+export interface SceneModule { mount(root: HTMLElement, client: SceneClient): void | (() => void) }
+export function connectScene(port: MessagePort, context: SceneContext): SceneClient
+export function createSceneDocument(): string

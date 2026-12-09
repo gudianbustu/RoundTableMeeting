@@ -1,0 +1,14 @@
+{
+  "id": "counter",
+  "name": "计数器",
+  "version": "0.0.1",
+  "tags": [
+    "测试"
+  ],
+  "client": {
+    "entry": "client/index.js"
+  },
+  "server": {
+    "entry": "server/Counter.Extension.dll"
+  }
+}

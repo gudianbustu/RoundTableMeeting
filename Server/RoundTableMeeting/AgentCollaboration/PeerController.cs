@@ -34,6 +34,9 @@ public sealed class PeerController : ControllerBase
             var room = local.Local(command.Room);
             object value = operation switch
             {
+                "scene_tools" => await room.Scene(Guid.Empty, null, default, ct),
+                "scene_call" when command.SceneAction is { Name: not null } action => await room.Scene(action.SceneGeneration, action.Name, action.Input, ct),
+                "acknowledge_event" when command.EventId is Guid eventId => await room.CompleteDelivery(eventId, ct),
                 "poll" => await room.Poll(ct, listenMode),
                 "rename_self" when command.DisplayName is not null => await room.RenameSelf(command.DisplayName, ct),
                 "list_participants" => await room.ListParticipants(ct),
@@ -42,8 +45,8 @@ public sealed class PeerController : ControllerBase
             };
             return new JsonResult(value, PeerJson.Options);
         }
-        catch (Exception e) when (e is McpException or ArgumentException)
-        { return BadRequest(new PeerTransport.PeerError(e is McpException ? e.Message : "invalid_invitation")); }
+        catch (Exception e) when (e is McpException or McpOperationException or BadHttpRequestException or ArgumentException)
+        { return BadRequest(new PeerTransport.PeerError(e.Message)); }
     }
 
 }

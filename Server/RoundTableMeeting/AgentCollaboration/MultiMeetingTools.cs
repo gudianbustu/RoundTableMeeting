@@ -39,6 +39,48 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             services.GetRequiredService<TimeProvider>(), services.GetService<IHttpContextAccessor>());
     }
 
+    /// <summary>查询当前房间的场景操作与代次。</summary>
+    /// <param name="room">入会取得的私有房间绑定。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>当前场景、代次和操作目录。</returns>
+    [McpServerTool(Name = "scene_tools", ReadOnly = true)]
+    [Description("List the current sceneId, sceneGeneration and operations (name, description, inputSchema) for this room.")]
+    public Task<object> SceneTools(string room, CancellationToken ct)
+        => Route(room, "scene_tools", new(), local => local.Scene(Guid.Empty, null, default, ct), ct);
+
+    /// <summary>在指定代次执行当前扩展声明的操作。</summary>
+    /// <param name="room">参会绑定。</param>
+    /// <param name="sceneGeneration">scene_tools 返回的代次。</param>
+    /// <param name="name">扩展操作名称。</param>
+    /// <param name="input">业务参数对象。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>扩展执行结果。</returns>
+    [McpServerTool(Name = "scene_call")]
+    [Description("Run an operation listed by scene_tools. On scene_changed, query the room again.")]
+    public async Task<object> SceneCall(string room, Guid sceneGeneration, string name, Dictionary<string, JsonElement> input, CancellationToken ct)
+    {
+        try
+        {
+            var arguments = JsonSerializer.SerializeToElement(input);
+            return await Route(room, "scene_call", new() { SceneAction = new(sceneGeneration, name, arguments) },
+                local => local.Scene(sceneGeneration, name, arguments, ct), ct);
+        }
+        catch (Exception e) when (e is BadHttpRequestException or ArgumentException or McpOperationException)
+        {
+            throw new McpException(e.Message);
+        }
+    }
+
+    /// <summary>确认当前身份已处理指定事件。</summary>
+    /// <param name="room">参会句柄。</param>
+    /// <param name="eventId">事件标识。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>确认结果。</returns>
+    [McpServerTool(Name = "acknowledge_event")]
+    [Description("Acknowledge an event after reading a notification or completing its assigned task. Retrying the same eventId is safe.")]
+    public Task<bool> AcknowledgeEvent(string room, Guid eventId, CancellationToken ct)
+        => Route(room, "acknowledge_event", new() { EventId = eventId }, local => local.CompleteDelivery(eventId, ct), ct);
+
     private string? CurrentListenMode()
         => httpAccessor?.HttpContext?.Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
 
@@ -143,7 +185,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     {
         using var scope = scopes.CreateScope();
         var invite = scope.ServiceProvider.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
-        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl, InviterUserId: invite.InviterUserId), ct, listenMode);
+        return AttendLocal(new(invite.MeetingCode, invite.DisplayName, sessionId, AvatarUrl: invite.AvatarUrl, ParticipantId: invite.SeatId, RemovalEpoch: invite.SeatEpoch ?? 0, InviterUserId: invite.InviterUserId), ct, listenMode);
     }
 
     private async Task<Admission> AttendLocal(Identity id, CancellationToken ct, string? listenMode = null)
@@ -199,5 +241,6 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <returns>让当前参会者退出会议后返回的文本。</returns>
     [McpServerTool(Name = "leave")]
     [Description("On explicit request, leave only the specified room. Continue waiting in other rooms.")]
-    public Task<string> Leave(string room, CancellationToken ct) => Route(room, "leave", new(), tool => tool.Leave(ct), ct);
+    public Task<string> Leave(string room, CancellationToken ct)
+        => Route(room, "leave", new(), tool => tool.Leave(ct), ct);
 }

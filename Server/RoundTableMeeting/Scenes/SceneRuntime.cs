@@ -1,0 +1,102 @@
+using Microsoft.EntityFrameworkCore;
+using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Domain.Enums;
+using RoundTableMeeting.Repository.Sqlite.Database;
+using RoundTableMeeting.Scene.Sdk;
+using System.Text.Json;
+
+namespace RoundTableMeeting.Scenes;
+
+/// <summary>以当前房间和成员身份校验场景选择、工具与动作。</summary>
+/// <param name="db">核心数据库。</param>
+/// <param name="catalog">可用场景目录。</param>
+internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog) : Abstraction.Services.IInitialRoomSceneService
+{
+    /// <inheritdoc/>
+    public bool TryAssign(Guid roomId, string sceneId)
+    {
+        if (!catalog.Entries.ContainsKey(sceneId)) return false;
+        db.Add(new RoomScene { MeetingId = roomId, ExtensionId = sceneId, Generation = Guid.NewGuid() });
+        return true;
+    }
+
+    private async Task<MeetingParticipant> Member(Guid room, Guid identity, bool agent, CancellationToken ct)
+    {
+        var member = await db.MeetingParticipants.FirstOrDefaultAsync(m => m.MeetingId == room &&
+            (agent ? m.ID == identity && m.ParticipantType == ParticipantType.Agent : m.UserId == identity) &&
+            m.MembershipState == MeetingMembershipState.Joined && db.Meetings.Any(r => r.ID == room && r.LifecycleState == MeetingLifecycleState.Active),ct);
+        return member ?? throw new BadHttpRequestException("房间成员身份失效。",404);
+    }
+    internal async Task<object> Status(Guid room, Guid identity, CancellationToken ct)
+    {
+        await Member(room,identity,false,ct);
+        var state = await db.Set<RoomScene>().SingleOrDefaultAsync(r => r.MeetingId == room,ct);
+        return new { id=state?.ExtensionId, generation=state?.Generation ?? Guid.Empty,
+            scenes=catalog.Entries.Values.Select(e=>new { id=e.Id,name=e.Name,version=e.Version,tags=e.Tags }) };
+    }
+    internal async Task Select(Guid room, Guid user, string? id, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(id)) throw new BadHttpRequestException("请选择可用场景。",400);
+        if (!catalog.Entries.ContainsKey(id)) throw new BadHttpRequestException("场景不可用。",404);
+        using var tx = await db.Database.BeginTransactionAsync(ct);
+        await Member(room,user,false,ct);
+        if (!await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == user,ct))
+            throw new BadHttpRequestException("只有房主可以切换场景。",403);
+        var state = await db.Set<RoomScene>().AsTracking().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
+        if (state?.ExtensionId == id) return;
+        if (state == null) { state=new RoomScene {MeetingId=room}; db.Add(state); }
+        var previous = state.ExtensionId;
+        var oldGeneration = state.Generation;
+        state.ExtensionId=id;
+        state.Generation=Guid.NewGuid();
+        await db.Set<SessionInboxEntry>().Where(e=>e.MeetingId==room && e.SceneGeneration==oldGeneration && !e.Completed)
+            .ExecuteUpdateAsync(set=>set.SetProperty(e=>e.Completed,true).SetProperty(e=>e.Withdrawn,true),ct);
+        var agents = await db.MeetingParticipants.Where(m => m.MeetingId == room && m.ParticipantType == ParticipantType.Agent
+            && m.MembershipState == MeetingMembershipState.Joined).ToDictionaryAsync(m => m.ID,m => m.RemovalEpoch,ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if (previous != null && catalog.Entries.TryGetValue(previous,out var old)) catalog.Notify(old,new("exit",room,oldGeneration,null));
+        if (id != null) catalog.Notify(catalog.Entries[id],new("enter",room,state.Generation,null) { Agents=agents });
+    }
+    internal async Task<object> AgentTools(Guid room, Guid member, CancellationToken ct)
+    {
+        await Member(room,member,true,ct);
+        var state=await db.Set<RoomScene>().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
+        var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? entry.Extension.Tools : [];
+        return new {sceneId=state?.ExtensionId,sceneGeneration=state?.Generation,tools};
+    }
+    internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct)
+    {
+        // Serialize the scene check and invocation against a concurrent room switch.
+        using var tx = await db.Database.BeginTransactionAsync(ct);
+        var member=await Member(room,identity,agent,ct);
+        var scene = await db.Set<RoomScene>().SingleOrDefaultAsync(s => s.MeetingId == room, ct);
+        if (scene == null || scene.Generation != generation || (id != null && scene.ExtensionId != id))
+            throw new BadHttpRequestException($"scene_changed: 当前场景为 {scene?.ExtensionId}，请调用 scene_tools 重新查询。", 409);
+        if (scene.ExtensionId == null || !catalog.Entries.TryGetValue(scene.ExtensionId, out var entry))
+            throw new BadHttpRequestException("当前场景不可用。", 404);
+        if (agent && input.ValueKind != JsonValueKind.Object)
+            throw new BadHttpRequestException("input 必须是对象。", 400);
+        if (agent && !entry.Extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
+        var agents=await db.MeetingParticipants.Where(m=>m.MeetingId==room && m.ParticipantType==ParticipantType.Agent &&
+            m.MembershipState==MeetingMembershipState.Joined).ToDictionaryAsync(m=>m.ID,m=>m.RemovalEpoch,ct);
+        var result=entry.Extension.Invoke(new(room,generation,member.ID,agents),action,input);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+    internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
+    {
+        using var tx=await db.Database.BeginTransactionAsync(ct);
+        if (await db.Set<RoomScene>().AnyAsync(s=>s.MeetingId==delivery.Room && s.Generation==delivery.Generation && s.ExtensionId==id,ct))
+        {
+            var recipient=await db.MeetingParticipants.FirstOrDefaultAsync(m=>m.ID==delivery.Recipient && m.MeetingId==delivery.Room &&
+                m.RemovalEpoch==delivery.Epoch && m.MembershipState==MeetingMembershipState.Joined && m.ParticipantType==ParticipantType.Agent,ct);
+            if (recipient!=null && !await db.Set<SessionInboxEntry>().AnyAsync(e=>e.ID==delivery.Id,ct))
+            {
+                db.Add(new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) { SceneGeneration=delivery.Generation });
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        await tx.CommitAsync(ct);
+    }
+}

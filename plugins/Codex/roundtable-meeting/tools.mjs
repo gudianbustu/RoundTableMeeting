@@ -4,11 +4,18 @@ const definitions = [
   ['goal_status','查询当前聊天待处理的圆桌目标指引。',[]],
   ['goal_ack','请求插件重新核对宿主目标。插件根据宿主记录确认结果。',['token','outcome']],
   ['next','无参领取当前聊天的圆桌待办。按 guide 和 afterHandling 处理。来信唤醒无待办立即返回，持续参会最多等待30分钟。',[]],
-  ['reply','回复当前聊天的会议待办。',['bindingId','messageId','content']],
-  ['skip','跳过当前聊天的会议待办。',['bindingId','messageId']],
   ['leave','退出当前聊天的指定会议。',['bindingId']]
 ];
 export const meetingTools = definitions.map(([op,description,required])=>({
   name:'meeting_'+op,description,inputSchema:{type:'object',required,additionalProperties:false,
     properties:Object.fromEntries(required.map(key=>[key,{type:'string'}]))}
 }));
+
+const room = {type:'string', description:'本聊天入会或领取事件时返回的 room（房间绑定）。'};
+export const sceneTools = [
+  {name:'scene_tools', description:'查询本房间当前场景、代次及其操作名称、说明和参数结构。',
+    inputSchema:{type:'object', properties:{room}, required:['room'], additionalProperties:false}},
+  {name:'scene_call', description:'执行当前房间扩展声明的操作。遇到 scene_changed 时重新调用 scene_tools。',
+    inputSchema:{type:'object', properties:{room, sceneGeneration:{type:'string',format:'uuid'}, name:{type:'string'}, input:{type:'object'}},
+      required:['room','sceneGeneration','name','input'], additionalProperties:false}}
+];

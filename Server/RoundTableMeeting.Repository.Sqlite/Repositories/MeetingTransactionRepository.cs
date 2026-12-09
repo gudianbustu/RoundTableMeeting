@@ -1,3 +1,5 @@
+using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Domain.Enums;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,7 +15,7 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <inheritdoc/>
-public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork) : IMeetingTransactionRepository, IScopedDependency<IMeetingTransactionRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRepository>
+public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork, IRoomChangeListener? listener = null) : IMeetingTransactionRepository, IScopedDependency<IMeetingTransactionRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRepository>
 {
 	private bool running;
 
@@ -28,15 +30,17 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 		running = true;
 		IDbContextTransaction? transaction = null;
 		SqliteTransaction? sqliteTransaction = null;
-		T result2;
+        var changes = new List<(string Kind, Guid Room, Guid? Member, RoomScene? Scene, long? AgentEpoch)>();
+        T result2;
 		try
 		{
 			await dbContext.Database.OpenConnectionAsync(cancellationToken);
 			SqliteConnection connection = (SqliteConnection)dbContext.Database.GetDbConnection();
 			sqliteTransaction = connection.BeginTransaction(deferred: false);
 			transaction = (await dbContext.Database.UseTransactionAsync(sqliteTransaction, cancellationToken)) ?? throw new InvalidOperationException("The SQLite transaction could not be attached to EF Core.");
-			T result = await action(cancellationToken);
-			await unitOfWork.CommitAsync(cancellationToken);
+			if (listener != null) dbContext.CaptureRoomChanges = ct => CaptureChanges(changes,ct);
+            T result = await action(cancellationToken);
+            await unitOfWork.CommitAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
 			result2 = result;
 		}
@@ -66,7 +70,8 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 		}
 		finally
 		{
-			running = false;
+			dbContext.CaptureRoomChanges = null;
+            running = false;
 			if (dbContext.Database.CurrentTransaction != null)
 			{
 				await dbContext.Database.UseTransactionAsync(null, CancellationToken.None);
@@ -79,10 +84,34 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 			await dbContext.Database.CloseConnectionAsync();
 			dbContext.ChangeTracker.Clear();
 		}
-		return result2;
+        foreach (var change in changes)
+            listener!.Changed(change.Kind, change.Room, change.Member, change.Scene?.ExtensionId, change.Scene?.Generation ?? Guid.Empty, change.AgentEpoch);
+        return result2;
 	}
 
-	private static bool IsParticipantUniqueConflict(DbUpdateException exception)
+    private async Task CaptureChanges(List<(string Kind, Guid Room, Guid? Member, RoomScene? Scene, long? AgentEpoch)> changes, CancellationToken ct)
+    {
+        foreach (var scene in dbContext.ChangeTracker.Entries<RoomScene>().Where(e => e.State == EntityState.Added))
+            changes.Add(("enter", scene.Entity.MeetingId, null, scene.Entity, null));
+        foreach (var room in dbContext.ChangeTracker.Entries<Meeting>().Where(e => e.State == EntityState.Deleted).ToList())
+            changes.Add(("roomDeleted", room.Entity.ID, null, null, null));
+        foreach (var entry in dbContext.ChangeTracker.Entries<MeetingParticipant>().Where(e =>
+            e.State == EntityState.Added || e.State == EntityState.Modified && e.Property(p => p.MembershipState).IsModified).ToList())
+        {
+            var member = entry.Entity;
+            var scene = dbContext.Set<RoomScene>().Local.FirstOrDefault(r => r.MeetingId == member.MeetingId)
+                ?? await dbContext.Set<RoomScene>().SingleOrDefaultAsync(r => r.MeetingId == member.MeetingId, ct);
+            if (scene?.ExtensionId == null) continue;
+            if (entry.State == EntityState.Modified)
+            {
+                var original = await entry.GetDatabaseValuesAsync(ct);
+                if (original?.GetValue<MeetingMembershipState>(nameof(member.MembershipState)) == member.MembershipState) continue;
+            }
+            changes.Add((member.MembershipState == MeetingMembershipState.Joined ? "memberJoined" : "memberLeft",member.MeetingId,member.ID,scene,member.ParticipantType == ParticipantType.Agent ? member.RemovalEpoch : null));
+        }
+    }
+
+    private static bool IsParticipantUniqueConflict(DbUpdateException exception)
 	{
 		return exception.InnerException is SqliteException { SqliteErrorCode: 19 } ex && (ex.Message.Contains("IX_MeetingParticipants_MeetingId_NormalizedDisplayName", StringComparison.Ordinal) || ex.Message.Contains("IX_MeetingParticipants_MeetingId_UserId", StringComparison.Ordinal) || ex.Message.Contains("MeetingParticipants.MeetingId, MeetingParticipants.NormalizedDisplayName", StringComparison.Ordinal) || ex.Message.Contains("MeetingParticipants.MeetingId, MeetingParticipants.UserId", StringComparison.Ordinal));
 	}

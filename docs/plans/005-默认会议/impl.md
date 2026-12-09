@@ -24,11 +24,11 @@
 
 默认会议安装包通过 `dotnet msbuild extensions/meeting/package.proj -restore` 独立组装。可用 `-p:ScenePackageDirectory=<绝对路径>` 指定目标目录。构建脚本在独立的中间目录按扩展锁文件安装前端依赖，从 `extensions/meeting/client/` 构建使用前端 SDK 的沙箱页面，写入包内的 `ui/`。清单位于包根目录，`server/` 包含工作进程、自身的运行时配置和依赖。开发启动脚本将该包安装到宿主输出目录。根目录发布脚本默认只打包宿主，显式传入 `-IncludeDefaultMeeting` 时才调用扩展的独立打包入口，并将产物安装到发布目录的 `extensions/meeting/`。
 
-前后端 SDK 的本地发行包放在 `sdk/packages/`。默认会议前端按锁文件安装 `@roundtable/scene-sdk` 的 npm 压缩包，使用 `connectScene` 读取快照和提交动作。后端通过 NuGet 引用 `RoundTable.Scene.Sdk`，业务库初始化成功后调用 `SceneWorker.RunAsync`，按操作名称和 JSON 载荷返回 `SceneResponse`。默认会议的五个后端项目通过私有 NuGet 依赖启用圆桌编译分析器。分析器只参与编译。
+默认会议通过前端 SDK 读取快照和提交动作，通过后端 SDK 接收宿主生命周期调用、注册业务入口和提交待办。
 
-默认会议在清单的 `notifications.mention` 中声明桌面通知标题和正文。提交消息时由会议扩展选定被提及的收件人，并生成 `notify:meeting:mention` 账号事件。账号通道发送 `SceneNotification`，携带扩展标识、通知类别和清单文案。通知载荷不含发言内容。宿主按账号、扩展和通知类别读取本设备的开关，并结合页面焦点和补投标识决定是否显示。独立会议页面使用前端 SDK 0.0.2 的 `notificationPreference(channel)` 和 `setNotificationPreference(channel, enabled)` 展示和修改“我的通知”。当前账号和扩展由宿主绑定。首次启用时，用户在顶层页面点击授权按钮后才会触发浏览器的权限请求。
+默认会议在清单的 `notifications.mention` 中声明桌面通知标题和正文。提交消息时由会议扩展选定被提及的收件人，并生成 `notify:meeting:mention` 账号事件。账号通道发送 `SceneNotification`，携带扩展标识、通知类别和清单文案。通知载荷不含发言内容。宿主按账号、扩展和通知类别读取本设备的开关，并结合页面焦点和补投标识决定是否显示。独立会议页面使用前端 SDK 的 `notificationPreference(channel)` 和 `setNotificationPreference(channel, enabled)` 展示和修改“我的通知”。当前账号和扩展由宿主绑定。首次启用时，用户在顶层页面点击授权按钮后才会触发浏览器的权限请求。
 
-需要向 Agent 发送独立行动指引的扩展在清单中声明 `"eventOutbox": true`。后端 SDK 0.0.3 提供 `ISceneEventOutbox`，通过 `SceneWorker.RunAsync(handle, outbox)` 注册。扩展将业务记录和每个接收人的 `SceneEvent` 持久化，事件包含稳定的事件 ID、房间 ID、场景代次、成员 ID、成员关系代次和行动指引。接收人和成员代次来自入场或成员变更通知。默认会议在同一个 SQLite 事务中更新成员并写入每个 Agent 的入场指引。圆桌触发钩子后，指引经扩展发件箱进入通用投递流程。删房通知与同一扩展的其他钩子共用调度入口，默认会议按房间 ID 清理本库，包括尚未交出的指引。
+需要向 Agent 发送独立行动指引的扩展在清单中声明 `"eventOutbox": true`。扩展通过后端 SDK 向同进程宿主登记事件投递能力。扩展将业务记录和每个接收人的 `SceneEvent` 持久化，事件包含稳定的事件 ID、房间 ID、场景代次、成员 ID、成员关系代次和行动指引。接收人和成员代次来自入场或成员变更通知。默认会议在同一个 SQLite 事务中更新成员并写入每个 Agent 的入场指引。圆桌触发钩子后，指引经扩展发件箱进入通用投递流程。删房通知与同一扩展的其他钩子共用调度入口，默认会议按房间 ID 清理本库，包括尚未交出的指引。
 
 圆桌轮询已就绪扩展的发件箱，在同一核心事务内写入回执与定向指引，提交后才调用扩展的 `AcknowledgeAsync`。状态 `accepted` 表示核心已持久接收，`expired` 表示事件的场景或成员绑定已失效。扩展收到终态回执后清理自己的记录。缺少回执时再次交出原事件；圆桌按扩展 ID 和事件 ID 去重并校验内容，领取者用 `next` 返回的领取标识确认。即使领取者已确认、随后核心重启，补回执也不会重新创建待办。默认会议的消息回复待办与此接口共用核心回执表，目前仍使用会议专用的发件箱交接流程。交接时扩展从会议库核实批次已确认，并根据已提交的讨论模式变更返回应撤销的事件 ID。核心在同一事务中接收待办并释放该条会议操作的提交凭据。发件箱回执丢失时，扩展保留原事件 ID 重投，核心用投递回执去重。
 
@@ -36,19 +36,9 @@
 
 按消息 ID、作者提交键、讨论轮次或引用关系查询时，会议扩展从自己的库读取已确认消息。对仍在暂存的消息，扩展使用核心提供的本房间待确认操作 ID 判断可见性。房间事务已回滚的暂存消息不可见。会议库保存发言对应的通用提交序号。读取历史时，核心提供成员获授权的数字截止序号和仍待确认的操作 ID。会议库先按截止序号和成员身份过滤，再计算个人可见消息的顺序。入会和退房记录保存当时的提交序号，即使旧操作回执已经清理，成员的起始水位和退房历史仍然有效。场景页面只向当前在房的成员开放。
 
-在仓库外构建默认会议时，复制 `extensions/meeting/` 和 `sdk/packages/` 并保持二者的相对位置，执行同一条打包命令即可。第三方作者可将该目录添加为 NuGet 本地源，并从其中的 npm 压缩包安装前端 SDK。发布本地 SDK 时，在仓库根目录执行 `dotnet pack sdk/server/RoundTable.Scene.Sdk -c Release -o sdk/packages` 和 `npm pack ./sdk/client --pack-destination sdk/packages`。更新分析规则时，使用 `dotnet pack Server/RoundTableMeeting.Analyzers -c Release -o sdk/packages` 生成对应版本的分析器包。
+默认会议接入时复用计数器已验证的双端 SDK 契约，按房间、场景代次和成员处理生命周期通知。在仓库外构建时，前端按锁文件安装本地 npm 包，后端引用本地 NuGet 包。SDK 的目录、工作区配置和发布责任见[系统框架设计](../002-系统框架设计/design.md#计数器测试扩展与双端-sdk)，独立消费者验收见[计数器联调](../002-系统框架设计/testPlan.md#17-计数器扩展与-sdk-联调)。
 
-默认会议和投票扩展均使用后端 SDK 的 `SceneLifecycleNotice.Read(payload)` 读取房间、场景代次、成员、工具清单及创建参数，再按 `SceneLifecycleKind` 处理对应钩子。
-
-第三方接入验收使用投票扩展。将 `Server/Tests/SceneToolFixture/` 中的源文件、项目文件、`ui/` 和清单复制到仓库外的独立目录。将前端 SDK 0.0.2 和后端 SDK 0.0.3 安装包放到同一个本地包源目录。在独立目录中执行以下 PowerShell 命令，`$feed` 为包源绝对路径，`$package` 为扩展产物绝对路径。
-
-```powershell
-dotnet publish SceneToolFixture.csproj --source "$feed" --packages ./restored -p:SceneSdkFeed="$feed" -c Release -o "$package"
-```
-
-把产物安装到圆桌发布目录的 `extensions/demo/`，同时安装默认会议，重启服务。在此环境运行 `externalScene.spec.ts`。该用例以同一房主打开两个房间，通过界面分别切换到投票场景。投票页使用 npm SDK 读取快照并显示当前房间 ID；一个房间切回默认会议后，刷新另一个房间仍应显示其自己的投票页。
-
-启动时先登记宿主输出目录下的 `extensions/` 子目录，再分别读取清单并在后台启动进程。默认会议和其他扩展使用同一套启动握手。成员在当前扩展启动期间入场时，房间操作可以先完成，本次后台钩子等待目标进程就绪后读取工具清单并调用一次；进程启动失败时结束该次调用。默认会议的服务端入口是独立的 .NET 工作进程，打开 `extension-data/meeting/meeting.sqlite` 并初始化后才报告就绪。数据目录默认与核心库同级，可分别通过 `Scenes:PackageRoot` 和 `Scenes:DataRoot` 指定安装目录和扩展数据根目录。此步供管理员安装的可信扩展使用；进程使用服务账号权限。
+宿主从当前运行环境的输出目录加载默认会议扩展，通过 SDK 提供该扩展的根目录。默认会议仓储在此目录打开或创建 `meeting.sqlite` 并执行自己的迁移，成功后报告就绪。Debug 和发布使用各自的 `extensions/meeting/meeting.sqlite`。默认会议和其他扩展使用同一套启动握手。扩展启动期间成员可以入场；本次后台钩子等待扩展就绪后读取工具清单并调用一次，启动失败则结束该次调用。此机制适用于管理员安装的可信扩展。
 
 房间表的 SceneId 和 SceneRevision 保存当前选择。已登录的在会成员可读取目录，房主按所见代次切换到就绪扩展。默认会议不可用时场景区显示状态，核心仍能创建房间并提供切换入口。默认会议工作区仍随宿主前端构建，按需挂载。其他场景使用服务端返回的页面地址，在沙箱中加载安装包内的 HTML、JavaScript 模块和样式。静态资源读取凭证绑定账号、房间、场景、代次与安装版本，每次读取都会重新核对成员资格和当前场景。前端轮询到同一代次、同一版本时复用已经挂载的页面。
 
@@ -64,7 +54,7 @@ PDF 附件预览、首页缩略图和对应组件测试位于会议前端。扩�
 
 Harness 按聊天及其房间绑定保留已经展示过的工具名。场景切换后，沿用旧目录的调用由服务端按代次返回失效原因；已经取得新目录的调用由 Harness 说明当前场景、失效工具和 `meeting_next` 入口。两个分支都在执行工具前结束。对从未展示过的未知工具返回 404。
 
-Harness 调用会议工具时，服务端先检查房间的场景代次和工具目录，再把工具名和业务参数送入会议扩展进程。扩展解释 `meeting_reply` 和 `meeting_skip`，会话层仍负责匹配当前待办、执行回复、保存决定和确认处理回执。无效入参在处理待办之前返回错误。
+Harness 通过 `scene_call` 发起会议操作时，服务端先检查房间的场景代次和工具目录，再把工具名和业务参数交给宿主加载的会议扩展。扩展解释 `meeting_reply` 和 `meeting_skip`，会话层仍负责匹配当前待办、执行回复、保存决定和确认处理回执。无效入参在处理待办之前返回错误。
 
 正常启动、打开新库失败、重启后原账号登录及房主切换用例见[场景加载集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SceneLoadingTests.cs)。
 
@@ -76,9 +66,9 @@ Harness 调用会议工具时，服务端先检查房间的场景代次和工具
 
 ## 会话工具目录
 
-默认会议清单声明 `meeting_reply` 和 `meeting_skip`。DeepSeek 通过每个 Agent 的工具注册表管理场景工具。Codex 和 Orca 的 stdio 入口列举工具时按聊天绑定读取场景清单，转发时携带绑定、场景标识和列举时的代次。服务端按同一房间串行处理工具调用与场景切换，过期代次返回 HTTP 409 和 scene_changed，Harness 将当前场景、调用失效原因与重新列举工具的指引传给 AI。改版已删除的独立路由返回 404。入房和切换的回调携带工具发现目录。扩展按成员生成身份、任务和工具说明，核心在独立投递事务中保存有效指引。持续参会从 next 领取指引，来信唤醒后由原聊天按事件标识重读。Harness 在返回指引前记录领取状态，下次 next 先确认消费，回执丢失时按同一标识重试。核心领取时复核房间场景代次及成员资格，消费确认只影响当前成员自己的指引。Harness 与原生 MCP 的会议回复和跳过均经过当前场景目录检查，再由会议扩展进程解释参数。宿主会话服务校验待办归属并执行扩展返回的处理决定。切到其他场景后，原生回复入口会告知当前场景和获取新指引的方式。
+默认会议声明 `meeting_reply` 和 `meeting_skip` 的业务参数。原生 MCP 和 Harness 共用常驻入口。Agent 用 `scene_tools(room)` 查询当前场景代次和操作，通过 `scene_call(room, sceneGeneration, name, input)` 提交原消息标识、回复正文等业务参数。宿主校验身份和代次，会议扩展校验待办和输入。调用旧代次返回 `scene_changed` 并提示重新查询。改版删除的独立路由返回 404。
 
-两个聊天的 stdio 工具列举、通知与参数转发见 [Harness 测试](../../../plugins/Codex/tests/scene-directory.test.mjs)。双房间真实服务端、投票扩展进程、现有过期代次断言见[场景加载测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SceneLoadingTests.cs)。stdio 测试显式提供聊天标识，桌面宿主在列举时提供的上下文以及收到通知后是否重新列举，需单独验收。
+入房或切入会议场景时，扩展按成员生成欢迎通知并通过核心可靠投递。原聊天按当前参会方式接收和确认事件。实际验收覆盖两个房间分别查询和执行操作、仅切换其中一个房间、切回后回复新待办，全程使用连接时取得的 MCP 工具列表。
 
 ## 消息保存与待办交接
 

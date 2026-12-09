@@ -54,6 +54,14 @@ public sealed class MeetingParticipant : BaseEntity
         Leave();
     }
 
+    /// <summary>记录本次成功接入该 Agent 的邀请人。</summary>
+    /// <param name="inviter">签名邀请中的用户标识。</param>
+    public void AssignAgentInviter(Guid inviter)
+    {
+        if (ParticipantType != ParticipantType.Agent) throw new InvalidOperationException("只有 Agent 可以更换邀请人。");
+        InviterUserId = inviter;
+    }
+
     /// <summary>恢复参会者的会议成员身份。</summary>
     public void Rejoin()
     {

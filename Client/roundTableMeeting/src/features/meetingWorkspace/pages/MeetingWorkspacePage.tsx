@@ -1,3 +1,4 @@
+import { RoomSceneWorkspace } from '../components/RoomSceneWorkspace'
 import { useAuthentication } from '@/features/authentication'
 import './MeetingWorkspaceShell.css'
 import { createPortal } from 'react-dom'
@@ -68,6 +69,7 @@ export function MeetingWorkspacePage() {
     <MeetingNavigation onEditInformation={id => { setNavigationOpen(false); setEditingId(id) }} onOrderRefresh={workspace.refreshList} orderOwner={identity.status === 'authenticated' ? identity.user.userId : undefined} details={workspace.details} detailLoading={workspace.detailLoading} operationLoading={workspace.operationLoading} onRejoin={id => void workspace.updateHistory(id, 'rejoin')} onHide={id => { setNavigationOpen(false); setHideId(id) }} onLeave={() => { setNavigationOpen(false); setLeaveOpen(true) }} onDelete={() => { setNavigationOpen(false); setDeleteOpen(true) }} meetings={workspace.lists.active} historyMeetings={workspace.lists.history} selectedId={workspace.selectedId} loading={workspace.loading} onSelect={id => { setNavigationOpen(false); workspace.select(id) }} onCreate={() => { setNavigationOpen(false); setCreateOpen(true) }} onJoin={() => { setNavigationOpen(false); setJoinOpen(true) }} />
   )
   const members = workspace.details?.participants.filter(person => person.membershipState !== 'left') ?? []
+  const [sceneSelectorSlot, setSceneSelectorSlot] = useState<HTMLSpanElement | null>(null)
   const topbarSlot = slots?.topbar
   const notifyScene = (target: 'title' | 'members') => {
     const meetingId = workspace.selectedId
@@ -81,6 +83,7 @@ export function MeetingWorkspacePage() {
       disabled={!workspace.details}
       onClick={() => notifyScene('title')}>{meetingName}</button></h1>
     <div className="workspace-member-tools">
+      {workspace.details?.currentParticipant?.isCreator && <span className="workspace-scene-slot" ref={setSceneSelectorSlot} />}
       <button type="button" className="workspace-members-toggle"
         disabled={!workspace.details}
         onClick={() => notifyScene('members')}
@@ -108,6 +111,7 @@ export function MeetingWorkspacePage() {
       {listError}
       {workspace.error && <Alert closable type="error" showIcon title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} onClose={workspace.clearError} />}
       {workspace.detailLoading ? <Typography.Text>正在加载会议...</Typography.Text> : workspace.details ? <>
+        {!historical && <RoomSceneWorkspace key={workspace.details.meetingId} meeting={workspace.details} selectorSlot={sceneSelectorSlot} />}
         {historical && <header className="workspace-history-header">
           <Button type="link" onClick={() => navigate('/')}>‹ 我的会议</Button>
           <div className="workspace-history-heading"><h1>{workspace.details.name}</h1><span>已退出</span>

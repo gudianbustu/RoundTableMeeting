@@ -75,13 +75,15 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         /// <param name="address">地址。</param>
         /// <param name="ct">用于取消本次操作的令牌。</param>
         /// <param name="expectedConnection">调用方期望继续使用的连接标识。</param>
+        /// <param name="signedAdmission">是否使用已核验的邀请发起入会。</param>
+        /// <param name="expectedSeat">顶替邀请指定的原成员。</param>
         /// <param name="expectedRemovalEpoch">客户端记录的成员移除代次。</param>
         /// <param name="signedAvatarUrl">已验签的头像地址。</param>
         /// <param name="listenMode">可选监听模式（如 wakeup）。</param>
         /// <returns>MCP连接。</returns>
     /// <param name="inviterUserId">签发邀请的账号。</param>
         public async Task<McpConnection> JoinAsync(McpTransportSessionKey transport, string meetingCode, string displayName,
-        string joinMode, string? address, CancellationToken ct, string signedAvatarUrl, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, Guid? inviterUserId = null, string? listenMode = null)
+        string joinMode, string? address, CancellationToken ct, string signedAvatarUrl, Guid? expectedConnection = null, long? expectedRemovalEpoch = null, Guid? inviterUserId = null, string? listenMode = null, Guid? expectedSeat = null, bool signedAdmission = false)
     {
         if (!Guid.TryParse(meetingCode, out var code) || joinMode is not ("create" or "reconnect")) throw new McpOperationException("validation_failed");
         var name = MeetingParticipant.NormalizeDisplayName(displayName);
@@ -98,6 +100,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (!registry.IsRegistered(already.MeetingId, already.ParticipantId, already.ConnectionSessionId, already.TransportBinding)) throw new McpOperationException("new_transport_required");
             var existing = (await participants.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == already.ParticipantId);
             if (already.MeetingId != meeting.ID || existing?.NormalizedDisplayName != name.ToUpperInvariant()) throw new McpOperationException("transport_already_bound");
+            if (expectedSeat.HasValue && (existing.ID != expectedSeat || existing.RemovalEpoch != expectedRemovalEpoch)) throw new McpOperationException("membership_left");
             if (existing.InviterUserId != inviterUserId && !(existing.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
             var connection = await ValidateAsync(transport, already.ConnectionSessionId, ct);
             if (tracker is not null)
@@ -110,10 +113,11 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
         {
             if (await meetings.FindActiveByIdAsync(meeting.ID, token) is null) throw new McpOperationException("meeting_not_found");
             var p = await participants.FindByNormalizedNameAsync(meeting.ID, name.ToUpperInvariant(), token);
+            if (expectedSeat.HasValue && (p?.ID != expectedSeat || p.MembershipState != MeetingMembershipState.Joined)) throw new McpOperationException("membership_left");
             if (expectedRemovalEpoch.HasValue && (p?.RemovalEpoch ?? 0) != expectedRemovalEpoch) throw new McpOperationException("membership_left");
-            if (p is not null && (p.ParticipantType != ParticipantType.Agent || joinMode == "create")) throw new McpOperationException("display_name_taken");
+            if (p is not null && (p.ParticipantType != ParticipantType.Agent || (joinMode == "create" && !signedAdmission))) throw new McpOperationException("display_name_taken");
             if (p is null && joinMode != "create") throw new McpOperationException("participant_not_found");
-            if (p is not null && p.InviterUserId != inviterUserId && !(p.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
+            if (!signedAdmission && p is not null && p.InviterUserId != inviterUserId && !(p.InviterUserId is null && inviterUserId == meeting.CreatorUserId)) throw new McpOperationException("inviter_mismatch");
             var joiningMembership = p is null || p.MembershipState == MeetingMembershipState.Left;
             if (p is null) { p = MeetingParticipant.CreateAgent(meeting.ID, name, time.GetUtcNow(), inviterUserId); unitOfWork.RegisterAdd(p); }
             await avatars.SetAgentAsync(p.ID, signedAvatarUrl, token);
@@ -127,12 +131,13 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             if (cursor is null) { cursor = AgentContextCursor.Create(meeting.ID, p.ID, time.GetUtcNow()); unitOfWork.RegisterAdd(cursor); }
             previous = registry.ListRegistrations(meeting.ID).SingleOrDefault(r => r.ParticipantId == p.ID);
             var old = cursor.CurrentConnectionId is Guid oldId ? await agents.FindConnectionAsync(meeting.ID, oldId, token) : null;
-            if (joinMode == "reconnect" && previous is not null && old?.LeaseExpiresAtUtc > time.GetUtcNow()) throw new McpOperationException("agent_online");
+            if (previous is not null && old?.State == AgentConnectionState.Connected && old.LeaseExpiresAtUtc > time.GetUtcNow()) throw new McpOperationException("agent_online");
             var now = time.GetUtcNow();
             var next = AgentConnectionSession.CreateParticipantSequence(meeting.ID, p.ID, transport.ToStorageBinding(), cursor.NextConnectionGeneration(), now);
             if (old is not null && !await recovery.SupersedeAsync(new AgentConnectionFence(old.MeetingId, old.ParticipantId, old.ID,
                 old.ConnectionGeneration, old.BindingVersion, old.McpTransportBinding), next.ID, now, token))
                 throw new McpOperationException("connection_conflict");
+            if (signedAdmission && inviterUserId is Guid inviter) p.AssignAgentInviter(inviter);
             p.Rejoin(); unitOfWork.RegisterEdit(p);
             if (joiningMembership) eventBus.Publish(new ParticipantJoined(p, await participants.ListAsync(meeting.ID, token)));
             next.Activate(1, now, LeaseSeconds); unitOfWork.RegisterAdd(next);

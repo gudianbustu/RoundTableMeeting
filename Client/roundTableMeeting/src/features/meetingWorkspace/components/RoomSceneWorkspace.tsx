@@ -1,0 +1,146 @@
+import { buildAgentInvitePrompt } from '../invitePrompts'
+import { usePromptLanguage } from '../usePromptLanguage'
+import { copyText } from '@/shared/utils/copyText'
+import { createPortal } from 'react-dom'
+import { useEffect, useRef, useState } from 'react'
+import { createSceneDocument, type SceneContext } from '@roundtable/scene-sdk'
+import { Alert, Modal, Select } from 'antd'
+import { MeetingNicknameDialog } from './MeetingNicknameDialog'
+import { getMeetingInvitation } from '../api/getMeetingInvitation'
+import { getMeetingDetails } from '../api/getMeetingDetails'
+import type { MeetingDetails } from '../types/meetingWorkspace'
+
+type Status = { id: string | null; generation: string; scenes: { id: string; name: string }[] }
+const documentSource = createSceneDocument()
+
+async function request(url: string, options?: RequestInit) {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options })
+  if (!response.ok) throw Error((await response.json().catch(() => null))?.detail ?? `场景请求失败 (${response.status})`)
+  return response
+}
+
+function SceneFrame({ base, id, generation, context }: { base: string; id: string; generation: string; context: SceneContext }) {
+  const { language } = usePromptLanguage()
+  const [modal, modalContext] = Modal.useModal()
+  const [editing, setEditing] = useState<{name:string; meetingName:string}>()
+  const [source, setSource] = useState('')
+  const [error, setError] = useState('')
+  const port = useRef<MessagePort | null>(null)
+  useEffect(() => {
+    const abort = new AbortController()
+    void request(`${base}/${id}/client`, { signal: abort.signal }).then(r => r.text()).then(setSource)
+      .catch(e => { if (!abort.signal.aborted) setError(String(e)) })
+    const click = (event: Event) => {
+      const { meetingId, target } = (event as CustomEvent).detail
+      if (meetingId === context.meetingId) port.current?.postMessage({ kind: 'header', target })
+    }
+    window.addEventListener('roundtable:room-header-click', click)
+    return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); port.current?.close() }
+  }, [base, id, context.meetingId])
+  if (error) return <Alert type="error" title={error} />
+  if (!source) return null
+  return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts" srcDoc={documentSource}
+    style={{ border: 0, width: '100%', flex: 1, minHeight: 280 }}
+    onLoad={event => {
+      port.current?.close()
+      const channel = new MessageChannel()
+      port.current = channel.port1
+      channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'room') {
+          try {
+            const room = context.meetingId
+            let result
+            if (data.name === 'members') {
+              const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<string[]>)])
+              result = { members: details.participants.filter(m => m.membershipState !== 'left').map(m => ({
+                participantId: m.participantId, displayName: m.displayName, type: m.type, online: online.includes(m.participantId),
+                canRenameSelf: m.isCurrentUser && m.type === 'human',
+                switchTo: m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
+                  ? (m.pluginMode === 'wake' ? 'next' : m.pluginMode === 'next' ? 'wake' : undefined) : undefined,
+                canReplace: m.type === 'agent' && m.canManageAgent && !online.includes(m.participantId),
+                canLeave: online.includes(m.participantId) && m.type === 'agent' && m.canManageAgent && !m.agentRequest,
+                canRemove: (details.currentParticipant?.isCreator || m.canManageAgent) && !m.isCreator && !m.isCurrentUser,
+              })) }
+            } else if (data.name === 'replace') {
+              const seat = encodeURIComponent(data.input.participantId)
+              const response = await request(base + '/members/' + seat + '/replacement', { method: 'POST' })
+              const {ticket} = await response.json()
+              const details = await getMeetingInvitation(room)
+              const prompt = buildAgentInvitePrompt(new URL('mcp',details.publicSiteUrl ?? location.origin).href,ticket,language)
+              modal.info({ title: '顶替离线 Agent', content: <textarea aria-label="顶替提示词" readOnly value={prompt} style={{width:'100%'}} rows={5}/>,
+                okText: '复制顶替提示词', onOk: () => copyText(prompt) })
+            } else if (data.name === 'renameSelf') {
+              const details = await getMeetingDetails(room)
+              if (!details.currentParticipant) throw Error('当前成员不存在。')
+              setEditing({ name: details.currentParticipant.displayName, meetingName: details.name })
+            } else if (data.name === 'wake' || data.name === 'next') {
+              const member = (await getMeetingDetails(room)).participants.find(m => m.participantId === data.input?.participantId && m.canManageAgent)
+              if (!member) throw Error('无权管理该 Agent。')
+              await request('/api/meetings/' + room + '/participants/' + member.participantId + '/control/' + data.name, { method: 'POST' })
+            } else if (data.name === 'leave' || data.name === 'remove') {
+              const member = (await getMeetingDetails(room)).participants.find(m => m.participantId === data.input?.participantId)
+              if (!member) throw Error('成员列表已变化，请重试。')
+              const remove = data.name === 'remove'
+              if (await modal.confirm({ title: remove ? '确定移除 ' + member.displayName + '？' : '要求 ' + member.displayName + ' 离开房间？',
+                okText: '确认', cancelText: '取消', okButtonProps: { danger: remove } })) {
+                await request('/api/meetings/' + room + '/participants/' + member.participantId + (remove ? '/remove' : '/control/leave'), {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operationId: crypto.randomUUID() }),
+                })
+              }
+            } else throw Error('未知成员操作。')
+            channel.port1.postMessage({ id: data.id, value: result })
+          } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
+          return
+        }
+        if (data?.kind !== 'action' || typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) return
+        try {
+          const response = await request(`${base}/${id}/${generation}/${data.name}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data.input),
+          })
+          channel.port1.postMessage({ id: data.id, value: await response.json() })
+        } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
+      }
+      event.currentTarget.contentWindow?.postMessage({ module: source, context }, '*', [channel.port2])
+    }} /></>
+}
+
+export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: MeetingDetails; selectorSlot: HTMLElement | null }) {
+  const base = `/api/rooms/${meeting.meetingId}/scene`
+  const [status, setStatus] = useState<Status>()
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const version = useRef(0)
+  useEffect(() => {
+    const abort = new AbortController()
+    const refresh = async () => {
+      const seq = ++version.current
+      try {
+        const next = await (await request(base, { signal: abort.signal })).json()
+        if (!abort.signal.aborted && seq === version.current) { setStatus(next); setError('') }
+      } catch (e) { if (!abort.signal.aborted) setError(String(e)) }
+    }
+    void refresh()
+    const timer = setInterval(refresh, 2000)
+    return () => { abort.abort(); clearInterval(timer) }
+  }, [base])
+  const select = async (id: string) => {
+    setSaving(true)
+    try {
+      await request(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+      ++version.current
+      setStatus(await (await request(base)).json())
+      setError('')
+    } catch (e) { setError(String(e)) }
+    finally { setSaving(false) }
+  }
+  const context: SceneContext = {
+    meetingId: meeting.meetingId, participantId: meeting.currentParticipant?.participantId ?? '',
+    members: meeting.participants.filter(m => m.membershipState !== 'left').map(({participantId,displayName,type}) => ({participantId,displayName,type})),
+  }
+  return <>
+    {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
+      className="workspace-scene-selector" onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
+    {error && <Alert type="error" title={error} />}
+    {status?.id && <SceneFrame key={status.generation + JSON.stringify(context)} base={base} id={status.id} generation={status.generation} context={context} />}
+  </>
+}

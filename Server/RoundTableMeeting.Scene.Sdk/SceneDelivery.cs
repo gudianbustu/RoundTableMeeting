@@ -1,0 +1,11 @@
+namespace RoundTableMeeting.Scene.Sdk;
+
+/// <summary>等待交接给圆桌的事件。</summary>
+/// <param name="Id">稳定事件标识。</param>
+/// <param name="Room">房间标识。</param>
+/// <param name="Generation">场景代次。</param>
+/// <param name="Recipient">收件成员。</param>
+/// <param name="Epoch">收件成员的离场代次。</param>
+/// <param name="Purpose">接收方按通知或任务处理。</param>
+/// <param name="Guide">交给收件人的指引。</param>
+public sealed record SceneDelivery(Guid Id, Guid Room, Guid Generation, Guid Recipient, long Epoch, SceneDeliveryPurpose Purpose, string Guide);

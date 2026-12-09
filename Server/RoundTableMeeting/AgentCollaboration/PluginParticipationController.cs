@@ -31,6 +31,29 @@ public sealed class PluginParticipationController : ControllerBase
     /// <param name="MessageId">原消息标识。</param>
     public sealed record SkipInput(string Room, Guid MessageId);
 
+    /// <summary>调用当前参会绑定所列举的场景工具。</summary>
+    /// <param name="Room">私有房间绑定。</param>
+    /// <param name="SceneGeneration">列举时的场景代次。</param>
+    /// <param name="Name">工具名称。</param>
+    /// <param name="Input">业务参数。</param>
+    public sealed record ToolInput(string Room,Guid SceneGeneration,string Name,JsonElement Input);
+
+    /// <summary>按参会绑定读取场景工具目录。</summary>
+    /// <param name="input">房间绑定。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>当前工具与代次。</returns>
+    [HttpPost("scene-tools")]
+    public Task<IActionResult> SceneTools(RoomInput input,CancellationToken ct) => Execute(async () =>
+        Ok(await Meetings.Local(input.Room).Scene(Guid.Empty,null,default,ct)));
+
+    /// <summary>执行当前场景声明的工具。</summary>
+    /// <param name="input">绑定、代次与工具参数。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>扩展业务结果。</returns>
+    [HttpPost("scene-call")]
+    public Task<IActionResult> SceneCall(ToolInput input,CancellationToken ct) => Execute(async () =>
+        Ok(await Meetings.Local(input.Room).Scene(input.SceneGeneration,input.Name,input.Input,ct)));
+
     private MultiMeetingTools Meetings => MultiMeetingTools.ForRequest(HttpContext);
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {
@@ -40,6 +63,8 @@ public sealed class PluginParticipationController : ControllerBase
     private async Task<IActionResult> Execute(Func<Task<IActionResult>> action)
     {
         try { return await action(); }
+        catch (BadHttpRequestException ex) { return StatusCode(ex.StatusCode,new { error=ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { error=ex.Message }); }
         catch (Exception ex) when (ex is McpException or McpOperationException)
         {
             var gone = ex.Message is "invalid_room" or "meeting_left" or "membership_left" or
@@ -135,6 +160,14 @@ public sealed class PluginParticipationController : ControllerBase
         }
         return new EmptyResult();
     });
+
+    /// <summary>确认原聊天已领取并处理的待办。</summary>
+    /// <param name="input">私有房间绑定和事件标识。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>持久化确认结果。</returns>
+    [HttpPost("complete")]
+    public Task<IActionResult> Complete(EventInput input, CancellationToken ct) => Execute(async () =>
+        Ok(await Meetings.Local(input.Room).CompleteDelivery(input.EventId,ct)));
 
     /// <summary>登记宿主接受回执。</summary>
     /// <param name="input">本次插件请求。</param>

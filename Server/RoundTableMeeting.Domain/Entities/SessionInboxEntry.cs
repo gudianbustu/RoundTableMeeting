@@ -19,6 +19,9 @@ public sealed class SessionInboxEntry : BaseEntity
     /// <summary>待办已撤销，游标读取时跳过该项。</summary>
     public bool Withdrawn { get; private set; }
 
+    /// <summary>产生该待办的场景代次。</summary>
+    public Guid? SceneGeneration { get; init; }
+
     private SessionInboxEntry() { }
 
     /// <summary>为当前成员代次登记一份待投递指引。</summary>

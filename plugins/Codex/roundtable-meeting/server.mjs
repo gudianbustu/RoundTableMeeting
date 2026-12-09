@@ -1,6 +1,6 @@
-import { meetingTools } from './tools.mjs';
+import { meetingTools, sceneTools } from './tools.mjs';
 import { host } from './host.mjs';
-import { act, attend, workspaceAction, shutdown } from './participation.mjs';
+import { act, attend, workspaceAction, shutdown, runSceneTool } from './participation.mjs';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
@@ -28,7 +28,7 @@ async function dispatch(method, params, signal) {
     case 'initialize':
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.13' } };
     case 'ping': return {};
-    case 'tools/list': return { tools: host.panelResource && !host.panelMetadata ? [workspace, ...meetingTools] : [panel, workspace, ...meetingTools] };
+    case 'tools/list': return { tools: [...(host.panelResource && !host.panelMetadata ? [workspace] : [panel,workspace]), ...meetingTools, ...sceneTools] };
     case 'resources/list': return { resources: [resource] };
     case 'resources/templates/list': return { resourceTemplates: [] };
     case 'resources/read':
@@ -45,7 +45,11 @@ async function dispatch(method, params, signal) {
           const view = await workspaceAction(thread,args.op,args.data);
           return { content: [], _meta: { workspace:view } };
         }
-        if (!meetingTools.some(tool=>tool.name===params.name)) return failure('未知插件工具');
+        if (sceneTools.some(tool => tool.name === params.name)) {
+          const result = await runSceneTool(thread,params.name,args,signal);
+          return {content:[{type:'text',text:JSON.stringify(result)}]};
+        }
+        if (!meetingTools.some(tool => tool.name === params.name)) return failure('未知工具');
         const op=params.name.slice('meeting_'.length);
         const result = op==='confirm_join' ? await workspaceAction(thread,op,args) : op==='attend' ? await attend(thread,args.link) : await act(thread,op,args,signal);
         return {content:[{type:'text',text:JSON.stringify(result)}]};

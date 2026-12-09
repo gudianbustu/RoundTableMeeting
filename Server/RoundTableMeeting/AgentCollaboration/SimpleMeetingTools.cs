@@ -109,6 +109,14 @@ public sealed class SimpleMeetingTools
             await using var scope = scopes.CreateAsyncScope();
             var path = await ResolveCheckpoint(scope.ServiceProvider, ct);
             var state = File.Exists(path) ? JsonSerializer.Deserialize<State>(await File.ReadAllBytesAsync(path, ct))! : new State();
+            if (invited && roomParticipantId is Guid seat)
+            {
+                state.PinnedParticipantId = seat;
+                var room = await scope.ServiceProvider.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
+                var target = room == null ? null : (await scope.ServiceProvider.GetRequiredService<IMeetingParticipantRepository>().ListAsync(room.ID, ct)).SingleOrDefault(m => m.ID == seat);
+                if (target == null || target.RemovalEpoch != roomEpoch || target.MembershipState != Domain.Enums.MeetingMembershipState.Joined)
+                    throw new McpOperationException("membership_left");
+            }
             if (state.Owner is not null && state.Owner != owner)
             {
                 if (!invited) throw new McpOperationException("invitation_changed");
@@ -123,9 +131,12 @@ public sealed class SimpleMeetingTools
                 var participant = state.PinnedParticipantId is Guid pinned
                     ? (await members.ListAsync(meeting.ID, ct)).SingleOrDefault(p => p.ID == pinned)
                     : await members.FindByNormalizedNameAsync(meeting.ID, name.ToUpperInvariant(), ct);
-                if (invited && participant is not null && participant.InviterUserId != inviterUserId
+                if (participant is not null && participant.InviterUserId != inviterUserId
                     && !(participant.InviterUserId is null && inviterUserId == meeting.CreatorUserId))
-                    throw new McpOperationException("inviter_mismatch");
+                {
+                    if (!invited) throw new McpOperationException("inviter_mismatch");
+                    state.Connection = Guid.Empty;
+                }
                 var epoch = participant?.RemovalEpoch ?? 0;
                 // 只有执行过本次退会的旧句柄能重取回执；再次入会后所有旧句柄失效。
                 var retryingLeave = confirmingLeave && participant?.MembershipState == MeetingMembershipState.Left
@@ -159,7 +170,7 @@ public sealed class SimpleMeetingTools
     private static string? ResolveListenMode(IServiceProvider sp, string? explicitMode = null)
         => explicitMode ?? sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Headers[AgentActivityTracker.ListenModeHeaderName].FirstOrDefault();
 
-    private async Task Connect(State s, IServiceProvider sp, CancellationToken ct, bool resumeOnly = false, string? listenMode = null)
+    private async Task Connect(State s, IServiceProvider sp, CancellationToken ct, bool resumeOnly = false, string? listenMode = null, bool signedAdmission = false)
     {
         var service = sp.GetRequiredService<CurrentMcpSessionService>();
         if (resumeOnly && s.Connection == Guid.Empty) throw new McpOperationException("connection_unavailable");
@@ -194,7 +205,7 @@ public sealed class SimpleMeetingTools
             currentName = member.DisplayName;
         }
         McpConnection joined;
-        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, avatarUrl, resumeOnly ? s.Connection : null, s.RemovalEpoch, inviterUserId, listenMode); }
+        try { joined = await service.JoinAsync(key, code, currentName, "reconnect", address, ct, avatarUrl, resumeOnly ? s.Connection : null, s.RemovalEpoch, inviterUserId, listenMode, expectedSeat: roomParticipantId, signedAdmission: signedAdmission); }
         catch (McpOperationException e) when (!resumeOnly && e.Message == "participant_not_found" && !s.PinnedParticipantId.HasValue)
         { joined = await service.JoinAsync(key, code, name, "create", address, ct, expectedRemovalEpoch: s.RemovalEpoch, signedAvatarUrl: avatarUrl, inviterUserId: inviterUserId, listenMode: listenMode); }
         if (s.Binding != Guid.Empty) sp.GetRequiredService<IAgentConnectionRegistry>().RemoveRegistrations(Key(s));
@@ -218,7 +229,7 @@ public sealed class SimpleMeetingTools
     {
         if (s.Leaving.HasValue) throw new McpOperationException("finish_leave_first");
         var resolvedMode = ResolveListenMode(sp, listenMode);
-        await Connect(s, sp, ct, listenMode: resolvedMode);
+        await Connect(s, sp, ct, listenMode: resolvedMode, signedAdmission: true);
         if (s.Left) { s.Left = false; Save(s); }
         if (sp.GetService<AgentActivityTracker>() is { } tracker
             && sp.GetRequiredService<IAgentConnectionRegistry>().TryGetRegistration(Key(s), out var reg))
@@ -253,6 +264,31 @@ public sealed class SimpleMeetingTools
                 }, token), ct);
         }, ct);
 
+    internal Task<bool> CompleteDelivery(Guid eventId, CancellationToken ct)
+        => Locked(async (state, services) =>
+        {
+            RequireActive(state);
+            await Connect(state, services, ct);
+            return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
+                async (connection, token) =>
+                {
+                    var sessions = services.GetRequiredService<IEventBus>().Sessions;
+                    await sessions.CompleteAsync(new(connection.MeetingId,connection.ParticipantId,state.RemovalEpoch),[eventId],token);
+                    return true;
+                }, ct);
+        }, ct);
+
+    internal Task<object> Scene(Guid generation, string? tool, JsonElement input, CancellationToken ct)
+        => Locked(async (state, services) =>
+        {
+            RequireActive(state);
+            await Connect(state, services, ct);
+            var runtime = services.GetRequiredService<Scenes.SceneRuntime>();
+            return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
+                (connection, token) => tool == null ? runtime.AgentTools(connection.MeetingId, connection.ParticipantId, token)
+                    : runtime.Invoke(connection.MeetingId, connection.ParticipantId, true, null, generation, tool!, input, token), ct);
+        }, ct);
+
     internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null, bool pluginNext = false)
         => Locked(async (s, sp) =>
         {
@@ -282,7 +318,7 @@ public sealed class SimpleMeetingTools
                 var page = await sessions.ReadAsync(binding, token);
                 if (page.Leave is { } instruction)
                     return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
-                var entry = page.Deliveries.FirstOrDefault();
+                var entry = requestedEvent.HasValue ? page.Deliveries.FirstOrDefault(e => e.EventId == requestedEvent) : page.Deliveries.FirstOrDefault();
                 if (entry is null) return new Delivery(page.MayHaveMore ? "more" : "idle");
                 return new Delivery("event", Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
             }, ct);

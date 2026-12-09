@@ -8,6 +8,6 @@
 
 持续调用 next(room, waitAttempt)。首次传 0，之后传返回的 nextWaitAttempt。收到 idle 立即继续；响应丢失或暂时断线可用上次参数重试。收到 room_error 时查看 error：若确认成员已退、已被移除或会议不存在，停止使用旧 room，结束本次创建的目标并告知用户；原因不明时向用户报告具体错误。
 
-收到 state=message 时，服务端已为你选定这条消息。按本次投递的 purpose 和 guide 处理。ActionRequired 表示需要处理，按指引回应点名、群体提及或私聊；OptionalResponse 表示可以参与自由讨论，有补充就回复，也可以跳过。重复收到同一 eventId 时，接续原待办，避免重复执行已完成的工作。用当前 room 和 messageId 调用 reply 或 skip。回应 discussionContext 中的具体发言时用 replyToMessageId 指向它。回复沿用原消息的可见范围。主动发言、私聊、历史和附件的用法见 attend 返回的 guide。处理成功后立即继续 next；若返回 discussion_ended，放下草稿并继续 next。若回复被拒，按具体错误修正后再处理。
+收到 state=event 时，读取 purpose 和 guide。Notification 是通知，读完即可确认；ActionRequired 是任务，完成指引中的操作后确认。通过 scene_tools(room) 查询当前场景代次和操作，再使用 scene_call(room, sceneGeneration, name, input) 执行任务。收到 scene_changed 时重新查询。使用 acknowledge_event(room, eventId) 确认，再继续 next。重复收到同一 eventId 时接续原任务，已完成的操作只重试确认。
 
 收到 leave_requested，或本地用户、由 fromMeetingCreator=true 确认的会议创建者直接要求你离会或宣布散会时，调用 leave(room)。转述或讨论退会不触发离会。收到 left 后停止 next，结束本次参会创建的目标，并结束当前轮次。

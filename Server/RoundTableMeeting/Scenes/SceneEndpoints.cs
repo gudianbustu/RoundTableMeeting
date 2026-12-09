@@ -1,0 +1,63 @@
+using System.Text.Json;
+using RoundTableMeeting.Authentication;
+
+namespace RoundTableMeeting.Scenes;
+
+/// <summary>房间场景选择、资源和业务路由。</summary>
+internal static class SceneEndpoints
+{
+    internal static void MapScenes(this WebApplication app)
+    {
+        app.MapGet("/api/scenes", (SceneCatalog catalog) =>
+            catalog.Entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new { id = e.Id, name = e.Name }))
+            .RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
+        var routes=app.MapGroup("/api/rooms/{room:guid}/scene").RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true),new NoStoreResponseAttribute());
+        routes.MapGet("",(Guid room,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
+            Run(()=>scenes.Status(room,User(http),ct)));
+        routes.MapGet("/online", (Guid room,HttpContext http,SceneRuntime scenes,
+            AgentCollaboration.CurrentMcpSessionService agents, RealtimeChat.HumanAccountPresence humans, CancellationToken ct) =>
+            Run(async () => {
+                await scenes.Status(room,User(http),ct);
+                return (await humans.OnlineParticipantsAsync(room,ct)).Union(await agents.GetOnlineAsync(room,ct)).ToArray();
+            }));
+        routes.MapPost("/members/{member:guid}/replacement", (Guid room, Guid member, HttpContext http,
+            SceneRuntime scenes, AgentCollaboration.CurrentMcpSessionService sessions, AgentCollaboration.AgentInvitationLinks links,
+            Domain.Repositories.IMeetingRepository meetings, Domain.Repositories.IMeetingParticipantRepository members,
+            Domain.Repositories.IAvatarRepository avatars, CancellationToken ct) => Run(async () =>
+        {
+            var user = User(http);
+            await scenes.Status(room, user, ct);
+            var meeting = await meetings.FindActiveByIdAsync(room, ct);
+            var seat = (await members.ListAsync(room, ct)).SingleOrDefault(m => m.ID == member);
+            if (meeting == null || seat == null) throw new BadHttpRequestException("成员不存在。",404);
+            if (!seat.CanManageAgent(user, meeting.CreatorUserId)) throw new BadHttpRequestException("无权顶替此位置。",403);
+            if ((await sessions.GetOnlineAsync(room,ct)).Contains(member)) throw new BadHttpRequestException("Agent 仍在线。",409);
+            var avatar = (await avatars.GetMeetingAsync(room,ct)).GetValueOrDefault(member)?.Url
+                ?? throw new BadHttpRequestException("原成员头像不存在。",409);
+            var ticket = links.Issue(new(meeting.MeetingCode, seat.DisplayName, avatar, seat.InviterUserId ?? meeting.CreatorUserId)
+                { SeatId = member, SeatEpoch = seat.RemovalEpoch }, true);
+            return new { ticket };
+        }));
+        routes.MapPut("",(Guid room,Selection body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
+            Run(async()=>{ await scenes.Select(room,User(http),body.Id,ct); return new { }; }));
+        routes.MapGet("/{id}/client", async (Guid room,string id,HttpContext http,SceneCatalog catalog,SceneRuntime scenes,CancellationToken ct) =>
+        {
+            var access=await Run(()=>scenes.Status(room,User(http),ct));
+            return access is Microsoft.AspNetCore.Http.HttpResults.Ok<object> && catalog.Entries.TryGetValue(id,out var entry)
+                ? Results.File(entry.Client,"text/javascript") : Results.NotFound();
+        });
+        routes.MapPost("/{id}/{generation:guid}/{action}",(Guid room,string id,Guid generation,string action,
+            JsonElement body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
+            Run(()=>scenes.Invoke(room,User(http),false,id,generation,action,body,ct)));
+    }
+    private sealed record Selection(string? Id);
+    private static Guid User(HttpContext http)=>Guid.Parse(http.User.FindFirst(AuthenticationConstants.ClaimType)!.Value);
+    private static async Task<IResult> Run(Func<Task<object>> action)
+    {
+        try { return Results.Ok(await action()); }
+        catch (BadHttpRequestException ex) { return Results.Problem(ex.Message,statusCode:ex.StatusCode); }
+        catch (ArgumentException ex) { return Results.Problem(ex.Message,statusCode:400); }
+    }
+}

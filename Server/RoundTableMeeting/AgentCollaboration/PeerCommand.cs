@@ -17,4 +17,10 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="AdmissionSession">入口宿主为该会话邀请派生的重试标识。</param>
 /// <param name="ListenMode">监听模式（如 wakeup）。</param>
 public sealed record PeerCommand(string? Room = null, string? DisplayName = null, string? SignedInvitation = null,
-    Guid? AdmissionSession = null, string? ListenMode = null);
+    Guid? AdmissionSession = null, string? ListenMode = null)
+{
+    /// <summary>场景操作的代次、名称和参数。</summary>
+    public SceneOperation? SceneAction { get; init; }
+    /// <summary>待确认的投递。</summary>
+    public Guid? EventId { get; init; }
+}

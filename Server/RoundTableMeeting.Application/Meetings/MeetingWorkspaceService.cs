@@ -27,7 +27,7 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleRepository lifecycle,
     IMeetingMembershipService membership,
     IMeetingLifecycleService lifecycleService,
-    IAvatarRepository avatars, IEventBus eventBus, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
+    IAvatarRepository avatars, IEventBus eventBus, IInitialRoomSceneService initialScene, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
     /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
@@ -55,14 +55,16 @@ public sealed class MeetingWorkspaceService(
                 var existing = await meetings.FindByIdAsync(receipt.MeetingId.Value, token);
                 if (existing is null || existing.LifecycleState != Domain.Enums.MeetingLifecycleState.Active)
                     return (MeetingOperationStatus.CreationRequestConsumed, (Meeting?)null);
-                if (!existing.MatchesCreationInformation(normalizedName, normalizedDescription))
+                if (receipt.InitialSceneId != request.SceneId || !existing.MatchesCreationInformation(normalizedName, normalizedDescription))
                     return (MeetingOperationStatus.CreationRequestMismatch, (Meeting?)null);
                 return (MeetingOperationStatus.Replayed, existing);
             }
 
             var meeting = Meeting.Create(normalizedName, normalizedDescription, userId, UtcNow());
+            if (request.SceneId is null || !initialScene.TryAssign(meeting.ID, request.SceneId))
+                return (MeetingOperationStatus.ValidationFailed, (Meeting?)null);
             var owner = MeetingParticipant.CreateHuman(meeting.ID, userId, account.Nickname, UtcNow());
-            var newReceipt = MeetingCreationReceipt.Create(userId, request.CreationRequestId, meeting.ID, UtcNow());
+            var newReceipt = MeetingCreationReceipt.Create(userId, request.CreationRequestId, meeting.ID, UtcNow(), request.SceneId);
             unitOfWork.RegisterAdd(meeting);
             unitOfWork.RegisterAdd(owner);
             eventBus.Publish(new ParticipantJoined(owner, []));
@@ -71,6 +73,7 @@ public sealed class MeetingWorkspaceService(
             return (MeetingOperationStatus.Created, meeting);
         }, cancellationToken);
 
+        if (outcome.Item1 == MeetingOperationStatus.ValidationFailed) return Invalid<CreateMeetingResultDto>("sceneId");
         if (outcome.Item1 is MeetingOperationStatus.CreationRequestMismatch or MeetingOperationStatus.CreationRequestConsumed)
             return new(outcome.Item1);
         using var createLease = await realtimeGate.AcquireSharedAsync(outcome.Item2!.ID, cancellationToken);

@@ -11,6 +11,7 @@
     <PackageReference Include="Serilog.Settings.Configuration" />
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Formatting.Compact" />
+    <ProjectReference Include="..\RoundTableMeeting.Scene.Sdk\RoundTableMeeting.Scene.Sdk.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Application\RoundTableMeeting.Application.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Abstraction\RoundTableMeeting.Abstraction.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Repository.Sqlite\RoundTableMeeting.Repository.Sqlite.csproj" />
@@ -38,7 +39,7 @@
 
   <Target Name="BuildClient" BeforeTargets="ComputeFilesToPublish" Condition="'$(PublishClient)' != 'false'">
     <Exec WorkingDirectory="$(SpaRoot)" Command="pnpm run check:toolchain" />
-    <Exec WorkingDirectory="$(SpaRoot)" Command="pnpm install --frozen-lockfile" />
+    <Exec WorkingDirectory="$(SpaRoot).." Command="pnpm install --frozen-lockfile" />
     <Exec WorkingDirectory="$(SpaRoot)" Command="pnpm build" />
     <ItemGroup>
       <ClientDistFiles Include="$(SpaDist)**\*" />

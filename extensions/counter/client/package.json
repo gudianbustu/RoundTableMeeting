@@ -1,0 +1,15 @@
+{
+  "name": "roundtable-counter-client",
+  "private": true,
+  "type": "module",
+  "version": "0.0.1",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@roundtable/scene-sdk": "file:.local/roundtable-scene-sdk-0.0.1.tgz"
+  },
+  "devDependencies": {
+    "vite": "8.2.2"
+  }
+}

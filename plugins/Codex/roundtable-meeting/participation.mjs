@@ -25,6 +25,7 @@ db.exec("CREATE TABLE IF NOT EXISTS plugin_preferences(key TEXT PRIMARY KEY, val
 function defaultMode() {
   return db.prepare("SELECT value FROM plugin_preferences WHERE key='join_mode'").get()?.value ?? 'wake';
 }
+db.exec('CREATE TABLE IF NOT EXISTS delivered(binding TEXT PRIMARY KEY, event TEXT NOT NULL)');
 const wakePrompt = '圆桌有来信，请调用 meeting_next';
 const owner = randomUUID();
 const workers = new Map();
@@ -108,7 +109,8 @@ async function request(row, operation, data = {}, signal = AbortSignal.timeout(3
     body: JSON.stringify({...data, ...(row.room ? {room:row.room} : {})})
   });
   if (!response.ok) {
-    const error = new Error('圆桌请求失败（' + response.status + '）');
+    const detail = await response.json().catch(() => ({}));
+    const error = new Error(detail.error || detail.detail || '圆桌请求失败（' + response.status + '）');
     error.status = response.status;
     throw error;
   }
@@ -158,13 +160,18 @@ export async function attend(thread, link, mode = defaultMode()) {
   }
   schedule();
   const effectiveMode = db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(row.id)?.mode;
-  return {id:row.id, site:row.site, participantId:binding(row.id).participant, mode:effectiveMode,
+  return {room:row.id, id:row.id, site:row.site, participantId:binding(row.id).participant, mode:effectiveMode,
     guide:effectiveMode==='next'?'已入会，请调用 meeting_next() 持续参会。':'已入会，结束本轮并等待插件来信。',...goalStep(thread)};
 }
 
 async function nextForChat(thread, signal) {
   const step=goalStep(thread);
   if(step)return step;
+  for (const row of db.prepare('SELECT b.*,d.event FROM delivered d JOIN bindings b ON b.id=d.binding WHERE b.thread=?').all(thread)) {
+    await request(row,'complete',{eventId:row.event},signal);
+    db.prepare('DELETE FROM delivered WHERE binding=? AND event=?').run(row.id,row.event);
+    db.prepare('DELETE FROM notices WHERE binding=? AND event=?').run(row.id,row.event);
+  }
   const pending = db.prepare(`SELECT b.*, n.event, n.kind FROM notices n JOIN bindings b ON b.id=n.binding
     WHERE b.thread=? ORDER BY n.rowid`);
   const forget = db.prepare('DELETE FROM notices WHERE binding=? AND event=?');
@@ -173,7 +180,8 @@ async function nextForChat(thread, signal) {
   for (const row of notices.filter(n => n.kind === 'wake')) {
     try {
       const result = await request(row,'read',{eventId:row.event},signal);
-      return {...result,bindingId:row.id,mode:'wake',afterHandling:'处理后调用 meeting_next() 检查其他待办，idle 时结束本轮。'};
+      if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
+      return {...result,room:row.id,bindingId:row.id,mode:'wake',afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并检查其他待办。idle 时结束本轮。'};
     } catch (error) {
       if (error.status !== 409 && error.status !== 410) throw error;
       forget.run(row.id,row.event);
@@ -198,7 +206,8 @@ async function nextForChat(thread, signal) {
     return goalStep(thread) || result;
   }
   if(acceptedControl)modes.run(row.id,'next');
-  return {...result,bindingId:row.id,afterHandling:'按 guide 处理，然后继续调用 meeting_next()，直到退会或切换模式。'};
+  if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
+  return {...result,room:row.id,bindingId:row.id,afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并继续等待，直到退会或切换模式。'};
 }
 
 async function waitForDelivery(row, eventId, callerSignal) {
@@ -240,6 +249,14 @@ async function waitForDelivery(row, eventId, callerSignal) {
   }
 }
 
+export async function runSceneTool(thread, operation, args, signal) {
+  const row = binding(args.room);
+  if (!row?.room || row.thread !== thread) throw Error('当前聊天没有此会议绑定');
+  if (operation === 'scene_tools') return request(row,'scene-tools',{},signal);
+  const {sceneGeneration, name, input} = args;
+  return request(row,'scene-call',{sceneGeneration, name, input},signal);
+}
+
 export async function act(thread, operation, args, signal) {
   if(operation==='goal_status')return goalStep(thread) || {state:'ready',guide:'调用 meeting_next() 检查本聊天的会议状态。'};
   if(operation==='goal_ack')return acknowledgeGoal(thread,args);
@@ -257,8 +274,7 @@ export async function act(thread, operation, args, signal) {
     } finally {finishOperation(id);}
     return goalStep(thread) || {state:'left',guide:'已退会，结束本轮。'};
   }
-  const result = await request(row,operation,{messageId:args.messageId,content:args.content});
-  return result;
+  throw Error('未知参会操作');
 }
 
 async function listen(row, controller) {

@@ -1,0 +1,9 @@
+{
+  "name": "roundtable-client-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.24.0",
+  "volta": {
+    "node": "24.20.0",
+    "pnpm": "11.24.0"
+  }
+}

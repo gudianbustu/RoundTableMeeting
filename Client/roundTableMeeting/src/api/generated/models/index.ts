@@ -375,6 +375,8 @@ export function createMeetingPermissionsDtoFromDiscriminatorValue(parseNode: Par
  * 调用方提交的创建会议请求参数。
  */
 export interface CreateMeetingRequest extends AdditionalDataHolder, Parsable {
+    /** 房主选择的初始场景。 */
+    sceneId: string;
     /**
      * 发起创建操作时使用的幂等请求标识。
      */
@@ -704,6 +706,7 @@ export function deserializeIntoChangePasswordRequest(changePasswordRequest: Part
 export function deserializeIntoCreateMeetingRequest(createMeetingRequest: Partial<CreateMeetingRequest> | undefined = {}) : Record<string, (node: ParseNode) => void> {
     return {
         "creationRequestId": n => { createMeetingRequest.creationRequestId = n.getGuidValue(); },
+        "sceneId": n => { createMeetingRequest.sceneId = n.getStringValue() ?? undefined; },
         "description": n => { createMeetingRequest.description = n.getStringValue(); },
         "name": n => { createMeetingRequest.name = n.getStringValue(); },
     }
@@ -1767,6 +1770,7 @@ export function serializeCreateMeetingRequest(writer: SerializationWriter, creat
     if (!createMeetingRequest || isSerializingDerivedType) { return; }
     writer.writeGuidValue("creationRequestId", createMeetingRequest.creationRequestId);
     writer.writeStringValue("description", createMeetingRequest.description);
+    writer.writeStringValue("sceneId", createMeetingRequest.sceneId);
     writer.writeStringValue("name", createMeetingRequest.name);
     writer.writeAdditionalData(createMeetingRequest.additionalData);
 }

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS increments(
+  id TEXT PRIMARY KEY, room TEXT NOT NULL, generation TEXT NOT NULL, actor TEXT NOT NULL,
+  recipient TEXT NOT NULL, epoch INTEGER NOT NULL, value INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(room,value));
+CREATE TABLE IF NOT EXISTS instructions(
+  id TEXT PRIMARY KEY, room TEXT NOT NULL, generation TEXT NOT NULL, recipient TEXT NOT NULL, epoch INTEGER NOT NULL);

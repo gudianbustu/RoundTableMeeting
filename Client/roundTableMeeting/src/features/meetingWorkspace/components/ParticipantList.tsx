@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
 import { Avatar, Button, Collapse, Empty, Popconfirm, Tag, Tooltip, Typography } from 'antd'
-import { EditOutlined, LogoutOutlined, UserDeleteOutlined, UserAddOutlined } from '@ant-design/icons'
+import { BellOutlined, SyncOutlined, EditOutlined, LogoutOutlined, UserDeleteOutlined, UserAddOutlined } from '@ant-design/icons'
 import './ParticipantList.css'
 import type { AgentActivity, Participant } from '../types/meetingWorkspace'
 
@@ -49,7 +49,7 @@ function AgentModeTag({ member, onAction }: { member: Participant; onAction?: (m
   }
   const hint = `切换为${wake ? '持续参会' : '来信唤醒'}`
   return <Tooltip title={hint}><button type="button" className={appearance} aria-label={`${member.displayName}：${mode}，${hint}`}
-    onClick={() => onAction(member, wake ? 'next' : 'wake')}>{mode}</button></Tooltip>
+    onClick={() => onAction(member, wake ? 'next' : 'wake')}>{wake ? <SyncOutlined /> : <BellOutlined />}</button></Tooltip>
 }
 
 /** 展示成员及其在线状态，并按传入的操作入口提供提及、私聊等成员操作。 */
@@ -117,11 +117,11 @@ export function ParticipantList({ compact = false, onAgentAction, onRemove, onEd
         title={`要求「${participant.displayName}」退出会议？`} okText="确认要求退会" cancelText="取消"
         disabled={!!participant.agentRequest} onConfirm={() => onAgentAction(participant, 'leave')}>
         <Button type="text" size="small" disabled={!!participant.agentRequest} aria-label={`要求 ${participant.displayName} 退会`}
-          icon={<LogoutOutlined />} title={`要求 ${participant.displayName} 退会`}>{compact ? null : '要求退会'}</Button>
+          icon={<LogoutOutlined />} title={`要求 ${participant.displayName} 退会`} />
       </Popconfirm>}
       {onRemove && !participant.isCurrentUser && !participant.isCreator && <Tooltip placement="topRight" title={`移除 ${participant.displayName}`}><Button type="text" danger size="small" aria-label={`移除 ${participant.displayName}`}
-        icon={<UserDeleteOutlined />} onClick={() => onRemove(participant)}>{compact ? null : '移除'}</Button></Tooltip>}
-      {participant.isCurrentUser && onEditNickname && <Tooltip placement="topRight" title="修改会议昵称"><Button type="text" aria-label="修改会议昵称" size="small" icon={<EditOutlined />} onClick={onEditNickname}>{compact ? null : '改昵称'}</Button></Tooltip>}
+        icon={<UserDeleteOutlined />} onClick={() => onRemove(participant)} /></Tooltip>}
+      {participant.isCurrentUser && onEditNickname && <Tooltip placement="topRight" title="修改会议昵称"><Button type="text" aria-label="修改会议昵称" size="small" icon={<EditOutlined />} onClick={onEditNickname} /></Tooltip>}
     </div>
   </div>)}</div>
   return <section className={compact ? 'participant-list participant-list-compact' : 'participant-list'}><div className="participant-list-heading"><Typography.Title level={4}>参与者</Typography.Title>{onInvite && <Button type="text" aria-label="邀请入会" title="邀请入会" icon={<UserAddOutlined />} onClick={onInvite} />}</div>

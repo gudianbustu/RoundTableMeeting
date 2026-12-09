@@ -1,3 +1,4 @@
+using RoundTableMeeting.Scenes;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -54,6 +55,11 @@ try
     builder.Services.AddSingleton<RoundTableMeeting.Application.Avatars.IPublicAvatarCatalog>(sp =>
         sp.GetRequiredService<RoundTableMeeting.Avatars.PublicAvatarLibrary>());
 
+    builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>()));
+    builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener, SceneRoomChanges>();
+    builder.Services.AddScoped<SceneRuntime>();
+    builder.Services.AddScoped<RoundTableMeeting.Abstraction.Services.IInitialRoomSceneService>(sp => sp.GetRequiredService<SceneRuntime>());
+    builder.Services.AddHostedService<SceneOutboxWorker>();
     var app = builder.Build();
     // 在接受请求前完成迁移和幂等账号播种
     using (var scope = app.Services.CreateScope())
@@ -96,6 +102,7 @@ try
     app.MapOpenApi().AllowAnonymous();
     app.MapGet(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Path, () => Results.Text(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Text, "text/plain; charset=utf-8")).AllowAnonymous();
     app.MapControllers();
+    app.MapScenes();
     app.MapMcp("/mcp").AllowAnonymous();
     app.MapHub<RoomDirectoryHub>("/hubs/room-directory", options => options.CloseOnAuthenticationExpiration = true)
         .RequireAuthorization()

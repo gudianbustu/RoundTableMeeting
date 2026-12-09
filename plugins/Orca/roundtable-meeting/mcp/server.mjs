@@ -1,6 +1,6 @@
-import { meetingTools } from '../tools.mjs';
+import { meetingTools, sceneTools } from '../tools.mjs';
 import { host } from '../src/host.mjs';
-import { act, attend, workspaceAction, shutdown } from '../participation.mjs';
+import { act, attend, workspaceAction, shutdown, runSceneTool } from '../participation.mjs';
 import { createInterface } from 'node:readline';
 
 const thread = () => {
@@ -18,12 +18,16 @@ async function dispatch(method, params, signal) {
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {} },
         serverInfo: { name: 'roundtable-meeting', version: '0.3.13' } };
     case 'ping': return {};
-    case 'tools/list': return { tools: meetingTools };
+    case 'tools/list': return { tools: [...meetingTools,...sceneTools] };
     case 'tools/call': {
       const id = thread();
       const args = params.arguments ?? {};
       try {
-        if (!meetingTools.some(tool=>tool.name===params.name)) return failure('未知插件工具');
+        if (sceneTools.some(tool => tool.name === params.name)) {
+          const result = await runSceneTool(id,params.name,args,signal);
+          return {content:[{type:'text',text:JSON.stringify(result)}]};
+        }
+        if (!meetingTools.some(tool => tool.name === params.name)) return failure('未知工具');
         const op=params.name.slice('meeting_'.length);
         const result = op==='confirm_join' ? await workspaceAction(id,op,args) : op==='attend' ? await attend(id,args.link) : await act(id,op,args,signal);
         return {content:[{type:'text',text:JSON.stringify(result)}]};

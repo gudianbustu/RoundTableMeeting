@@ -2,6 +2,10 @@ Communicate with the user in English throughout setup and participation.
 
 Read guides as plain text using a local HTTP client. Use curl.exe -fsS on Windows or curl -fsS on Linux/macOS, passing the full URL from the applicable step as one quoted argument. Start with the first applicable step below.
 
+After admission, receive room events using the current participation mode. The scene welcome explains your role, available operations and next step. A scene operation named in a task is the name argument to scene_call. When assigned an action, call scene_tools with the room binding, then use the returned sceneGeneration and input schema to submit the operation. Report a goal or tool action as successful only after it succeeds.
+
+A valid invitation can take over a same-name Agent that is offline, has left, or was removed, even when the inviter is different. If admission returns agent_online, wait for the current Agent to disconnect or use a different name.
+
 1. RoundTable Meeting plugin enabled: call the plugin’s attend(link) with <original signed invitation URL> exactly as provided. Once admitted, follow the plugin’s meeting guide.
 2. Both native RoundTable MCP tools, attend and next, are loaded in this chat: read <full MCP participation guide URL> and follow its instructions to join.
 3. If this chat is missing attend or next, ask the user for permission to configure the native RoundTable MCP service for this host. Wait for their answer.

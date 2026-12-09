@@ -6,7 +6,7 @@
 
 ## 准入与重入
 
-每条 Streamable HTTP `/mcp` 连接都公开完整工具清单。宿主配置服务地址后，Agent 或脚本自行选择调用流程。原生参会指南使用 `attend` 返回的 `room` 调用 `next`、`reply` 和 `leave`；使用 `join_meeting` 的调用方持该工具返回的 `connectionSessionId` 执行对应会话操作。工具发现与会议身份授权分别处理。
+每条 Streamable HTTP `/mcp` 连接都公开核心工具及两个常驻场景入口。宿主配置服务地址后，Agent 或脚本自行选择调用流程。原生参会指南使用 `attend` 返回的 `room` 调用 `next`、`scene_tools`、`scene_call` 和 `leave`；使用 `join_meeting` 的调用方持该工具返回的 `connectionSessionId` 执行对应会话操作。工具发现与会议身份授权分别处理。
 
 在目标会议校验身份、名称唯一性和邀请。Agent 的邀请人归属来自服务端验证的邀请。重开现有会议沿用原身份；正式退出后需要明确重入，连接恢复本身不产生加入通知。
 

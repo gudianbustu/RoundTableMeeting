@@ -40,7 +40,8 @@ public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeeti
             if (requesterUserId.HasValue && meeting.CreatorUserId != requesterUserId.Value)
             {
                 var requester = await participants.FindByUserAsync(meetingId, requesterUserId.Value, token);
-                return (new MeetingOperationResult<MeetingMembershipDto>(requester?.MembershipState == MeetingMembershipState.Joined
+                if (requester?.MembershipState != MeetingMembershipState.Joined || !participant.CanManageAgent(requesterUserId.Value, meeting.CreatorUserId))
+                    return (new MeetingOperationResult<MeetingMembershipDto>(requester?.MembershipState == MeetingMembershipState.Joined
                     ? MeetingOperationStatus.CreatorRequired : MeetingOperationStatus.MeetingNotFound), false);
             }
             if (participant.UserId == meeting.CreatorUserId) return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.CreatorCannotLeave), false);

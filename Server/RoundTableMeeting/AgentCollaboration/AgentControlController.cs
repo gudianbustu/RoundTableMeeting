@@ -46,6 +46,8 @@ public sealed class AgentControlController : ControllerBase
     [Authorize, RequireBrowserOrigin, HttpPost("/api/meetings/{meetingId:guid}/participants/{participantId:guid}/control/{actionName}")]
     public async Task<IActionResult> RequestAction(Guid meetingId, Guid participantId, [FromRoute(Name="actionName")] string action, CancellationToken ct)
     {
+        if (action == "leave" && !(await HttpContext.RequestServices.GetRequiredService<CurrentMcpSessionService>().GetOnlineAsync(meetingId, ct)).Contains(participantId))
+            return Conflict();
         var result = await HttpContext.RequestServices.GetRequiredService<IMeetingWorkspaceService>()
             .RequestAgentActionAsync(meetingId, participantId, action, ct);
         return result.Status switch

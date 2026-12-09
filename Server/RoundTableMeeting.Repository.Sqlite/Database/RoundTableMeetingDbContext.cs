@@ -46,10 +46,14 @@ public sealed class RoundTableMeetingDbContext(DbContextOptions<RoundTableMeetin
     /// 校验账号后异步保存实体变更
     /// </summary>
     /// <inheritdoc/>
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    internal Func<CancellationToken, Task>? CaptureRoomChanges { get; set; }
+
+    /// <inheritdoc/>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         ValidateUserAccounts();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (CaptureRoomChanges != null) await CaptureRoomChanges(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     /// <summary>

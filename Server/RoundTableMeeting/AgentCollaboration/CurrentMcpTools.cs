@@ -53,8 +53,8 @@ public sealed class CurrentMcpTools(CurrentMcpSessionService sessions, IMeetingL
                 invite = services.GetRequiredService<AgentInvitationLinks>().Verify(ticket);
             }
             catch (ModelContextProtocol.McpException) { throw new McpOperationException("invalid_invitation"); }
-            return await sessions.JoinAsync(Transport(server), invite.MeetingCode.ToString(), invite.DisplayName, joinMode,
-                http.HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, invite.AvatarUrl, inviterUserId: invite.InviterUserId, listenMode: CurrentListenMode());
+            return await sessions.JoinAsync(Transport(server), invite.MeetingCode.ToString(), invite.DisplayName, invite.SeatId.HasValue ? "reconnect" : joinMode,
+                http.HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken, invite.AvatarUrl, signedAdmission: true, expectedSeat: invite.SeatId, expectedRemovalEpoch: invite.SeatEpoch, inviterUserId: invite.InviterUserId, listenMode: CurrentListenMode());
         });
 
     /// <summary>读取当前会议的信息和参会成员。</summary>
