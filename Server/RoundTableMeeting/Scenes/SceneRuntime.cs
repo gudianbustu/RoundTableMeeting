@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Scene.Sdk;
@@ -9,9 +10,10 @@ namespace RoundTableMeeting.Scenes;
 
 /// <summary>以当前房间和成员身份校验场景选择、工具与动作。</summary>
 /// <param name="db">核心数据库。</param>
+/// <param name="avatars">按房间分配的头像和颜色。</param>
 /// <param name="activities">Agent 活动发布。</param>
 /// <param name="catalog">可用场景目录。</param>
-internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities) : Abstraction.Services.IInitialRoomSceneService
+internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities, IAvatarRepository avatars) : Abstraction.Services.IInitialRoomSceneService
 {
     /// <inheritdoc/>
     public bool TryAssign(Guid roomId, string sceneId)
@@ -86,15 +88,23 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             throw new BadHttpRequestException($"scene_changed: 当前场景为 {scene?.ExtensionId}，请调用 scene_tools 重新查询。", 409);
         if (scene.ExtensionId == null || !catalog.Entries.TryGetValue(scene.ExtensionId, out var entry))
             throw new BadHttpRequestException("当前场景不可用。", 404);
-        var agents=await db.MeetingParticipants.Where(m=>m.MeetingId==room && m.ParticipantType==ParticipantType.Agent &&
-            m.MembershipState==MeetingMembershipState.Joined).ToDictionaryAsync(m=>m.ID,m=>m.RemovalEpoch,ct);
+        var roster = await db.MeetingParticipants.Where(m => m.MeetingId == room)
+            .Select(m => new { m.ID, m.DisplayName, m.ParticipantType, m.MembershipState, m.RemovalEpoch }).ToArrayAsync(ct);
+        var agents = roster.Where(m => m.ParticipantType == ParticipantType.Agent && m.MembershipState == MeetingMembershipState.Joined)
+            .ToDictionary(m => m.ID, m => m.RemovalEpoch);
         var isCreator = !agent && await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == identity, ct);
-        var members = new Lazy<IReadOnlyList<SceneMember>>(() => db.MeetingParticipants
-            .Where(m => m.MeetingId == room && m.MembershipState == MeetingMembershipState.Joined)
-            .Select(m => new SceneMember(m.ID, m.DisplayName,
-                m.ParticipantType == ParticipantType.Agent ? SceneMemberType.Agent : SceneMemberType.Human))
-            .ToArray());
-        var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members.Value };
+        var photos = await avatars.GetMeetingAsync(room, ct);
+        var members = roster.Select(m =>
+        {
+            var photo = photos.GetValueOrDefault(m.ID);
+            return new SceneMember(m.ID, m.DisplayName, m.ParticipantType == ParticipantType.Agent ? SceneMemberType.Agent : SceneMemberType.Human)
+            {
+                MembershipState = m.MembershipState == MeetingMembershipState.Joined ? SceneMembershipState.Joined : SceneMembershipState.Left,
+                AvatarUrl = photo?.Url,
+                AvatarColorSlot = photo?.ColorSlot
+            };
+        }).ToArray();
+        var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members };
         return (entry.Extension, context);
     }
 

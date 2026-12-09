@@ -99,15 +99,15 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
             let result
             if (data.name === 'members') {
               const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<string[]>)])
-              result = { members: details.participants.filter(m => m.membershipState !== 'left').map(m => ({
-                participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, online: online.includes(m.participantId),
+              result = { members: details.participants.map(m => ({
+                participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, membershipState: m.membershipState ?? 'joined', online: m.membershipState !== 'left' && online.includes(m.participantId),
                 avatarUrl: m.avatarUrl, avatarColorSlot: m.avatarColorSlot,
-                canRenameSelf: m.isCurrentUser && m.type === 'human',
-                switchTo: m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
+                canRenameSelf: m.membershipState !== 'left' && m.isCurrentUser && m.type === 'human',
+                switchTo: m.membershipState !== 'left' && m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
                   ? (m.pluginMode === 'wake' ? 'next' : m.pluginMode === 'next' ? 'wake' : undefined) : undefined,
-                canReplace: m.type === 'agent' && m.canManageAgent && !online.includes(m.participantId),
-                canLeave: online.includes(m.participantId) && m.type === 'agent' && m.canManageAgent && !m.agentRequest,
-                canRemove: (details.currentParticipant?.isCreator || m.canManageAgent) && !m.isCreator && !m.isCurrentUser,
+                canReplace: m.membershipState !== 'left' && m.type === 'agent' && m.canManageAgent && !online.includes(m.participantId),
+                canLeave: m.membershipState !== 'left' && online.includes(m.participantId) && m.type === 'agent' && m.canManageAgent && !m.agentRequest,
+                canRemove: m.membershipState !== 'left' && (details.currentParticipant?.isCreator || m.canManageAgent) && !m.isCreator && !m.isCurrentUser,
               })) }
             } else if (data.name === 'replace') {
               const seat = encodeURIComponent(data.input.participantId)
@@ -198,7 +198,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: Meeting
   }
   const context: SceneContext = {
     meetingId: meeting.meetingId, participantId: meeting.currentParticipant?.participantId ?? '',
-    members: meeting.participants.filter(m => m.membershipState !== 'left').map(({participantId,displayName,type,isCreator}) => ({participantId,displayName,type,isCreator})),
+    members: meeting.participants.map(({participantId,displayName,type,isCreator,membershipState,avatarUrl,avatarColorSlot}) => ({participantId,displayName,type,isCreator,membershipState: membershipState ?? 'joined',avatarUrl,avatarColorSlot})),
   }
   return <>
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}

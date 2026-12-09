@@ -1,3 +1,13 @@
+const slotColors = [
+  '#4CB5AA', '#E58D65', '#879DE8', '#D2AA45', '#BE88C7', '#77AA70', '#DC8197', '#72ADCD',
+  '#357F77', '#A06347', '#5F6EA2', '#937730', '#855F8B', '#53774E', '#9A5A6A', '#507990',
+]
+
+export function avatarBackgroundColor(slot) {
+  if (!Number.isInteger(slot) || slot < 0) return undefined
+  return slotColors[slot % slotColors.length]
+}
+
 export function connectScene(port, context) {
   const handlers = new Set()
   const events = new Set()
