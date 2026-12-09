@@ -52,7 +52,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   }, [context.meetingId, generation])
   if (error) return <Alert type="error" title={error} />
   if (!source) return null
-  return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts" srcDoc={documentSource}
+  return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts allow-downloads" srcDoc={documentSource}
     style={{ border: 0, width: '100%', flex: 1, minHeight: 280 }}
     onLoad={event => {
       port.current?.close()
@@ -103,6 +103,21 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
               }
             } else throw Error('未知成员操作。')
             channel.port1.postMessage({ id: data.id, value: result })
+          } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
+          return
+        }
+        if (data?.kind === 'binary') {
+          try {
+            if (typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) throw Error('无效的操作名。')
+            const { body, parameters, range } = data.input
+            const query = new URLSearchParams(parameters)
+            const response = await request(`${base}/${id}/${generation}/binary/${data.name}?${query}`, {
+              method: body instanceof Blob ? 'POST' : 'GET', body,
+              headers: range ? { Range: range } : undefined,
+            })
+            channel.port1.postMessage({ id: data.id, value: { status: response.status,
+              body: response.body, contentType: response.headers.get('Content-Type') ?? 'application/octet-stream',
+              contentRange: response.headers.get('Content-Range') } }, response.body ? [response.body] : [])
           } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
           return
         }

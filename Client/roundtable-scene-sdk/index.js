@@ -26,6 +26,7 @@ export function connectScene(port, context) {
     }
   return {
     context,
+    binary: (name, options = {}) => send("binary", name, options),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
     onEvent(listener) {

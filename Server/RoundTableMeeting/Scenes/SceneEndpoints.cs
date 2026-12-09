@@ -8,6 +8,7 @@ internal static class SceneEndpoints
 {
     internal static void MapScenes(this WebApplication app)
     {
+        SceneTransferTickets.Map(app);
         app.MapHub<SceneWebHub>("/hubs/scene-events", options => options.CloseOnAuthenticationExpiration = true)
             .RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
@@ -51,10 +52,41 @@ internal static class SceneEndpoints
             return access is Microsoft.AspNetCore.Http.HttpResults.Ok<object> && catalog.Entries.TryGetValue(id,out var entry)
                 ? Results.File(entry.Client,"text/javascript") : Results.NotFound();
         });
+        routes.MapMethods("/{id}/{generation:guid}/binary/{operation}", ["GET","POST"], Transfer);
         routes.MapPost("/{id}/{generation:guid}/{action}",(Guid room,string id,Guid generation,string action,
             JsonElement body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
             Run(()=>scenes.Invoke(room,User(http),false,id,generation,action,body,ct)));
     }
+    private static async Task<IResult> Transfer(Guid room, string id, Guid generation, string operation,
+        HttpContext http, SceneRuntime scenes, CancellationToken ct)
+    {
+        try
+        {
+            var request = BinaryRequest(http,http.Request.Query.ToDictionary(p => p.Key,p => p.Value.ToString()));
+            var result = await scenes.Transfer(room,User(http),id,generation,operation,request,ct);
+            return BinaryResult(http,result);
+        }
+        catch (BadHttpRequestException ex) { return Results.Problem(ex.Message,statusCode:ex.StatusCode); }
+        catch (ArgumentException ex) { return Results.Problem(ex.Message,statusCode:400); }
+    }
+    internal static Scene.Sdk.SceneBinaryRequest BinaryRequest(HttpContext http, IReadOnlyDictionary<string,string> parameters)
+    {
+        var limit = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = null;
+        return new Scene.Sdk.SceneBinaryRequest(http.Request.Method,
+            parameters,http.Request.ContentType,http.Request.Body);
+    }
+
+    internal static IResult BinaryResult(HttpContext http, Scene.Sdk.SceneBinaryResult result)
+    {
+        if (result.Body == null) return Results.StatusCode(result.Status);
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        http.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+        http.Response.StatusCode = result.Status;
+        return Results.Stream(result.Body,result.ContentType,result.DownloadName,
+            enableRangeProcessing: HttpMethods.IsGet(http.Request.Method) && result.Status == 200 && result.Body.CanSeek);
+    }
+
     private sealed record Selection(string? Id);
     private static Guid User(HttpContext http)=>Guid.Parse(http.User.FindFirst(AuthenticationConstants.ClaimType)!.Value);
     private static async Task<IResult> Run(Func<Task<object>> action)

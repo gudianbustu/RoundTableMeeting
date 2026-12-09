@@ -69,15 +69,22 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
     {
         // Serialize the scene check and invocation against a concurrent room switch.
         using var tx = await db.Database.BeginTransactionAsync(ct);
+        var (extension,context) = await Resolve(room,identity,agent,id,generation,ct);
+        if (agent && input.ValueKind != JsonValueKind.Object)
+            throw new BadHttpRequestException("input 必须是对象。", 400);
+        if (agent && !extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
+        var result = extension.Invoke(context, action, input);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+    private async Task<(ISceneExtension, SceneContext)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct)
+    {
         var member=await Member(room,identity,agent,ct);
         var scene = await db.Set<RoomScene>().SingleOrDefaultAsync(s => s.MeetingId == room, ct);
         if (scene == null || scene.Generation != generation || (id != null && scene.ExtensionId != id))
             throw new BadHttpRequestException($"scene_changed: 当前场景为 {scene?.ExtensionId}，请调用 scene_tools 重新查询。", 409);
         if (scene.ExtensionId == null || !catalog.Entries.TryGetValue(scene.ExtensionId, out var entry))
             throw new BadHttpRequestException("当前场景不可用。", 404);
-        if (agent && input.ValueKind != JsonValueKind.Object)
-            throw new BadHttpRequestException("input 必须是对象。", 400);
-        if (agent && !entry.Extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
         var agents=await db.MeetingParticipants.Where(m=>m.MeetingId==room && m.ParticipantType==ParticipantType.Agent &&
             m.MembershipState==MeetingMembershipState.Joined).ToDictionaryAsync(m=>m.ID,m=>m.RemovalEpoch,ct);
         var isCreator = !agent && await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == identity, ct);
@@ -87,10 +94,17 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
                 m.ParticipantType == ParticipantType.Agent ? SceneMemberType.Agent : SceneMemberType.Human))
             .ToArray());
         var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members.Value };
-        var result = entry.Extension.Invoke(context, action, input);
-        await tx.CommitAsync(ct);
-        return result;
+        return (entry.Extension, context);
     }
+
+    internal async Task<SceneBinaryResult> Transfer(Guid room, Guid user, string? id, Guid generation, string operation,
+        SceneBinaryRequest request, CancellationToken ct, bool agent = false)
+    {
+        var (extension,context) = await Resolve(room,user,agent,id,generation,ct);
+        if (extension is not ISceneBinaryExtension binary) throw new BadHttpRequestException("场景没有二进制通道。",404);
+        return await binary.TransferAsync(context,operation,request,ct);
+    }
+
     internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
     {
         using var tx=await db.Database.BeginTransactionAsync(ct);

@@ -285,8 +285,14 @@ public sealed class SimpleMeetingTools
             await Connect(state, services, ct);
             var runtime = services.GetRequiredService<Scenes.SceneRuntime>();
             return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
-                (connection, token) => tool == null ? runtime.AgentTools(connection.MeetingId, connection.ParticipantId, token)
-                    : runtime.Invoke(connection.MeetingId, connection.ParticipantId, true, null, generation, tool!, input, token), ct);
+                async (connection, token) =>
+                {
+                    if (tool == null) return await runtime.AgentTools(connection.MeetingId,connection.ParticipantId,token);
+                    var result = await runtime.Invoke(connection.MeetingId,connection.ParticipantId,true,null,generation,tool,input,token);
+                    return result is RoundTableMeeting.Scene.Sdk.SceneTransferIntent intent
+                        ? Scenes.SceneTransferTickets.Issue(services,state.Binding,state.Connection,connection.MeetingId,connection.ParticipantId,generation,intent)
+                        : result;
+                }, ct);
         }, ct);
 
     internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null, bool pluginNext = false)
