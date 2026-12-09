@@ -7,7 +7,7 @@ import { copyText } from '@/shared/utils/copyText'
 import { HubConnectionBuilder } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
-import { createSceneDocument, type SceneContext } from '@roundtable/scene-sdk'
+import { createSceneDocument, type SceneContext, type SceneConnectionState } from '@roundtable/scene-sdk'
 import { Alert, Modal, Select } from 'antd'
 import { MeetingNicknameDialog } from './MeetingNicknameDialog'
 import { getMeetingInvitation } from '../api/getMeetingInvitation'
@@ -31,6 +31,8 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   const [source, setSource] = useState('')
   const [error, setError] = useState('')
   const capabilities = useRef<ReturnType<typeof sceneBrowserCapabilities> | null>(null)
+  const connectionState = useRef<SceneConnectionState>('connecting')
+  const reconnect = useRef<() => Promise<void>>(async () => { throw Error('连接尚未就绪') })
   const port = useRef<MessagePort | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -48,14 +50,39 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     const hub = new HubConnectionBuilder().withUrl('/hubs/scene-events?' + query).withAutomaticReconnect().build()
     let closed = false
     let retry: ReturnType<typeof setTimeout>
-    const schedule = () => { if (!closed) retry = setTimeout(start, 2000) }
+    function publish(state: SceneConnectionState) {
+      if (closed) return
+      connectionState.current = state
+      port.current?.postMessage({ kind: 'connectionState', state })
+    }
+    function schedule() {
+      if (closed) return
+      publish('disconnected')
+      clearTimeout(retry)
+      retry = setTimeout(() => void start().catch(() => {}), 2000)
+    }
     const resync = () => { if (!closed) port.current?.postMessage({ kind: 'activitySync' }) }
-    const start = () => { if (!closed) void hub.start().then(resync).catch(schedule) }
-    hub.onreconnected(resync)
+    let starting: Promise<void> | undefined
+    function ready() {
+      publish('connected')
+      resync()
+    }
+    function start(): Promise<void> {
+      if (starting) return starting
+      if (closed || hub.state !== 'Disconnected') return Promise.resolve()
+      clearTimeout(retry)
+      publish('connecting')
+      starting = hub.start().then(ready).catch(reason => { schedule(); throw reason })
+        .finally(() => { starting = undefined })
+      return starting
+    }
+    reconnect.current = start
+    hub.onreconnecting(() => publish('reconnecting'))
+    hub.onreconnected(ready)
     hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
     hub.onclose(schedule)
-    queueMicrotask(start)
+    queueMicrotask(() => void start().catch(() => {}))
     return () => { closed = true; clearTimeout(retry); void hub.stop() }
   }, [context.meetingId, generation])
   if (error) return <Alert type="error" title={error} />
@@ -70,6 +97,13 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       const channel = new MessageChannel()
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'reconnect') {
+          try {
+            await reconnect.current()
+            channel.port1.postMessage({ id: data.id })
+          } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
         if (data?.kind === 'activities') {
           try {
             const value = await request(base + '/' + generation + '/activities').then(r => r.json())
@@ -164,7 +198,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
           channel.port1.postMessage({ id: data.id, value: await response.json() })
         } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
       }
-      event.currentTarget.contentWindow?.postMessage({ module: source, context }, '*', [channel.port2])
+      event.currentTarget.contentWindow?.postMessage({ module: source, context, state: connectionState.current }, '*', [channel.port2])
     }} /></>
 }
 

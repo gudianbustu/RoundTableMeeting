@@ -6,7 +6,10 @@ export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
 export interface SceneAgentActivity { member: string; eventId: string | null; state: string; version: number; recipients: string[] | null }
+export type SceneConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 export interface SceneClient {
+  onConnectionStateChanged(listener: (state: SceneConnectionState) => void): () => void
+  reconnect(): Promise<void>
   onAgentActivity(listener: (activities: SceneAgentActivity[]) => void, onError?: (error: Error) => void): () => void
   permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
   recording: { start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
@@ -22,5 +25,5 @@ export interface SceneClient {
 }
 export interface SceneModule { mount(root: HTMLElement, client: SceneClient): void | (() => void) }
 export function avatarBackgroundColor(slot: number): string | undefined
-export function connectScene(port: MessagePort, context: SceneContext): SceneClient
+export function connectScene(port: MessagePort, context: SceneContext, state?: SceneConnectionState): SceneClient
 export function createSceneDocument(): string

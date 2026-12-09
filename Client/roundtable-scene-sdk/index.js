@@ -8,13 +8,21 @@ export function avatarBackgroundColor(slot) {
   return slotColors[slot % slotColors.length]
 }
 
-export function connectScene(port, context) {
+export function connectScene(port, context, state = 'connecting') {
+  const connectionListeners = new Set()
   const handlers = new Set()
   const events = new Set()
   const activities = new Set()
   const sync = new Set()
   const pending = new Map()
   port.onmessage = ({ data }) => {
+    if (data.kind === 'connectionState') {
+      if (state !== data.state) {
+        state = data.state
+        for (const listener of connectionListeners) listener(state)
+      }
+      return
+    }
     if (data.kind === 'activitySync') {
       for (const refresh of sync) refresh()
       return
@@ -46,6 +54,12 @@ export function connectScene(port, context) {
     }
   return {
     context,
+    onConnectionStateChanged(listener) {
+      connectionListeners.add(listener)
+      listener(state)
+      return () => connectionListeners.delete(listener)
+    },
+    reconnect: () => send('reconnect'),
     permissions: { request: name => send('permissions', name) },
     recording: {
       start: () => send('recording', 'start'),
@@ -109,7 +123,7 @@ export function createSceneDocument() {
       const url = URL.createObjectURL(new Blob([event.data.module], {type:'text/javascript'}))
       try {
         const scene = await import(url)
-        const client = (${connectScene.toString()})(port, event.data.context)
+        const client = (${connectScene.toString()})(port, event.data.context, event.data.state)
         const unmount = await scene.mount(document.querySelector('main'), client)
         addEventListener('pagehide', () => { unmount?.(); port.close() }, {once:true})
       } catch { document.querySelector('main').textContent = '场景加载失败' }
