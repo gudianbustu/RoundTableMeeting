@@ -1,5 +1,10 @@
 import type { RoomMember, SceneModule } from '@roundtable/scene-sdk'
 
+const slotColors = [
+  '#4CB5AA', '#E58D65', '#879DE8', '#D2AA45', '#BE88C7', '#77AA70', '#DC8197', '#72ADCD',
+  '#357F77', '#A06347', '#5F6EA2', '#937730', '#855F8B', '#53774E', '#9A5A6A', '#507990',
+]
+
 const memberIcons = {
   '修改会议昵称': 'M4 20l4-1 12-12-3-3L5 16z M14 7l3 3',
   '切换为来信唤醒': 'M4 17h16l-2-3v-4a6 6 0 0 0-12 0v4z M10 20h4',
@@ -23,6 +28,9 @@ export const mount: SceneModule['mount'] = (root, client) => {
     button{cursor:pointer;background:#233f58;color:#fff}button:disabled{opacity:.55;cursor:default}.primary{background:#a6ceef;color:#142b40}
     input{width:6em;background:#152a3e;color:#fff}.actions,.row,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .bar,.row{justify-content:space-between}.row{padding:10px 0;border-bottom:1px solid #354c61}section{margin-top:22px}
+    .member-name{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+    .member-avatar{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:2px;box-sizing:border-box;border-radius:50%;background:#a6ceef;color:#101820}
+    .member-avatar img{width:100%;height:100%;min-height:0;object-fit:cover;border-radius:50%}
     .row .actions{gap:4px}.row input{width:4.5em;box-sizing:border-box;padding:5px}
     .row button{width:30px;height:30px;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent}
     .row button:hover,.row button:focus-visible{background:#29445a}.row button.danger{color:#ffaba5}
@@ -62,7 +70,21 @@ export const mount: SceneModule['mount'] = (root, client) => {
     const line = document.createElement('div')
     line.className = 'row'
     const name = document.createElement('strong')
-    name.textContent = member.displayName
+    name.className = 'member-name'
+    const avatar = document.createElement('span')
+    avatar.className = 'member-avatar'
+    avatar.setAttribute('aria-hidden', 'true')
+    if (member.avatarColorSlot !== undefined) avatar.style.backgroundColor = slotColors[member.avatarColorSlot % slotColors.length]
+    const initial = Array.from(member.displayName.trim())[0] ?? ''
+    avatar.textContent = initial
+    if (member.avatarUrl) {
+      const image = document.createElement('img')
+      image.alt = ''
+      image.onerror = () => { avatar.textContent = initial }
+      image.src = member.avatarUrl
+      avatar.replaceChildren(image)
+    }
+    name.append(avatar, member.displayName)
     const actions = document.createElement('div')
     actions.className = 'actions'
     line.append(name,actions)

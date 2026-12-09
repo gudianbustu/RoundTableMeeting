@@ -1,7 +1,7 @@
 export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human' }
 export interface SceneContext { meetingId: string; participantId: string; members: SceneMember[] }
 export type HeaderTarget = 'title' | 'members'
-export interface RoomMember extends SceneMember { online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
+export interface RoomMember extends SceneMember { avatarUrl?: string; avatarColorSlot?: number; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneClient {
   room(name: 'members'): Promise<RoomRoster>

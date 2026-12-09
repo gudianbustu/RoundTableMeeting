@@ -54,6 +54,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
               const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<string[]>)])
               result = { members: details.participants.filter(m => m.membershipState !== 'left').map(m => ({
                 participantId: m.participantId, displayName: m.displayName, type: m.type, online: online.includes(m.participantId),
+                avatarUrl: m.avatarUrl, avatarColorSlot: m.avatarColorSlot,
                 canRenameSelf: m.isCurrentUser && m.type === 'human',
                 switchTo: m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
                   ? (m.pluginMode === 'wake' ? 'next' : m.pluginMode === 'next' ? 'wake' : undefined) : undefined,
