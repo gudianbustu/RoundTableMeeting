@@ -4,7 +4,11 @@ export type HeaderTarget = 'title' | 'members'
 export interface RoomMember extends SceneMember { avatarUrl?: string; avatarColorSlot?: number; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
+export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
 export interface SceneClient {
+  permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
+  recording: { start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
+  notifications: { show(title: string, body?: string): Promise<void> }
   room(name: 'members'): Promise<RoomRoster>
   room(name: 'renameSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>

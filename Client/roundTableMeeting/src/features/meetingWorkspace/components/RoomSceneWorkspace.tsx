@@ -1,3 +1,4 @@
+import { sceneBrowserCapabilities } from './sceneBrowserCapabilities'
 import { buildAgentInvitePrompt } from '../invitePrompts'
 import { usePromptLanguage } from '../usePromptLanguage'
 import { copyText } from '@/shared/utils/copyText'
@@ -26,6 +27,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   const [editing, setEditing] = useState<{name:string; meetingName:string}>()
   const [source, setSource] = useState('')
   const [error, setError] = useState('')
+  const capabilities = useRef<ReturnType<typeof sceneBrowserCapabilities> | null>(null)
   const port = useRef<MessagePort | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -36,7 +38,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       if (meetingId === context.meetingId) port.current?.postMessage({ kind: 'header', target })
     }
     window.addEventListener('roundtable:room-header-click', click)
-    return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); port.current?.close() }
+    return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); capabilities.current?.dispose(); port.current?.close() }
   }, [base, id, context.meetingId])
   useEffect(() => {
     const query = new URLSearchParams({ room: context.meetingId, generation })
@@ -56,9 +58,19 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     style={{ border: 0, width: '100%', flex: 1, minHeight: 280 }}
     onLoad={event => {
       port.current?.close()
+      capabilities.current?.dispose()
+      const browser = sceneBrowserCapabilities()
+      capabilities.current = browser
       const channel = new MessageChannel()
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (['permissions', 'recording', 'notifications'].includes(data?.kind)) {
+          try {
+            const value = await browser.invoke(data.kind, data.name, data.input)
+            channel.port1.postMessage({ id: data.id, value })
+          } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
         if (data?.kind === 'room') {
           try {
             const room = context.meetingId

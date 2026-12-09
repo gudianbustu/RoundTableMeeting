@@ -26,6 +26,13 @@ export function connectScene(port, context) {
     }
   return {
     context,
+    permissions: { request: name => send('permissions', name) },
+    recording: {
+      start: () => send('recording', 'start'),
+      stop: () => send('recording', 'stop'),
+      cancel: () => send('recording', 'cancel'),
+    },
+    notifications: { show: (title, body) => send('notifications', 'show', {title, body}) },
     binary: (name, options = {}) => send("binary", name, options),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
