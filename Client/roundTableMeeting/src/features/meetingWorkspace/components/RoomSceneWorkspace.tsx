@@ -1,6 +1,7 @@
 import { buildAgentInvitePrompt } from '../invitePrompts'
 import { usePromptLanguage } from '../usePromptLanguage'
 import { copyText } from '@/shared/utils/copyText'
+import { HubConnectionBuilder } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { createSceneDocument, type SceneContext } from '@roundtable/scene-sdk'
@@ -37,6 +38,18 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     window.addEventListener('roundtable:room-header-click', click)
     return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); port.current?.close() }
   }, [base, id, context.meetingId])
+  useEffect(() => {
+    const query = new URLSearchParams({ room: context.meetingId, generation })
+    const hub = new HubConnectionBuilder().withUrl('/hubs/scene-events?' + query).withAutomaticReconnect().build()
+    let closed = false
+    let retry: ReturnType<typeof setTimeout>
+    const schedule = () => { if (!closed) retry = setTimeout(start, 2000) }
+    const start = () => { if (!closed) void hub.start().catch(schedule) }
+    hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
+    hub.onclose(schedule)
+    queueMicrotask(start)
+    return () => { closed = true; clearTimeout(retry); void hub.stop() }
+  }, [context.meetingId, generation])
   if (error) return <Alert type="error" title={error} />
   if (!source) return null
   return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts" srcDoc={documentSource}

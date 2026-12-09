@@ -1,0 +1,52 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using RoundTableMeeting.Authentication;
+using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.Domain.Enums;
+using RoundTableMeeting.Repository.Sqlite.Database;
+using RoundTableMeeting.Scene.Sdk;
+
+namespace RoundTableMeeting.Scenes;
+
+/// <summary>将场景页面的连接绑定到已认证账号和该页面的房间、代次。</summary>
+internal sealed class SceneWebHub : Hub
+{
+    /// <inheritdoc/>
+    public override async Task OnConnectedAsync()
+    {
+        var query = Context.GetHttpContext()?.Request.Query;
+        if (query is null || !Guid.TryParse(query["room"], out var room)
+            || !Guid.TryParse(query["generation"], out var generation)
+            || !Guid.TryParse(Context.User?.FindFirst(AuthenticationConstants.ClaimType)?.Value, out var user))
+        {
+            Context.Abort();
+            return;
+        }
+        await Groups.AddToGroupAsync(Context.ConnectionId, Group(room, generation, user));
+        await base.OnConnectedAsync();
+    }
+
+    private static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";
+
+    internal static async Task DeliverAsync(RoundTableMeetingDbContext db, IHubContext<SceneWebHub> hub,
+        string extensionId, SceneWebEvent message, CancellationToken ct)
+    {
+        using var tx = await db.Database.BeginTransactionAsync(ct);
+        var members = db.MeetingParticipants.Where(m => m.MeetingId == message.Room && m.UserId.HasValue
+            && m.ParticipantType == ParticipantType.Human && m.MembershipState == MeetingMembershipState.Joined
+            && db.Set<RoomScene>().Any(s => s.MeetingId == m.MeetingId && s.Generation == message.Generation && s.ExtensionId == extensionId)
+            && db.Meetings.Any(r => r.ID == m.MeetingId && r.LifecycleState == MeetingLifecycleState.Active));
+        if (message.Recipients is { } recipients)
+        {
+            var ids = recipients.ToArray();
+            members = members.Where(m => ids.Contains(m.ID));
+        }
+        var users = await members.Select(m => m.UserId!.Value).Distinct().ToArrayAsync(ct);
+        if (users.Length > 0)
+        {
+            var groups = users.Select(user => Group(message.Room, message.Generation, user)).ToArray();
+            await hub.Clients.Groups(groups).SendAsync("sceneEvent", new { message.Id, message.Name, message.Payload }, ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+}

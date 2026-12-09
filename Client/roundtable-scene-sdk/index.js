@@ -1,7 +1,12 @@
 export function connectScene(port, context) {
   const handlers = new Set()
+  const events = new Set()
   const pending = new Map()
   port.onmessage = ({ data }) => {
+    if (data.kind === 'sceneEvent') {
+      for (const listener of events) listener(data.event)
+      return
+    }
     if (data.kind === 'header') {
       for (const callback of handlers) callback(data.target)
       return
@@ -23,6 +28,10 @@ export function connectScene(port, context) {
     context,
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
+    onEvent(listener) {
+      events.add(listener)
+      return () => events.delete(listener)
+    },
     onHeaderClick(callback) {
       handlers.add(callback)
       return () => handlers.delete(callback)

@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.Repository.Sqlite.Database;
+using RoundTableMeeting.Scene.Sdk;
+
 namespace RoundTableMeeting.Scenes;
 
 /// <summary>将扩展发件箱交给核心收件箱，持久接收后再发回执。</summary>
@@ -21,6 +25,19 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
                         await using var scope=scopes.CreateAsyncScope();
                         await scope.ServiceProvider.GetRequiredService<SceneRuntime>().Receive(entry.Id,delivery,stoppingToken);
                         entry.Extension.Acknowledge(delivery.Id);
+                    }
+                }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                { logger.LogWarning(ex,"扩展 {Id} 收件箱交接失败",entry.Id); }
+                if (entry.Extension is not ISceneWebEventSource source) continue;
+                try
+                {
+                    foreach (var message in source.PendingWebEvents())
+                    {
+                        await using var scope = scopes.CreateAsyncScope();
+                        await SceneWebHub.DeliverAsync(scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>(),
+                            scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(), entry.Id, message, stoppingToken);
+                        entry.Extension.Acknowledge(message.Id);
                     }
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)

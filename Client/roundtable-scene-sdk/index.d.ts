@@ -3,12 +3,14 @@ export interface SceneContext { meetingId: string; participantId: string; member
 export type HeaderTarget = 'title' | 'members'
 export interface RoomMember extends SceneMember { avatarUrl?: string; avatarColorSlot?: number; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
 export interface RoomRoster { members: RoomMember[] }
+export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export interface SceneClient {
   room(name: 'members'): Promise<RoomRoster>
   room(name: 'renameSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>
   context: SceneContext
   action<T>(name: string, input?: unknown): Promise<T>
+  onEvent(listener: (event: SceneWebEvent) => void): () => void
   onHeaderClick(listener: (target: HeaderTarget) => void): () => void
 }
 export interface SceneModule { mount(root: HTMLElement, client: SceneClient): void | (() => void) }

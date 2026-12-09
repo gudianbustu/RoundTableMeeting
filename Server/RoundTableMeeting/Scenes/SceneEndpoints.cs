@@ -8,6 +8,9 @@ internal static class SceneEndpoints
 {
     internal static void MapScenes(this WebApplication app)
     {
+        app.MapHub<SceneWebHub>("/hubs/scene-events", options => options.CloseOnAuthenticationExpiration = true)
+            .RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
         app.MapGet("/api/scenes", (SceneCatalog catalog) =>
             catalog.Entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new { id = e.Id, name = e.Name }))
             .RequireAuthorization()
