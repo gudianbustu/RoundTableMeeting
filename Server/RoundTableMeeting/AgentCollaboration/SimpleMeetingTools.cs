@@ -272,8 +272,8 @@ public sealed class SimpleMeetingTools
             return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
                 async (connection, token) =>
                 {
-                    var sessions = services.GetRequiredService<IEventBus>().Sessions;
-                    await sessions.CompleteAsync(new(connection.MeetingId,connection.ParticipantId,state.RemovalEpoch),[eventId],token);
+                    await services.GetRequiredService<Scenes.SceneActivities>().Transition(connection.MeetingId,
+                        connection.ParticipantId,state.RemovalEpoch,eventId,true,token);
                     return true;
                 }, ct);
         }, ct);
@@ -326,6 +326,9 @@ public sealed class SimpleMeetingTools
                     return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
                 var entry = requestedEvent.HasValue ? page.Deliveries.FirstOrDefault(e => e.EventId == requestedEvent) : page.Deliveries.FirstOrDefault();
                 if (entry is null) return new Delivery(page.MayHaveMore ? "more" : "idle");
+                if (!pluginStream)
+                    await sp.GetRequiredService<Scenes.SceneActivities>().Transition(meetingId, participantId,
+                        s.RemovalEpoch, entry.EventId, false, token);
                 return new Delivery("event", Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
             }, ct);
             if (outcome.State == "idle" && tracker is not null)

@@ -28,7 +28,7 @@ internal sealed class SceneWebHub : Hub
         await base.OnConnectedAsync();
     }
 
-    private static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";
+    internal static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";
 
     internal static async Task DeliverAsync(RoundTableMeetingDbContext db, IHubContext<SceneWebHub> hub,
         IHubContext<RoomDirectoryHub> directory, string extensionId, SceneWebEvent message, CancellationToken ct)

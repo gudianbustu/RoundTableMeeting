@@ -33,5 +33,10 @@ public sealed class MemberStateEvents(IServiceScopeFactory scopes)
             if (presence is not null) bus.Publish(new ParticipantPresenceChanged(meetingId, subject, roster, presence));
             return true;
         }, ct);
+        var activities = services.GetRequiredService<Scenes.SceneActivities>();
+        if (publicActivity != null)
+            await activities.Publish(meetingId, null, new(subject,null,publicActivity.State,publicActivity.Revision,null));
+        if (privateActivity != null && privateParticipants != null)
+            await activities.Publish(meetingId, null, new(subject,null,privateActivity.State,privateActivity.Revision,privateParticipants.ToArray()));
     }
 }

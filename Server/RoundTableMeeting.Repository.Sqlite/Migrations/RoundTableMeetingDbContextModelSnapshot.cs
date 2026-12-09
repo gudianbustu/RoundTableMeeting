@@ -665,6 +665,12 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ActivityRecipients")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Claimed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("Completed")
                         .HasColumnType("INTEGER");
 

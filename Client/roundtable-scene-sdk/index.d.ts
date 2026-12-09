@@ -5,7 +5,9 @@ export interface RoomMember extends SceneMember { avatarUrl?: string; avatarColo
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
+export interface SceneAgentActivity { member: string; eventId: string | null; state: string; version: number; recipients: string[] | null }
 export interface SceneClient {
+  onAgentActivity(listener: (activities: SceneAgentActivity[]) => void, onError?: (error: Error) => void): () => void
   permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
   recording: { start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
   notifications: { enabled(): Promise<boolean>; setEnabled(value: boolean): Promise<boolean> }

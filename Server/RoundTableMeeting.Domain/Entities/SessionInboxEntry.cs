@@ -22,6 +22,12 @@ public sealed class SessionInboxEntry : BaseEntity
     /// <summary>产生该待办的场景代次。</summary>
     public Guid? SceneGeneration { get; init; }
 
+    /// <summary>可见成员的 JSON 数组。星号表示房间公开，空值仅收件人可见。</summary>
+    public string? ActivityRecipients { get; init; }
+
+    /// <summary>Agent 已通过 next 领取此待办。</summary>
+    public bool Claimed { get; private set; }
+
     private SessionInboxEntry() { }
 
     /// <summary>为当前成员代次登记一份待投递指引。</summary>

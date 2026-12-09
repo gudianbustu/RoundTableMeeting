@@ -8,4 +8,8 @@ namespace RoundTableMeeting.Scene.Sdk;
 /// <param name="Epoch">收件成员的离场代次。</param>
 /// <param name="Purpose">接收方按通知或任务处理。</param>
 /// <param name="Guide">交给收件人的指引。</param>
-public sealed record SceneDelivery(Guid Id, Guid Room, Guid Generation, Guid Recipient, long Epoch, SceneDeliveryPurpose Purpose, string Guide);
+public sealed record SceneDelivery(Guid Id, Guid Room, Guid Generation, Guid Recipient, long Epoch, SceneDeliveryPurpose Purpose, string Guide)
+{
+    /// <summary>活动可见成员。null 表示房间公开，默认仅收件人可见。</summary>
+    public IReadOnlyList<Guid>? ActivityRecipients { get; init; } = [Recipient];
+}

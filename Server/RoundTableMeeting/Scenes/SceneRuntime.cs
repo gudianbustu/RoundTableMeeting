@@ -9,8 +9,9 @@ namespace RoundTableMeeting.Scenes;
 
 /// <summary>以当前房间和成员身份校验场景选择、工具与动作。</summary>
 /// <param name="db">核心数据库。</param>
+/// <param name="activities">Agent 活动发布。</param>
 /// <param name="catalog">可用场景目录。</param>
-internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog) : Abstraction.Services.IInitialRoomSceneService
+internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities) : Abstraction.Services.IInitialRoomSceneService
 {
     /// <inheritdoc/>
     public bool TryAssign(Guid roomId, string sceneId)
@@ -107,6 +108,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
 
     internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
     {
+        SessionInboxEntry? inserted = null;
         using var tx=await db.Database.BeginTransactionAsync(ct);
         if (await db.Set<RoomScene>().AnyAsync(s=>s.MeetingId==delivery.Room && s.Generation==delivery.Generation && s.ExtensionId==id,ct))
         {
@@ -114,10 +116,16 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
                 m.RemovalEpoch==delivery.Epoch && m.MembershipState==MeetingMembershipState.Joined && m.ParticipantType==ParticipantType.Agent,ct);
             if (recipient!=null && !await db.Set<SessionInboxEntry>().AnyAsync(e=>e.ID==delivery.Id,ct))
             {
-                db.Add(new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) { SceneGeneration=delivery.Generation });
+                inserted = new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) {
+                    SceneGeneration=delivery.Generation,
+                    ActivityRecipients=delivery.ActivityRecipients is null ? "*" : JsonSerializer.Serialize(delivery.ActivityRecipients)
+                };
+                db.Add(inserted);
                 await db.SaveChangesAsync(ct);
             }
         }
         await tx.CommitAsync(ct);
+        if (inserted != null && delivery.Purpose == SceneDeliveryPurpose.ActionRequired)
+            await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(inserted,"pending",1));
     }
 }

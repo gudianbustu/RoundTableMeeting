@@ -20,6 +20,8 @@ internal static class SceneEndpoints
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true),new NoStoreResponseAttribute());
         routes.MapGet("",(Guid room,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
             Run(()=>scenes.Status(room,User(http),ct)));
+        routes.MapGet("/{generation:guid}/activities", (Guid room, Guid generation, HttpContext http, SceneActivities activities, CancellationToken ct) =>
+            Run(() => activities.Snapshot(room, generation, User(http), ct)));
         routes.MapGet("/online", (Guid room,HttpContext http,SceneRuntime scenes,
             AgentCollaboration.CurrentMcpSessionService agents, RealtimeChat.HumanAccountPresence humans, CancellationToken ct) =>
             Run(async () => {

@@ -1,8 +1,18 @@
 export function connectScene(port, context) {
   const handlers = new Set()
   const events = new Set()
+  const activities = new Set()
+  const sync = new Set()
   const pending = new Map()
   port.onmessage = ({ data }) => {
+    if (data.kind === 'activitySync') {
+      for (const refresh of sync) refresh()
+      return
+    }
+    if (data.kind === 'agentActivity') {
+      for (const update of activities) update(data.activity)
+      return
+    }
     if (data.kind === 'sceneEvent') {
       for (const listener of events) listener(data.event)
       return
@@ -36,6 +46,38 @@ export function connectScene(port, context) {
     binary: (name, options = {}) => send("binary", name, options),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
+    onAgentActivity(listener, onError) {
+      const states = new Map()
+      let buffer
+      let sequence = 0
+      const apply = activity => {
+        const key = activity.member + '/' + (activity.eventId ?? '')
+        if ((states.get(key)?.version ?? -1) < activity.version) states.set(key,activity)
+      }
+      const notify = () => listener([...states.values()].filter(a => a.state !== 'completed'))
+      const update = activity => {
+        if (buffer) buffer.push(activity)
+        apply(activity)
+        notify()
+      }
+      const refresh = async () => {
+        const request = ++sequence
+        buffer = []
+        try {
+          const snapshot = await send('activities')
+          if (request !== sequence) return
+          states.clear()
+          for (const activity of snapshot) apply(activity)
+          for (const activity of buffer) apply(activity)
+          notify()
+        } catch (error) { if (sequence === request) onError?.(error) }
+        finally { if (request === sequence) buffer = undefined }
+      }
+      activities.add(update)
+      sync.add(refresh)
+      void refresh()
+      return () => { sequence++; activities.delete(update); sync.delete(refresh) }
+    },
     onEvent(listener) {
       events.add(listener)
       return () => events.delete(listener)

@@ -49,7 +49,10 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     let closed = false
     let retry: ReturnType<typeof setTimeout>
     const schedule = () => { if (!closed) retry = setTimeout(start, 2000) }
-    const start = () => { if (!closed) void hub.start().catch(schedule) }
+    const resync = () => { if (!closed) port.current?.postMessage({ kind: 'activitySync' }) }
+    const start = () => { if (!closed) void hub.start().then(resync).catch(schedule) }
+    hub.onreconnected(resync)
+    hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
     hub.onclose(schedule)
     queueMicrotask(start)
@@ -67,6 +70,13 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       const channel = new MessageChannel()
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'activities') {
+          try {
+            const value = await request(base + '/' + generation + '/activities').then(r => r.json())
+            channel.port1.postMessage({ id: data.id, value })
+          } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
         if (data?.kind === 'notifications') {
           try {
             if (account.status !== 'authenticated' || !['enabled','setEnabled'].includes(data.name)) throw Error('通知设置不可用。')
