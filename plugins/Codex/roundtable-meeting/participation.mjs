@@ -159,9 +159,24 @@ export async function attend(thread, link, mode = defaultMode()) {
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   schedule();
-  const effectiveMode = db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(row.id)?.mode;
-  return {room:row.id, id:row.id, site:row.site, participantId:binding(row.id).participant, mode:effectiveMode,
-    guide:effectiveMode==='next'?'已入会，请调用 meeting_next() 持续参会。':'已入会，结束本轮并等待插件来信。',...goalStep(thread)};
+  return admissionResult(thread, row.id);
+}
+
+function admissionResult(thread, id) {
+  const row = binding(id);
+  if (!row?.room || row.thread !== thread) throw Error('该入会请求已结束');
+  const mode = db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(id)?.mode;
+  const step = goalStep(thread);
+  const waiting = mode === 'next'
+    ? '持续参会时继续调用 meeting_next() 等待事件。'
+    : '来信唤醒时调用 meeting_next() 检查来信；返回 idle 后结束本轮，等待下次唤醒。';
+  return { state:'joined', ...step, id, room:id, bindingId:id, site:row.site, participantId:row.participant, mode,
+    guide:[step?.guide, '用 meeting_next() 领取场景欢迎通知或任务。按通知了解角色和下一步。收到任务时，用事件中的 room 调用 scene_tools，将返回的 sceneGeneration、操作名和业务参数对象传给 scene_call。通知读完或任务执行成功后，再调用 meeting_next() 确认并继续。',waiting].filter(Boolean).join(' ') };
+}
+
+function leaveInstruction(row,result){
+  const guide='调用 meeting_leave，参数为 '+JSON.stringify({bindingId:row.id})+'。收到退会确认后结束本轮。';
+  return {...result,room:row.id,bindingId:row.id,guide,afterHandling:guide};
 }
 
 async function nextForChat(thread, signal) {
@@ -181,6 +196,7 @@ async function nextForChat(thread, signal) {
     try {
       const result = await request(row,'read',{eventId:row.event},signal);
       if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
+      if(result.state==='leave_requested')return leaveInstruction(row,result);
       return {...result,room:row.id,bindingId:row.id,mode:'wake',afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并检查其他待办。idle 时结束本轮。'};
     } catch (error) {
       if (error.status !== 409 && error.status !== 410) throw error;
@@ -206,6 +222,7 @@ async function nextForChat(thread, signal) {
     return goalStep(thread) || result;
   }
   if(acceptedControl)modes.run(row.id,'next');
+  if(result.state==='leave_requested')return leaveInstruction(row,result);
   if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
   return {...result,room:row.id,bindingId:row.id,afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并继续等待，直到退会或切换模式。'};
 }
@@ -363,4 +380,4 @@ export function shutdown(){
   db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner);
 }
 
-export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,goalStep,stableChatId:host.stableChatId});
+export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,admissionResult,stableChatId:host.stableChatId,canStartConversation:host.canStartConversation});

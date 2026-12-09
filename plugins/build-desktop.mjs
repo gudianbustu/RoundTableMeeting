@@ -19,12 +19,16 @@ for(const target of ['DSH','ZCode','Antigravity']) {
     const shell=await readFile(join(source,'client.shell.js'),'utf8');
     await write(join(dest,'client.js'),shell.replace('/*__PANEL_SOURCE__*/',()=>panel.replace('export function mount','function mount')));
   } else {
-    await cp(join(codex,'server.mjs'),join(dest,'server.mjs'));
+    const manifestPath=target==='ZCode'?'.zcode-plugin/plugin.json':'plugin.json';
+    const {version}=JSON.parse(await readFile(join(source,manifestPath),'utf8'));
+    const codexVersion=JSON.parse(await readFile(join(codex,'.codex-plugin/plugin.json'),'utf8')).version;
+    const server=await readFile(join(codex,'server.mjs'),'utf8');
+    await write(join(dest,'server.mjs'),server.replaceAll(codexVersion,version));
     const panel=await readFile(join(root,'Client/roundtable-panel/src/panel.js'),'utf8');
     const adapter=await readFile(join(root,'Client/roundtable-panel/codex/adapter.js'),'utf8');
     await write(join(dest,'panel.html'),`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>圆桌会议</title><style>:root{color-scheme:light dark;font:14px/1.5 system-ui}body{margin:0}#panel{height:100dvh}</style><div id="panel"></div><script type="module">
 ${panel}
-${adapter}
+${adapter.replaceAll(codexVersion,version)}
 </script></html>`);
     if (target === 'ZCode') await write(join(output,target,'marketplace.json'),JSON.stringify({name:'roundtable-desktop',owner:{name:'RoundTableMeeting'},
       plugins:[{name:'roundtable-meeting',version:JSON.parse(await readFile(join(source,'.zcode-plugin/plugin.json'),'utf8')).version,source:'./roundtable-meeting',description:'圆桌会议'}]},null,2));

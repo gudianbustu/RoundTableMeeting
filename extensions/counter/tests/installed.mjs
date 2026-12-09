@@ -328,6 +328,9 @@ try {
   await api('/api/meetings/'+a+'/deletion',{confirmationName:'Counter A',operationId:randomUUID()})
   for(let i=0;i<100 && query(counterDb,'SELECT count(*) AS n FROM increments').n;i++)await delay(100)
   assert.equal(query(counterDb,'SELECT count(*) AS n FROM increments').n,0)
+  execFileSync(process.execPath,[resolve('extensions/counter/tests/panel-participation.mjs'),site,join(root,'panel-data')],{
+    stdio:'inherit',windowsHide:true,timeout:90000
+  })
   console.log('Installed counter, restart, isolated rooms, next, receipt replay and fixed MCP scene entry points passed.')
 } finally {
   if(harness){harness.stdin.end();harness.kill();await harnessExit}

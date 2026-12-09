@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep, stableChatId}) {
+export function panelWorkspace(db, {attend, act, overview, defaultMode, admissionResult, stableChatId, canStartConversation}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS profile_order(id TEXT PRIMARY KEY, position INTEGER NOT NULL);
@@ -134,7 +134,8 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
         await get('/api/meetings/'+encodeURIComponent(a.id)+'/order',{targetId:a.targetId,after:a.after});
         break;
       case 'meetings':return {items:(await get('/api/meetings')).filter(m=>m.permissions?.canInvite)};
-      case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,initialDiscussionMode:a.mode})).meeting.meetingId};
+      case 'scenes':return {items:await get('/api/scenes')};
+      case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,sceneId:a.sceneId})).meeting.meetingId};
       case 'join': {
         db.prepare('DELETE FROM join_requests WHERE expires<=?').run(Date.now());
         const existing=db.prepare('SELECT id FROM join_requests WHERE draft=? AND site=? AND meeting=? AND identity=? AND binding IS NULL').get(thread,site.url,a.meetingId,a.identity);
@@ -146,19 +147,20 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, goalStep
         const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
         const url=new URL('/agent/invite',site.url);url.searchParams.set('t',ticket.signedTicket);
         const id=randomUUID();
-        const details={defaultMode:defaultMode(),meetingId:a.meetingId,title:meeting.name,free:meeting.freeDiscussion,name:person.name,image:person.image,siteName:site.name};
+        const details={defaultMode:defaultMode(),meetingId:a.meetingId,title:meeting.name,name:person.name,image:person.image,siteName:site.name};
         db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(id,thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
         return {requestId:id};
       }
       case 'confirm_join': {
         const request=db.prepare('SELECT * FROM join_requests WHERE id=? AND expires>?').get(a.requestId,Date.now());
         if(!request)throw Error('入会请求已过期，请在面板重新加入');
-        if (stableChatId && request.draft !== thread) throw Error('请在发起入会请求的原聊天中确认');
-        if(request.binding){
-          if(!overview(thread).pluginBindings.some(row=>row.id===request.binding))throw Error('该请求已结束');
-          const mode=overview(thread).pluginBindings.find(row=>row.id===request.binding)?.mode;
-          return {state:'joined',bindingId:request.binding,mode,guide:mode==='next'?'继续调用 meeting_next()。':'等待插件来信。',...goalStep(thread)};
+        if (canStartConversation && request.draft.startsWith('panel-draft:')) {
+          const claim=db.prepare('UPDATE join_requests SET draft=? WHERE id=? AND draft=?').run(thread,request.id,request.draft);
+          if (!claim.changes) throw Error('入会请求已由其他对话接收');
+          request.draft=thread;
         }
+        if (stableChatId && request.draft !== thread) throw Error('请在发起入会请求的原聊天中确认');
+        if(request.binding) return {...admissionResult(thread,request.binding),state:'joined'};
         const row=await attend(thread,request.link,JSON.parse(request.details).defaultMode);
         saveSite(request.site);
         db.prepare('INSERT OR REPLACE INTO meeting_views VALUES(?,?)').run(row.id,request.details);

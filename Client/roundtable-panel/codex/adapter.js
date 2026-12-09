@@ -27,13 +27,24 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.13'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.14'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
+  const draftId=crypto.randomUUID();
   const dispose=mount(root,{version:1,call(op,data){
-    if(op==='start_join')return rpc('ui/message',{role:'user',content:[{type:'text',text:'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。若为持续参会且没有现有目标，请先创建本次圆桌目标再开始监听。'}]});
+    if(op==='start_join'){
+      const prompt='请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。若为持续参会且没有现有目标，请先创建本次圆桌目标再开始监听。';
+      return rpc('ui/message',{role:'user',content:[{type:'text',text:prompt}],
+        ...(data.newConversation?{_meta:{'com.google.antigravity/message':{target:'new'}}}:{})
+      }).then(result=>{
+        if(result?.isError)throw Error(result.content?.find(item=>item.type==='text')?.text || result.message || '宿主未确认消息已发送');
+      }).catch(error=>{
+        if(data.newConversation)return {manualPrompt:prompt,reason:error.message};
+        throw error;
+      });
+    }
     if(op==='open_link')return rpc('ui/open-link',{url:data.url});
-    return tool('workspace',{op:op==='state'?'overview':op,data});
+    return tool('workspace',{op:op==='state'?'overview':op,data:{...data,draftId}});
   }});
   window.addEventListener('pagehide',dispose,{once:true});
 }

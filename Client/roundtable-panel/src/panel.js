@@ -13,19 +13,34 @@ button,select{cursor:pointer}button:hover{background:var(--color-background-tert
 .site-picker{position:relative;max-width:43%;min-width:0}
 .site-picker select{display:block;appearance:none;width:100%;padding-block:4px;padding-inline-end:32px;text-overflow:ellipsis}
 .identity-picker{position:relative;width:100%}
-.identity-picker select,.identity-picker select::picker(select){appearance:base-select}
+select::picker(select){color:CanvasText;background-color:Canvas}
+select option{color:CanvasText;background-color:Canvas}
+select option:checked{color:HighlightText;background-color:Highlight}
+@supports (appearance:base-select){
+  select,.site-picker select,select::picker(select){appearance:base-select}
+  select::picker(select){border:1px solid GrayText;border-radius:6px;padding:3px}
+  select option{padding:4px 8px}
+  select option:is(:hover,:focus-visible){color:HighlightText;background-color:Highlight}
+  .site-picker select::picker-icon{display:none}
+}
 .identity-picker select{width:100%;padding:4px 32px 4px 10px}
 .identity-picker select::picker-icon{display:none}
-.identity-picker select::picker(select){background:var(--color-background-primary,Canvas);color:inherit;border:1px solid GrayText;border-radius:8px;padding:4px}
+.identity-picker select::picker(select){border-radius:8px;padding:4px}
 .identity-picker selectedcontent,.identity-picker option{display:flex;align-items:center;gap:8px;min-width:0}
 .identity-picker option{padding:5px 6px;border-radius:5px}
 .identity-picker option::checkmark{order:1;margin-inline-start:auto}
-.identity-picker option:is(:hover,:focus-visible,:checked){background:color-mix(in srgb,currentColor 12%,transparent)}
 .identity-picker span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .identity-picker .avatar{width:24px;height:24px;flex:none}
 .site-picker::after,.identity-picker::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .icon{min-width:32px;padding:4px 7px}.primary,.wide{width:100%;margin:14px 0 8px}.primary{background:var(--color-text-primary,CanvasText);color:var(--color-background-primary,Canvas)}
 label{display:grid;gap:4px;margin:12px 0}.item{min-height:52px;border-bottom:1px solid var(--color-border-secondary,color-mix(in srgb,currentColor 15%,transparent));padding:6px 0}.avatar{width:30px;height:30px;object-fit:cover;border-radius:50%}.row select{flex:1}.muted,small{color:var(--color-text-secondary,GrayText)}#error{white-space:pre-wrap;color:var(--color-text-danger,CanvasText)}
+.join-assist{padding:12px 14px;border:1px solid var(--color-border-secondary,color-mix(in srgb,CanvasText 15%,transparent));border-radius:10px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 4%,transparent));color:var(--color-text-primary,CanvasText);white-space:normal}
+.join-assist .row{flex-wrap:wrap;justify-content:space-between}
+.join-assist .row span{font-size:13px}
+.join-assist button{font-weight:600;font-size:13px}
+.join-assist details{margin-top:8px;font-size:12px;color:var(--color-text-secondary,GrayText)}
+.join-assist summary{cursor:pointer;width:fit-content}
+.join-assist textarea{display:block;width:100%;margin-top:8px;padding:8px;border:1px solid var(--color-border-secondary,GrayText);border-radius:6px;background:transparent;color:var(--color-text-primary,CanvasText);font:inherit;line-height:1.5;resize:vertical}
 button.primary:hover:enabled{background:color-mix(in srgb,var(--color-text-primary,CanvasText) 90%,var(--color-background-primary,Canvas))}
 input[role=switch]{appearance:none;width:36px;height:22px;border:0;border-radius:15px;background:GrayText;padding:3px;cursor:pointer}input[role=switch]:before{content:"";display:block;width:16px;height:16px;background:Canvas;border-radius:50%}input[role=switch]:checked{background:var(--color-text-primary,CanvasText)}input[role=switch]:checked:before{transform:translateX(14px)}
 h2 a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -387,9 +402,28 @@ export function mount(root,bridge){
   async function join(mid){
     const identity=activeProfile();if(!identity)throw Error('请先添加常用 Agent 身份');
     const site=view.site;
-    const {requestId}=await action('join',{meetingId:mid,identity:identity.id});
+    const {requestId,newConversation}=await action('join',{meetingId:mid,identity:identity.id});
     feedback.textContent='正在启动当前聊天，等待服务端确认入会…';
-    await action('start_join',{requestId});
+    const delivery=await action('start_join',{requestId,newConversation});
+    if(delivery?.manualPrompt){
+      const card=el('section',null,'join-assist'),details=el('details');
+      const instruction=el('textarea');instruction.rows=4;
+      instruction.readOnly=true;instruction.value=delivery.manualPrompt;
+      instruction.setAttribute('aria-label','入会指令');
+      const copy=el('button','复制入会指令');copy.type='button';
+      copy.onclick=async()=>{
+        try{await navigator.clipboard.writeText(instruction.value);copy.textContent='已复制'}
+        catch{details.open=true;instruction.focus();instruction.select();copy.textContent='已选中，请手动复制'}
+      };
+      details.append(el('summary','查看指令和发送详情'),el('p',delivery.reason),instruction);
+      card.append(row(el('span','复制指令到左侧对话，发送后即可入会。'),copy),details);
+      feedback.replaceChildren(card);
+      return;
+    }
+    if(newConversation){
+      feedback.textContent='已发送入会请求，请在新对话中查看确认结果。';
+      return;
+    }
     for(let attempt=0;attempt<60 && !disposed;attempt++){
       // Codex assigns a new thread ID when the draft receives its first message.
       const current=await action('state');
@@ -432,7 +466,7 @@ export function mount(root,bridge){
       if(!matches.length)list.append(el('p',query?'没有匹配的会议':'暂无可加入的会议'));
       for(const m of matches){
         const b=button('⇥',()=>join(m.meetingId),'icon','加入「'+m.name+'」');b.disabled=!p;
-        const line=item(m.name,b,m.freeDiscussion===true?'自由讨论':m.freeDiscussion===false?'点名讨论':'',null,list);
+        const line=item(m.name,b,'',null,list);
         if(matches.length>1)bindDrag(line,m.meetingId);
       }
     }
@@ -478,15 +512,16 @@ export function mount(root,bridge){
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     main.append(dialog);openDialog(dialog);code.focus();
   }
-  function createMeeting(){
+  async function createMeeting(){
+    const {items:scenes}=await action('scenes');
     const dialog=el('dialog',null,'create-dialog');
     const title=el('h2','新建会议');title.id='create-meeting-title';
     dialog.setAttribute('aria-labelledby',title.id);
     const close=button('×',()=>dialog.close(),'icon','关闭');
     dialog.append(row(title,close));
     const name=field('会议名称','','text',dialog);name.required=true;name.maxLength=128;
-    const mode=select([['directed','点名讨论'],['free','自由讨论']],'directed');
-    const label=el('label','讨论方式');label.append(mode);
+    const scene=select(scenes.map(s=>[s.id,s.name]),scenes.find(s=>s.id==='meeting')?.id ?? scenes[0]?.id ?? '');
+    const label=el('label','初始场景');label.append(scene);
     const identity=activeProfile(),message=el('p');message.setAttribute('role','status');
     let meetingId,requestId=crypto.randomUUID(),lastPayload;
     const submit=button('创建并加入',async()=>{
@@ -494,12 +529,12 @@ export function mount(root,bridge){
       close.disabled=true;submit.disabled=true;message.textContent='';
       try{
         if(!meetingId){
-          const payload={name:name.value.trim(),mode:mode.value};
+          const payload={name:name.value.trim(),sceneId:scene.value};
           const key=JSON.stringify(payload);
           if(lastPayload && lastPayload!==key)requestId=crypto.randomUUID();
           lastPayload=key;
           ({meetingId}=await action('create',{...payload,requestId}));
-          name.disabled=true;mode.disabled=true;
+          name.disabled=true;scene.disabled=true;
         }
         await join(meetingId);
         dialog.close();
@@ -508,6 +543,7 @@ export function mount(root,bridge){
         if(meetingId)submit.textContent='重试加入会议';
       }finally{close.disabled=false;submit.disabled=false}
     },'primary');
+    if (!scenes.length) { submit.disabled=true; message.textContent='暂无可用场景，无法创建会议。'; }
     dialog.append(label,row(avatar(identity.image),el('span',identity.name)),message,submit);
     dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault()});
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
@@ -522,7 +558,6 @@ export function mount(root,bridge){
     }
     main.append(title);
     const details=el('div');details.append(el('strong',m.name));
-    if(typeof m.free==='boolean')details.append(el('small',m.free?'自由讨论':'点名讨论'));
     const identity=row(details);identity.classList.add('joined-identity');
     if(m.image)identity.prepend(avatar(m.image));main.append(identity);
     const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'通过插件接收会议消息':'通过 next 等待消息。'));
@@ -552,16 +587,21 @@ export function mount(root,bridge){
     if(!site?.account)return login(site);
     return meetings();
   }
-  let checkingMode=false;
-  const timer=setInterval(async()=>{
-    if(checkingMode||busy||document.hidden||page!=='home'||!view?.meeting)return;
-    checkingMode=true;
+  let checkingState=false;
+  const canRefresh=()=>!disposed && !busy && !document.hidden && page==='home' && view && !shadow.querySelector('dialog[open]');
+  async function refresh(event){
+    if(checkingState || !canRefresh())return;
+    checkingState=true;
+    const previous=view;
     try{
       const updated=await action('state');
-      if(!busy && page==='home' && (updated.meeting?.wake!==view.meeting?.wake || !updated.meeting))await run(draw);
-    }catch{ /* 下次刷新重试。 */ }finally{checkingMode=false}
-  },5000);
-  const refresh=()=>{if(!document.hidden && page==='home' && !shadow.querySelector('dialog[open]'))run(draw)};
+      if(!canRefresh() || view!==previous)return;
+      if(event?.type==='visibilitychange' || Boolean(updated.meeting)!==Boolean(previous.meeting) ||
+         updated.meeting?.bindingId!==previous.meeting?.bindingId ||
+         updated.meeting?.wake!==previous.meeting?.wake)await run(draw);
+    }catch{ /* 下次刷新重试。 */ }finally{checkingState=false}
+  }
+  const timer=setInterval(refresh,5000);
   document.addEventListener('visibilitychange',refresh);
   main.append(button('重新读取状态',draw));
   run(draw);

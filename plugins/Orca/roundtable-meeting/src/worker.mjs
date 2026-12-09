@@ -31,7 +31,7 @@ export default function activate(orca) {
   };
   const names = ['state','set_default_mode','set_mode','save_site','select_site','remove_site','register','login','logout',
     'avatars','avatar_preview','select_profile','move_profile','remove_profile','save_profile','preview_code',
-    'join_account_by_code','move_meeting','meetings','create','join','leave'];
+    'join_account_by_code','move_meeting','meetings','scenes','create','join','leave'];
   for (const name of names) orca.panels.handle(name, input => run(name, input ?? {}));
   // 面板的聊天选择器数据源：CLI `orca agent list` 的 Orca 会话 ID。agents.list 代理已删除，不再注册。
   orca.panels.handle('chats.list', async () => json(await listChats()));

@@ -52,7 +52,7 @@
 
 ## Antigravity App 桌面插件
 
-在仓库根目录运行 `node plugins/build-desktop.mjs`。Antigravity 的安装源为 `.local/desktop-plugins/Antigravity/roundtable-meeting`，本机安装目录为 `~/.gemini/config/plugins/roundtable-meeting`。在宿主启用 `roundtable-meeting/meeting-wake` sidecar 后，它独立于侧栏接收通知，并借助宿主的 agentapi 投递到绑定的原聊天。已创建的聊天可从右侧栏 Plugins 菜单打开圆桌。
+在仓库根目录运行 `node plugins/build-desktop.mjs`。Antigravity 的安装源为 `.local/desktop-plugins/Antigravity/roundtable-meeting`，本机安装目录为 `~/.gemini/config/plugins/roundtable-meeting`。在宿主启用 `roundtable-meeting/meeting-wake` sidecar 后，它独立于侧栏接收通知，并借助宿主的 agentapi 投递到绑定的原聊天。已有聊天可从右侧栏 Plugins 菜单打开圆桌。空白聊天同样显示共用面板，用户选择会议并加入时，宿主在当前项目创建后台对话并向其发送该会议的确认请求。宿主未接受消息时，面板提供同一请求的入会指令，可复制到左侧空白聊天发送。确认入会时使用接收指令的真实对话 ID。
 ## Orca 桌面插件
 
 1. `node plugins/build-desktop.mjs`

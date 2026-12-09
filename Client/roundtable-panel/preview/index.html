@@ -16,12 +16,12 @@ const profiles=new Map(),meetings=new Map(),defaults=new Map();
 let site=sites[0],meeting=null;
 profiles.set(site.url,[{id:'agent',name:'白龙娘',avatar:gpt.id,image:gpt.imageUrl}]);
 function collection(map){if(!map.has(site.url))map.set(site.url,[]);return map.get(site.url)}
-function meetingList(){if(!meetings.has(site.url))meetings.set(site.url,[{meetingId:'demo',name:'插件测试会议',freeDiscussion:false}]);return meetings.get(site.url)}
+function meetingList(){if(!meetings.has(site.url))meetings.set(site.url,[{meetingId:'demo',name:'插件测试会议',sceneId:'counter'}]);return meetings.get(site.url)}
 function overview(){return {sites,site:site?.url||'',profiles:site?collection(profiles):[],identity:site?defaults.get(site.url):'',meeting}}
 function join(mid,id){
   const m=meetingList().find(x=>x.meetingId===mid),p=collection(profiles).find(x=>x.id===id);
   if(!m||!p)throw Error('请先选择身份与会议');
-  meeting={meetingId:mid,title:m.name,site:site.url,siteName:site.name,name:p.name,image:p.image,free:m.freeDiscussion,wake:false};
+  meeting={meetingId:mid,title:m.name,site:site.url,siteName:site.name,name:p.name,image:p.image,wake:false};
 }
 function workspace(op,a){
   switch(op){
@@ -33,6 +33,7 @@ function workspace(op,a){
     case 'overview':break;
     case 'avatars':return {items:entries};
     case 'avatar_preview':return {image:a.path};
+    case 'scenes':return {items:[{id:'counter',name:'计数器'}]};
     case 'meetings':return {items:meetingList()};
     case 'register':case 'login':site.account=a.username;break;
     case 'logout':site.account='';break;
@@ -62,7 +63,7 @@ function workspace(op,a){
     }
     case 'remove_profile':profiles.set(site.url,collection(profiles).filter(x=>x.id!==a.id));break;
     case 'select_profile':defaults.set(site.url,a.id);break;
-    case 'create':{const id=crypto.randomUUID();meetingList().push({meetingId:id,name:a.name,freeDiscussion:a.mode==='free'});return {meetingId:id}}
+    case 'create':{const id=crypto.randomUUID();meetingList().push({meetingId:id,name:a.name,sceneId:a.sceneId});return {meetingId:id}}
     case 'join':join(a.meetingId,a.identity);break;
     case 'leave':meeting=null;break;
     default:throw Error('尚未模拟此操作');

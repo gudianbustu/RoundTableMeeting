@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const resource = {
-  uri: host.panelResource ?? 'ui://roundtable-meeting/0.3.13/panel.html',
+  uri: host.panelResource ?? 'ui://roundtable-meeting/0.3.14/panel.html',
   name: '圆桌会议',
   mimeType: 'text/html;profile=mcp-app'
 };
@@ -26,7 +26,7 @@ function failure(message) {
 async function dispatch(method, params, signal) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.13' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.14' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [...(host.panelResource && !host.panelMetadata ? [workspace] : [panel,workspace]), ...meetingTools, ...sceneTools] };
     case 'resources/list': return { resources: [resource] };
@@ -36,13 +36,18 @@ async function dispatch(method, params, signal) {
       return { contents: [{ ...resource, text: await readFile(new URL('./panel.html', import.meta.url), 'utf8') }] };
     case 'tools/call': {
       if ((!host.panelResource || host.panelMetadata) && params.name === 'panel') return { content: [] };
-      const thread = host.thread ? host.thread(params) : params._meta?.threadId;
+      let thread = host.thread ? host.thread(params) : params._meta?.threadId;
+      if (!thread && host.canStartConversation && params.name === 'workspace' && params.arguments?.op !== 'confirm_join') {
+        const id = params.arguments?.data?.draftId;
+        if (typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) thread = 'panel-draft:' + id;
+      }
       if (typeof thread !== 'string' || !thread || (!host.thread && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(thread))) return failure('宿主未提供当前聊天 ID');
       const args = params.arguments ?? {};
       try {
         if (params.name === 'workspace') {
           if(args.op==='confirm_join')return failure('请从当前聊天确认入会');
           const view = await workspaceAction(thread,args.op,args.data);
+          if (host.canStartConversation && thread.startsWith('panel-draft:') && args.op === 'join') view.newConversation = true;
           return { content: [], _meta: { workspace:view } };
         }
         if (sceneTools.some(tool => tool.name === params.name)) {
