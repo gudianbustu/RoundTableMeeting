@@ -72,7 +72,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
     {
         // Serialize the scene check and invocation against a concurrent room switch.
         using var tx = await db.Database.BeginTransactionAsync(ct);
-        var (extension,context) = await Resolve(room,identity,agent,id,generation,ct);
+        var (extension,context,_) = await Resolve(room,identity,agent,id,generation,ct);
         if (agent && input.ValueKind != JsonValueKind.Object)
             throw new BadHttpRequestException("input 必须是对象。", 400);
         if (agent && !extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
@@ -80,7 +80,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         await tx.CommitAsync(ct);
         return result;
     }
-    private async Task<(ISceneExtension, SceneContext)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct)
+    private async Task<(ISceneExtension, SceneContext, long)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct)
     {
         var member=await Member(room,identity,agent,ct);
         var scene = await db.Set<RoomScene>().SingleOrDefaultAsync(s => s.MeetingId == room, ct);
@@ -105,15 +105,30 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             };
         }).ToArray();
         var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members };
-        return (entry.Extension, context);
+        return (entry.Extension, context, member.RemovalEpoch);
     }
 
     internal async Task<SceneBinaryResult> Transfer(Guid room, Guid user, string? id, Guid generation, string operation,
         SceneBinaryRequest request, CancellationToken ct, bool agent = false)
     {
-        var (extension,context) = await Resolve(room,user,agent,id,generation,ct);
+        var (extension,context,epoch) = await Resolve(room,user,agent,id,generation,ct);
         if (extension is not ISceneBinaryExtension binary) throw new BadHttpRequestException("场景没有二进制通道。",404);
-        return await binary.TransferAsync(context,operation,request,ct);
+        return await binary.TransferAsync(context, operation, request, Commit, ct);
+
+        async Task Commit(Action write)
+        {
+            // SQLite reserves the writer for this short transaction, after the body has been read.
+            using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (!await db.MeetingParticipants.AnyAsync(m => m.ID == context.Actor && m.MeetingId == room &&
+                m.RemovalEpoch == epoch && m.MembershipState == MeetingMembershipState.Joined &&
+                db.Meetings.Any(r => r.ID == room && r.LifecycleState == MeetingLifecycleState.Active), ct))
+                throw new BadHttpRequestException("房间成员身份失效。", 404);
+            if (!await db.Set<RoomScene>().AnyAsync(s => s.MeetingId == room && s.Generation == generation, ct))
+                throw new BadHttpRequestException("scene_changed: 上传期间场景已切换。", 409);
+            ct.ThrowIfCancellationRequested();
+            write();
+            await transaction.CommitAsync(CancellationToken.None);
+        }
     }
 
     internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
