@@ -1,12 +1,18 @@
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
 import { connectRoomDirectory } from '@/features/meetingWorkspace/api/roomDirectoryConnection'
 import { useEffect, useState } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
-import { CurrentUserBar } from '@/features/authentication'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { displayDesktopNotice } from '@/features/meetingWorkspace/api/desktopNotification'
+import { CurrentUserBar, useAuthentication } from '@/features/authentication'
 
 /** 为登录后的子页面提供导航；从会议进入设置时，保留返回该会议的入口。 */
 export function AuthenticatedLayout() {
-  useEffect(connectRoomDirectory, [])
+  const { state: authentication } = useAuthentication()
+  const user = authentication.status === 'authenticated' ? authentication.user.userId : undefined
+  const navigate = useNavigate()
+  useEffect(() => user ? connectRoomDirectory(notice => {
+    void displayDesktopNotice(user, notice, path => { void navigate(path) }).catch(console.error)
+  }) : undefined, [user, navigate])
   const [navigation, setNavigation] = useState<HTMLSpanElement | null>(null)
   const [topbar, setTopbar] = useState<HTMLDivElement | null>(null)
   const { pathname, state } = useLocation()

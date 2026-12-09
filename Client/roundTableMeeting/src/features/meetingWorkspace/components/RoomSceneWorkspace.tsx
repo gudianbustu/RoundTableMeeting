@@ -1,3 +1,5 @@
+import { notificationPreference } from '../api/desktopNotification'
+import { useAuthentication } from '@/features/authentication'
 import { sceneBrowserCapabilities } from './sceneBrowserCapabilities'
 import { buildAgentInvitePrompt } from '../invitePrompts'
 import { usePromptLanguage } from '../usePromptLanguage'
@@ -22,6 +24,7 @@ async function request(url: string, options?: RequestInit) {
 }
 
 function SceneFrame({ base, id, generation, context }: { base: string; id: string; generation: string; context: SceneContext }) {
+  const { state: account } = useAuthentication()
   const { language } = usePromptLanguage()
   const [modal, modalContext] = Modal.useModal()
   const [editing, setEditing] = useState<{name:string; meetingName:string}>()
@@ -64,9 +67,18 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       const channel = new MessageChannel()
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
-        if (['permissions', 'recording', 'notifications'].includes(data?.kind)) {
+        if (data?.kind === 'notifications') {
           try {
-            const value = await browser.invoke(data.kind, data.name, data.input)
+            if (account.status !== 'authenticated' || !['enabled','setEnabled'].includes(data.name)) throw Error('通知设置不可用。')
+            if (data.name === 'setEnabled' && typeof data.input !== 'boolean') throw Error('无效的通知设置。')
+            const value = notificationPreference(account.user.userId, id, data.name === 'setEnabled' ? data.input : undefined)
+            channel.port1.postMessage({id:data.id, value})
+          } catch(error) { channel.port1.postMessage({id:data.id, error:String(error)}) }
+          return
+        }
+        if (['permissions', 'recording'].includes(data?.kind)) {
+          try {
+            const value = await browser.invoke(data.kind, data.name)
             channel.port1.postMessage({ id: data.id, value })
           } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
           return

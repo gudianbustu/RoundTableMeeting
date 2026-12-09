@@ -8,7 +8,7 @@ export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailab
 export interface SceneClient {
   permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
   recording: { start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
-  notifications: { show(title: string, body?: string): Promise<void> }
+  notifications: { enabled(): Promise<boolean>; setEnabled(value: boolean): Promise<boolean> }
   room(name: 'members'): Promise<RoomRoster>
   room(name: 'renameSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>

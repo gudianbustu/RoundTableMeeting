@@ -52,9 +52,5 @@ it.each(['granted','default','denied'] as const)('propagates notification decisi
   })
   const browser = sceneBrowserCapabilities()
   expect(await browser.invoke('permissions','notifications')).toBe(decision)
-  const show = browser.invoke('notifications','show',{title:'会议提及',body:'测试'})
-  if (decision === 'granted') {
-    await show
-    expect(shown).toHaveBeenCalledWith('会议提及',{body:'测试'})
-  } else { await expect(show).rejects.toThrow(); expect(shown).not.toHaveBeenCalled() }
+  expect(shown).not.toHaveBeenCalled()
 })

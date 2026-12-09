@@ -2,7 +2,8 @@ import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { createUuid } from '@/shared/utils/createUuid'
 
 type Notice = { type: 'UpdateMeetingInfo' | 'SetMeetingAvailability'; eventId: string; meetingId: string; name?: string; description?: string; availability?: 'deleting' | 'deleted'; deliveryGeneration: string; isReplay: boolean }
-export function connectRoomDirectory() {
+import type { DesktopNotice } from './desktopNotification'
+export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) => void) {
   const subscriptionId = createUuid()
   let generations: (string | null)[] = [null]
   let lastApplied: string | undefined
@@ -35,6 +36,7 @@ export function connectRoomDirectory() {
     if (!stopped && !retry) retry = setTimeout(() => { retry = undefined; start() }, 5000)
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
+  hub.on('desktopNotification', notice => { if (!stopped) onNotification?.(notice) })
   hub.on('meetingRemoved', (id: string) => { if (!stopped) window.dispatchEvent(new CustomEvent('roundtable:availability', { detail: id })) })
   hub.on('accountEvent', async (value: Notice) => {
     if (stopped || !value?.eventId || !value.meetingId || value.deliveryGeneration !== hub.connectionId) return

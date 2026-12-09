@@ -36,7 +36,8 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
                     {
                         await using var scope = scopes.CreateAsyncScope();
                         await SceneWebHub.DeliverAsync(scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>(),
-                            scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(), entry.Id, message, stoppingToken);
+                            scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(),
+                            scope.ServiceProvider.GetRequiredService<IHubContext<RoundTableMeeting.RealtimeChat.RoomDirectoryHub>>(), entry.Id, message, stoppingToken);
                         entry.Extension.Acknowledge(message.Id);
                     }
                 }

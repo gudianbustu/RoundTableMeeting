@@ -8,7 +8,7 @@ export function sceneBrowserCapabilities() {
   let recorder: MediaRecorder | undefined
   let recording: Promise<Blob> | undefined
   let microphoneRequest: Promise<ScenePermissionState> | undefined
-  let notificationsGranted = false
+
 
   function release() {
     ++version
@@ -37,21 +37,16 @@ export function sceneBrowserCapabilities() {
     return microphoneRequest
   }
 
-  async function invoke(kind: string, name: string, input?: {title?: string; body?: string}) {
+  async function invoke(kind: string, name: string) {
     if (disposed) throw Error('场景已关闭。')
     if (kind === 'permissions') {
       if (name === 'microphone') return microphone()
       if (name !== 'notifications' || !window.isSecureContext || !('Notification' in window)) return 'unavailable'
       const result = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
-      notificationsGranted = !disposed && result === 'granted'
+
       return result
     }
-    if (kind === 'notifications' && name === 'show') {
-      if (!notificationsGranted || Notification.permission !== 'granted') throw Error('通知尚未授权。')
-      if (typeof input?.title !== 'string' || !input.title.trim()) throw Error('缺少通知标题。')
-      new Notification(input.title, {body: typeof input.body === 'string' ? input.body : undefined})
-      return
-    }
+
     if (kind !== 'recording') throw Error('未知浏览器操作。')
     if (name === 'cancel') { release(); return }
     if (name === 'start') {

@@ -20,6 +20,7 @@ public sealed class RoomDirectoryHub(HumanAccountPresence presence, IEventBus bu
             Context.Abort();
             return;
         }
+        await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(userId));
         await presence.ConnectAsync(userId, Context.ConnectionId);
         await base.OnConnectedAsync();
     }
@@ -32,6 +33,8 @@ public sealed class RoomDirectoryHub(HumanAccountPresence presence, IEventBus bu
             await presence.DisconnectAsync(userId, Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
+
+    internal static string AccountGroup(Guid userId) => $"account/{userId:D}";
 
     /// <summary>登记当前网页，重连时接管原进度。</summary>
     /// <param name="subscriptionId">页面实例标识。</param>

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.RealtimeChat;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Authentication;
 using RoundTableMeeting.Domain.Entities;
@@ -29,7 +31,7 @@ internal sealed class SceneWebHub : Hub
     private static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";
 
     internal static async Task DeliverAsync(RoundTableMeetingDbContext db, IHubContext<SceneWebHub> hub,
-        string extensionId, SceneWebEvent message, CancellationToken ct)
+        IHubContext<RoomDirectoryHub> directory, string extensionId, SceneWebEvent message, CancellationToken ct)
     {
         using var tx = await db.Database.BeginTransactionAsync(ct);
         var members = db.MeetingParticipants.Where(m => m.MeetingId == message.Room && m.UserId.HasValue
@@ -42,7 +44,18 @@ internal sealed class SceneWebHub : Hub
             members = members.Where(m => ids.Contains(m.ID));
         }
         var users = await members.Select(m => m.UserId!.Value).Distinct().ToArrayAsync(ct);
-        if (users.Length > 0)
+        if (message.Name == SceneDesktopNotification.EventName)
+        {
+            if (message.Recipients is { Count: > 0 } && users.Length > 0 &&
+                message.Payload.ValueKind == JsonValueKind.Object &&
+                message.Payload.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String &&
+                message.Payload.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String)
+            {
+                await directory.Clients.Groups(users.Select(RoomDirectoryHub.AccountGroup).ToArray()).SendAsync(
+                    "desktopNotification", new { message.Id, message.Room, extensionId, title, body }, ct);
+            }
+        }
+        else if (users.Length > 0)
         {
             var groups = users.Select(user => Group(message.Room, message.Generation, user)).ToArray();
             await hub.Clients.Groups(groups).SendAsync("sceneEvent", new { message.Id, message.Name, message.Payload }, ct);

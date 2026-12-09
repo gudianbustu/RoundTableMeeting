@@ -32,7 +32,7 @@ export function connectScene(port, context) {
       stop: () => send('recording', 'stop'),
       cancel: () => send('recording', 'cancel'),
     },
-    notifications: { show: (title, body) => send('notifications', 'show', {title, body}) },
+    notifications: { enabled: () => send('notifications', 'enabled'), setEnabled: value => send('notifications', 'setEnabled', value) },
     binary: (name, options = {}) => send("binary", name, options),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
