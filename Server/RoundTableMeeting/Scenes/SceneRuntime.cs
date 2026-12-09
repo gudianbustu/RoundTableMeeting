@@ -81,7 +81,13 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         var agents=await db.MeetingParticipants.Where(m=>m.MeetingId==room && m.ParticipantType==ParticipantType.Agent &&
             m.MembershipState==MeetingMembershipState.Joined).ToDictionaryAsync(m=>m.ID,m=>m.RemovalEpoch,ct);
         var isCreator = !agent && await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == identity, ct);
-        var result=entry.Extension.Invoke(new(room,generation,member.ID,agents,isCreator),action,input);
+        var members = new Lazy<IReadOnlyList<SceneMember>>(() => db.MeetingParticipants
+            .Where(m => m.MeetingId == room && m.MembershipState == MeetingMembershipState.Joined)
+            .Select(m => new SceneMember(m.ID, m.DisplayName,
+                m.ParticipantType == ParticipantType.Agent ? SceneMemberType.Agent : SceneMemberType.Human))
+            .ToArray());
+        var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members.Value };
+        var result = entry.Extension.Invoke(context, action, input);
         await tx.CommitAsync(ct);
         return result;
     }
