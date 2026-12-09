@@ -118,13 +118,14 @@ public sealed class MeetingWorkspaceService(
     public async Task<IReadOnlyList<MeetingListItemDto>> ListAsync(CancellationToken cancellationToken = default, bool history = false)
     {
         if (!TryUser(out var userId)) return [];
+        var counts = history ? [] : await meetings.CountTasksAsync(userId, cancellationToken);
         var result = new List<MeetingListItemDto>();
         foreach (var row in await meetings.ListForUserAsync(userId, cancellationToken))
         {
             if ((row.Participant.MembershipState == Domain.Enums.MeetingMembershipState.Left) != history) continue;
             if (history && row.Participant.HiddenFromHistory) continue;
             result.Add(new(row.Meeting.ID, row.Meeting.Name, row.Participant.DisplayName, row.Meeting.CreatorUserId == userId, row.Participant.JoinedAtUtc)
-            { MembershipState = MembershipName(row.Participant), Permissions = Permissions(row.Meeting, row.Participant) });
+            { TaskCount = counts.GetValueOrDefault(row.Meeting.ID), MembershipState = MembershipName(row.Participant), Permissions = Permissions(row.Meeting, row.Participant) });
         }
         return result;
     }

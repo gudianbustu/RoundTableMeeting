@@ -36,6 +36,7 @@ export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) =>
     if (!stopped && !retry) retry = setTimeout(() => { retry = undefined; start() }, 5000)
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
+  hub.on('memberTasksChanged', () => { if (!stopped) window.dispatchEvent(new Event('roundtable:member-tasks-changed')) })
   hub.on('desktopNotification', notice => { if (!stopped) onNotification?.(notice) })
   hub.on('meetingRemoved', (id: string) => { if (!stopped) window.dispatchEvent(new CustomEvent('roundtable:availability', { detail: id })) })
   hub.on('accountEvent', async (value: Notice) => {

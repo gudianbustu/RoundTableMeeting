@@ -11,6 +11,14 @@ namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 public sealed class MeetingRepository : IMeetingRepository, IScopedDependency<IMeetingRepository>
 {
     private readonly RoundTableMeetingDbContext dbContext;
+    /// <inheritdoc/>
+    public Task<Dictionary<Guid, int>> CountTasksAsync(Guid userId, CancellationToken ct) =>
+        (from task in dbContext.Set<RoomMemberTask>()
+         join member in dbContext.MeetingParticipants on task.ParticipantId equals member.ID
+         where member.UserId == userId && member.MembershipState == MeetingMembershipState.Joined &&
+            !task.Completed
+         group task by task.MeetingId into tasks
+         select new { Room = tasks.Key, Count = tasks.Count() }).ToDictionaryAsync(x => x.Room, x => x.Count, ct);
     /// <summary>初始化会议仓储。</summary>
     /// <param name="dbContext">用于读写数据库的 EF Core 上下文。</param>
     public MeetingRepository(RoundTableMeetingDbContext dbContext) => this.dbContext = dbContext;

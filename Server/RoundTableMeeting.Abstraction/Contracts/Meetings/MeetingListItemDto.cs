@@ -9,6 +9,8 @@ public sealed record MeetingListItemDto(Guid MeetingId, string Name, string MyDi
 {
     /// <summary>成员关系状态。</summary>
     public string MembershipState { get; init; } = "joined";
+    /// <summary>当前成员尚待处理的事项数。</summary>
+    public int TaskCount { get; init; }
     /// <summary>权限。</summary>
     public MeetingPermissionsDto? Permissions { get; init; }
 }

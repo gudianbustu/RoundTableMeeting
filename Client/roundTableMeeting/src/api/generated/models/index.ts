@@ -945,6 +945,7 @@ export function deserializeIntoMeetingListItemDto(meetingListItemDto: Partial<Me
         "joinedAt": n => { meetingListItemDto.joinedAt = n.getDateValue(); },
         "meetingId": n => { meetingListItemDto.meetingId = n.getGuidValue(); },
         "membershipState": n => { meetingListItemDto.membershipState = n.getStringValue(); },
+        "taskCount": n => { meetingListItemDto.taskCount = n.getNumberValue(); },
         "myDisplayName": n => { meetingListItemDto.myDisplayName = n.getStringValue(); },
         "name": n => { meetingListItemDto.name = n.getStringValue(); },
         "permissions": n => { meetingListItemDto.permissions = n.getObjectValue<MeetingPermissionsDto>(createMeetingPermissionsDtoFromDiscriminatorValue); },
@@ -1408,6 +1409,7 @@ export interface MeetingLifecycleStatusRequest extends AdditionalDataHolder, Par
  * 描述会议列表条目的数据。
  */
 export interface MeetingListItemDto extends AdditionalDataHolder, Parsable {
+    taskCount?: number | null;
     /**
      * 是否为创建者。
      */
@@ -2026,6 +2028,7 @@ export function serializeMeetingListItemDto(writer: SerializationWriter, meeting
     writer.writeDateValue("joinedAt", meetingListItemDto.joinedAt);
     writer.writeGuidValue("meetingId", meetingListItemDto.meetingId);
     writer.writeStringValue("membershipState", meetingListItemDto.membershipState);
+    writer.writeNumberValue("taskCount", meetingListItemDto.taskCount);
     writer.writeStringValue("myDisplayName", meetingListItemDto.myDisplayName);
     writer.writeStringValue("name", meetingListItemDto.name);
     writer.writeObjectValue<MeetingPermissionsDto>("permissions", meetingListItemDto.permissions, serializeMeetingPermissionsDto);

@@ -8,7 +8,7 @@ export async function listMeetings(signal?: AbortSignal, view: 'active' | 'histo
     const values = await getApiClient().api.meetings.get({ ...options(signal), queryParameters: { view } })
     return (values ?? []).map((value: Partial<MeetingListItemDto>) => {
       if (!value.meetingId || !value.name || !value.myDisplayName) throw new Error('Invalid meeting list response')
-      return { meetingId: guid(value.meetingId), name: value.name, myDisplayName: value.myDisplayName, isCreator: Boolean(value.isCreator), joinedAt: value.joinedAt ?? undefined }
+      return { meetingId: guid(value.meetingId), name: value.name, myDisplayName: value.myDisplayName, isCreator: Boolean(value.isCreator), taskCount: value.taskCount ?? 0, joinedAt: value.joinedAt ?? undefined }
     })
   } catch (error) { throw meetingError(error) }
 }

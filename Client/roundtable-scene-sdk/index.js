@@ -9,6 +9,7 @@ export function avatarBackgroundColor(slot) {
 }
 
 export function connectScene(port, context, state = 'connecting') {
+  const storageListeners = new Set()
   const connectionListeners = new Set()
   const handlers = new Set()
   const events = new Set()
@@ -16,6 +17,10 @@ export function connectScene(port, context, state = 'connecting') {
   const sync = new Set()
   const pending = new Map()
   port.onmessage = ({ data }) => {
+    if (data.kind === 'localStoreChanged') {
+      for (const listener of storageListeners) listener(data.key)
+      return
+    }
     if (data.kind === 'connectionState') {
       if (state !== data.state) {
         state = data.state
@@ -54,6 +59,15 @@ export function connectScene(port, context, state = 'connecting') {
     }
   return {
     context,
+    localStore: {
+      getItem: key => send('localStore', 'getItem', {key}),
+      setItem: (key, value) => send('localStore', 'setItem', {key, value}),
+      removeItem: key => send('localStore', 'removeItem', {key}),
+      subscribe(listener) {
+        storageListeners.add(listener)
+        return () => storageListeners.delete(listener)
+      },
+    },
     onConnectionStateChanged(listener) {
       connectionListeners.add(listener)
       listener(state)

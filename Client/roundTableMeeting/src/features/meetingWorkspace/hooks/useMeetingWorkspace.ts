@@ -109,8 +109,9 @@ export function useMeetingWorkspace() {
       if (activeRoute.current) void requestDetails(activeRoute.current)
     }
     window.addEventListener('roundtable:directory-connected', reconnected)
+    window.addEventListener('roundtable:member-tasks-changed', reload)
     window.addEventListener('focus', reload)
-    return () => { window.removeEventListener('roundtable:directory-connected', reconnected); window.removeEventListener('focus', reload); listController.current?.abort() }
+    return () => { window.removeEventListener('roundtable:directory-connected', reconnected); window.removeEventListener('roundtable:member-tasks-changed', reload); window.removeEventListener('focus', reload); listController.current?.abort() }
   }, [requestList, requestDetails])
   const detailKey = JSON.stringify([routeId, view])
   const [lastDetailKey, setLastDetailKey] = useState(detailKey)

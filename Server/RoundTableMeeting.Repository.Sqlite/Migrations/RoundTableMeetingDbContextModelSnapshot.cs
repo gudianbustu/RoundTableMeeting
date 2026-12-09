@@ -643,6 +643,30 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomMemberTask", b =>
+                {
+                    b.Property<Guid>("MeetingId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExtensionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Completed")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("MeetingId", "ExtensionId", "ParticipantId", "TaskId");
+
+                    b.HasIndex("ParticipantId", "MeetingId");
+
+                    b.ToTable("RoomMemberTasks", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomScene", b =>
                 {
                     b.Property<Guid>("MeetingId")
@@ -997,6 +1021,16 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomMemberTask", b =>
+                {
+                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId", "MeetingId")
+                        .HasPrincipalKey("ID", "MeetingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.RoomScene", b =>

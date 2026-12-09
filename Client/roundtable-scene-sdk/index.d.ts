@@ -7,7 +7,15 @@ export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
 export interface SceneAgentActivity { member: string; eventId: string | null; state: string; version: number; recipients: string[] | null }
 export type SceneConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
+export interface SceneLocalStore {
+  getItem(key: string): Promise<string | null>
+  setItem(key: string, value: string): Promise<void>
+  removeItem(key: string): Promise<void>
+  /** key 为 null 时，浏览器已清除整个存储。 */
+  subscribe(listener: (key: string | null) => void): () => void
+}
 export interface SceneClient {
+  localStore: SceneLocalStore
   onConnectionStateChanged(listener: (state: SceneConnectionState) => void): () => void
   reconnect(): Promise<void>
   onAgentActivity(listener: (activities: SceneAgentActivity[]) => void, onError?: (error: Error) => void): () => void

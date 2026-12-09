@@ -34,6 +34,29 @@ internal sealed class SceneWebHub : Hub
         IHubContext<RoomDirectoryHub> directory, string extensionId, SceneWebEvent message, CancellationToken ct)
     {
         using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (message.Name == SceneMemberTask.EventName)
+        {
+            if (message.Recipients is not { Count: 1 } || message.Payload.ValueKind != JsonValueKind.Object ||
+                !message.Payload.TryGetProperty("taskId", out var id) || id.ValueKind != JsonValueKind.String ||
+                !id.TryGetGuid(out var taskId) || taskId == Guid.Empty ||
+                !message.Payload.TryGetProperty("completed", out var status) ||
+                status.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return;
+            var recipient = message.Recipients[0];
+            var member = await db.MeetingParticipants.SingleOrDefaultAsync(m => m.ID == recipient && m.MeetingId == message.Room &&
+                m.MembershipState == MeetingMembershipState.Joined && db.Meetings.Any(r =>
+                    r.ID == m.MeetingId && r.LifecycleState == MeetingLifecycleState.Active), ct);
+            if (member == null) return;
+            var entry = await db.Set<RoomMemberTask>().AsTracking().SingleOrDefaultAsync(t => t.MeetingId == message.Room &&
+                t.ExtensionId == extensionId && t.ParticipantId == recipient && t.TaskId == taskId, ct);
+            if (entry == null) db.Add(new RoomMemberTask { MeetingId = message.Room, ParticipantId = recipient,
+                ExtensionId = extensionId, TaskId = taskId, Completed = status.GetBoolean() });
+            else if (status.GetBoolean()) entry.Completed = true;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            if (member.UserId is Guid userId)
+                await directory.Clients.Group(RoomDirectoryHub.AccountGroup(userId)).SendAsync("memberTasksChanged", message.Room, ct);
+            return;
+        }
         var members = db.MeetingParticipants.Where(m => m.MeetingId == message.Room && m.UserId.HasValue
             && m.ParticipantType == ParticipantType.Human && m.MembershipState == MeetingMembershipState.Joined
             && db.Set<RoomScene>().Any(s => s.MeetingId == m.MeetingId && s.Generation == message.Generation && s.ExtensionId == extensionId)

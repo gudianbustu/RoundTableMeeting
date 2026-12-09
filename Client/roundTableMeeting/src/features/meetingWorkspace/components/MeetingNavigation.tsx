@@ -16,7 +16,7 @@ function SortableMeetingButton({ meetingId, ...button }: ButtonHTMLAttributes<HT
 }
 
 /** 在会议间切换，显示未读数并支持调整当前会议顺序，以及重新加入或隐藏历史会议。 */
-export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {}, meetings, historyMeetings, selectedId, details, detailLoading, onEditInformation, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { onOrderRefresh?: () => void; orderOwner?: string; unreadCounts?: Record<string, number>; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onEditInformation?: (id: string) => void; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
+export function MeetingNavigation({ onOrderRefresh, orderOwner, meetings, historyMeetings, selectedId, details, detailLoading, onEditInformation, onDelete, onLeave, onRejoin, onHide, operationLoading, loading, onSelect, onCreate, onJoin, view = 'active', onViewChange }: { onOrderRefresh?: () => void; orderOwner?: string; details?: MeetingDetails; detailLoading?: boolean; onRejoin?: (id: string) => void; onHide?: (id: string) => void; operationLoading?: boolean; onEditInformation?: (id: string) => void; onDelete?: () => void; onLeave?: () => void; view?: 'active' | 'history'; onViewChange?: (view: 'active' | 'history') => void; meetings: MeetingListItem[]; historyMeetings?: MeetingListItem[]; selectedId?: string; loading?: boolean; onSelect: (id: string) => void; onCreate: () => void; onJoin: () => void }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const [historyExpanded, setHistoryExpanded] = useState(false)
@@ -36,7 +36,7 @@ export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {
     const sortable = Boolean(orderOwner && !history)
     const items = rows.map(meeting => {
       const current = selectedId === meeting.meetingId && details?.meetingId === meeting.meetingId && !detailLoading ? details : undefined
-      const count = !history ? unreadCounts[meeting.meetingId] ?? 0 : 0
+      const count = !history ? meeting.taskCount ?? 0 : 0
       const historical = history && (!current || current.membershipState === 'left')
       const menuItems = historical ? [
           { key: 'rejoin', label: '重新入会', icon: <LoginOutlined />, disabled: operationLoading },
@@ -52,7 +52,7 @@ export function MeetingNavigation({ onOrderRefresh, orderOwner, unreadCounts = {
         'aria-current': selectedId === meeting.meetingId ? 'page' as const : undefined,
         onClick: () => { setInfoId(undefined); setMenuId(undefined); onSelect(meeting.meetingId) },
       }
-      const label = <><i aria-hidden="true" className="meeting-chat-icon" /><span><span className="meeting-nav-title"><strong>{meeting.name}</strong>{count > 0 && <Badge count={count} overflowCount={999} aria-label={`未读 ${count > 999 ? '999+' : count} 条`} />}</span>{!historyMeetings && <small>{meeting.myDisplayName}</small>}</span></>
+      const label = <><i aria-hidden="true" className="meeting-chat-icon" /><span><span className="meeting-nav-title"><strong>{meeting.name}</strong>{count > 0 && <Badge count={count} overflowCount={999} aria-label={`待办 ${count > 999 ? '999+' : count} 条`} />}</span>{!historyMeetings && <small>{meeting.myDisplayName}</small>}</span></>
       return <div key={meeting.meetingId} className={selectedId === meeting.meetingId ? 'meeting-navigation-item selected' : 'meeting-navigation-item'}>
         {sortable
           ? <SortableMeetingButton meetingId={meeting.meetingId} {...selection}>{label}</SortableMeetingButton>

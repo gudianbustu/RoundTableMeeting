@@ -30,6 +30,17 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   const [editing, setEditing] = useState<{name:string; meetingName:string}>()
   const [source, setSource] = useState('')
   const [error, setError] = useState('')
+  const storagePrefix = account.status === 'authenticated'
+    ? 'roundtable.scene.' + JSON.stringify([account.user.userId, id]) + ':' : undefined
+  useEffect(() => {
+    if (!storagePrefix) return
+    const changed = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || (event.key !== null && !event.key.startsWith(storagePrefix))) return
+      port.current?.postMessage({kind:'localStoreChanged', key:event.key?.slice(storagePrefix.length) ?? null})
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [storagePrefix])
   const capabilities = useRef<ReturnType<typeof sceneBrowserCapabilities> | null>(null)
   const connectionState = useRef<SceneConnectionState>('connecting')
   const reconnect = useRef<() => Promise<void>>(async () => { throw Error('连接尚未就绪') })
@@ -97,6 +108,23 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       const channel = new MessageChannel()
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'localStore') {
+          try {
+            if (!storagePrefix || typeof data.input?.key !== 'string') throw Error('本地存储键无效。')
+            const key = storagePrefix + data.input.key
+            const previous = localStorage.getItem(key)
+            if (data.name === 'getItem') {
+              channel.port1.postMessage({ id:data.id, value:previous })
+              return
+            }
+            if (data.name === 'setItem' && typeof data.input.value === 'string') localStorage.setItem(key, data.input.value)
+            else if (data.name === 'removeItem') localStorage.removeItem(key)
+            else throw Error('本地存储操作无效。')
+            if (localStorage.getItem(key) !== previous) channel.port1.postMessage({kind:'localStoreChanged', key:data.input.key})
+            channel.port1.postMessage({id:data.id})
+          } catch (error) { channel.port1.postMessage({id:data.id, error:String(error)}) }
+          return
+        }
         if (data?.kind === 'reconnect') {
           try {
             await reconnect.current()

@@ -60,12 +60,11 @@ it('waits for the target meeting permissions instead of reusing the previous mee
 
 it('filters only current meeting names and restores the original rows on clear', () => {
   const select = vi.fn()
-  render(<MeetingNavigation meetings={meetings} selectedId="a" historyMeetings={[{ ...meetings[0], meetingId: 'h', name: '历史事项' }]}
-    unreadCounts={{ b: 3 }} onSelect={select} onCreate={vi.fn()} onJoin={vi.fn()} />)
+  render(<MeetingNavigation meetings={meetings.map(m => ({...m, taskCount:m.meetingId === 'b' ? 3 : 0}))} selectedId="a" historyMeetings={[{ ...meetings[0], meetingId: 'h', name: '历史事项' }]} onSelect={select} onCreate={vi.fn()} onJoin={vi.fn()} />)
   const search = screen.getByRole('textbox', { name: '搜索会议' })
   fireEvent.change(search, { target: { value: ' 乙 ' } })
   expect(screen.queryByText('甲会议')).toBeNull()
-  expect(screen.getByLabelText('未读 3 条')).toBeInTheDocument()
+  expect(screen.getByLabelText('待办 3 条')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '历史会议' }))
   expect(screen.getByText('历史事项')).toBeVisible()
   fireEvent.change(search, { target: { value: 'Alice' } })
