@@ -1,4 +1,4 @@
-export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human' }
+export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human'; isCreator: boolean }
 export interface SceneContext { meetingId: string; participantId: string; members: SceneMember[] }
 export type HeaderTarget = 'title' | 'members'
 export interface RoomMember extends SceneMember { avatarUrl?: string; avatarColorSlot?: number; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }

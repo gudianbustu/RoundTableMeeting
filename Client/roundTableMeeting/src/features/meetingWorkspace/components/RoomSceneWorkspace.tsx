@@ -53,7 +53,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
             if (data.name === 'members') {
               const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<string[]>)])
               result = { members: details.participants.filter(m => m.membershipState !== 'left').map(m => ({
-                participantId: m.participantId, displayName: m.displayName, type: m.type, online: online.includes(m.participantId),
+                participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, online: online.includes(m.participantId),
                 avatarUrl: m.avatarUrl, avatarColorSlot: m.avatarColorSlot,
                 canRenameSelf: m.isCurrentUser && m.type === 'human',
                 switchTo: m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
@@ -136,7 +136,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: Meeting
   }
   const context: SceneContext = {
     meetingId: meeting.meetingId, participantId: meeting.currentParticipant?.participantId ?? '',
-    members: meeting.participants.filter(m => m.membershipState !== 'left').map(({participantId,displayName,type}) => ({participantId,displayName,type})),
+    members: meeting.participants.filter(m => m.membershipState !== 'left').map(({participantId,displayName,type,isCreator}) => ({participantId,displayName,type,isCreator})),
   }
   return <>
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}

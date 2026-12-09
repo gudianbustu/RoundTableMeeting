@@ -80,7 +80,8 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         if (agent && !entry.Extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
         var agents=await db.MeetingParticipants.Where(m=>m.MeetingId==room && m.ParticipantType==ParticipantType.Agent &&
             m.MembershipState==MeetingMembershipState.Joined).ToDictionaryAsync(m=>m.ID,m=>m.RemovalEpoch,ct);
-        var result=entry.Extension.Invoke(new(room,generation,member.ID,agents),action,input);
+        var isCreator = !agent && await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == identity, ct);
+        var result=entry.Extension.Invoke(new(room,generation,member.ID,agents,isCreator),action,input);
         await tx.CommitAsync(ct);
         return result;
     }

@@ -16,7 +16,7 @@ public sealed class CounterTests
         {
             var room = Guid.NewGuid();
             var member = Guid.NewGuid();
-            var context = new SceneContext(room, Guid.NewGuid(), Guid.NewGuid(), new Dictionary<Guid,long> { [member] = 3 });
+            var context = new SceneContext(room, Guid.NewGuid(), Guid.NewGuid(), new Dictionary<Guid,long> { [member] = 3 }, IsCreator: false);
             var input = JsonSerializer.SerializeToElement(new { operationId = Guid.NewGuid(), recipient = member });
             using var counter = Open(debug.FullName);
             counter.Notify(new("enter", room, context.Generation, null) { Agents = context.Agents });
