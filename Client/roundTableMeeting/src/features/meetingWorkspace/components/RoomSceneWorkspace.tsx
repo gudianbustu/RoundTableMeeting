@@ -140,9 +140,9 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       cancelTransfers.current()
       port.current?.close()
       capabilities.current?.dispose()
-      const browser = sceneBrowserCapabilities()
-      capabilities.current = browser
       const channel = new MessageChannel()
+      const browser = sceneBrowserCapabilities(() => channel.port1.postMessage({kind:'recordingInterrupted'}))
+      capabilities.current = browser
       const transfers = new Map<string, AbortController>()
       cancelTransfers.current = () => {
         for (const transfer of transfers.values()) transfer.abort()
@@ -150,6 +150,17 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       }
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'openExternal') {
+          try {
+            if (typeof data.input !== 'string') throw Error('无效的链接地址。')
+            const url = new URL(data.input)
+            if (url.protocol !== 'https:' && url.protocol !== 'http:') throw Error('仅允许打开 HTTP(S) 链接。')
+            if (!navigator.userActivation.isActive) throw Error('请点击链接以打开新标签页。')
+            window.open(url.href, '_blank', 'noopener,noreferrer')
+            channel.port1.postMessage({ id: data.id })
+          } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
         if (data?.kind === 'roomSwitchGuard') {
           switchGuard.current = data.enabled === true
           return

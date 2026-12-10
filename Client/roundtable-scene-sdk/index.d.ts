@@ -29,7 +29,8 @@ export interface SceneClient {
   reconnect(): Promise<void>
   onAgentActivity(listener: (activities: SceneAgentActivity[]) => void, onError?: (error: Error) => void): () => void
   permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
-  recording: { start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
+  openExternal(url: string): Promise<void>
+  recording: { onInterrupted(listener: () => void): () => void; start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
   notifications: { enabled(): Promise<boolean>; setEnabled(value: boolean): Promise<boolean> }
   room(name: 'members'): Promise<RoomRoster>
   room(name: 'renameSelf'): Promise<void>

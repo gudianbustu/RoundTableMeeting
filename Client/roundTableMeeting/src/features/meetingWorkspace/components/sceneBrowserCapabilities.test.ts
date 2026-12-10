@@ -18,11 +18,13 @@ it('reuses the granted device and returns the recorded audio', async () => {
       queueMicrotask(() => { this.ondataavailable({data:new Blob(['audio'])}); this.onstop() })
     }
   })
-  const browser = sceneBrowserCapabilities()
+  const interrupted = vi.fn()
+  const browser = sceneBrowserCapabilities(interrupted)
   expect(await browser.invoke('permissions','microphone')).toBe('granted')
   expect(await browser.invoke('permissions','microphone')).toBe('granted')
   await browser.invoke('recording','start')
   const clip = await browser.invoke('recording','stop') as Blob
+  expect(interrupted).not.toHaveBeenCalled()
   expect(clip.size).toBe(5)
   expect(clip.type).toBe('audio/webm')
   expect(getUserMedia).toHaveBeenCalledTimes(1)
@@ -34,7 +36,8 @@ it('releases a late grant when the scene closes', async () => {
   const stop = vi.fn()
   vi.stubGlobal('MediaRecorder', class {})
   vi.stubGlobal('navigator', {mediaDevices:{getUserMedia:() => new Promise(resolve => { grant = resolve })}})
-  const browser = sceneBrowserCapabilities()
+  const interrupted = vi.fn()
+  const browser = sceneBrowserCapabilities(interrupted)
   const permission = browser.invoke('permissions','microphone')
   browser.dispose()
   grant({getTracks:() => [{stop}]})
@@ -50,7 +53,8 @@ it.each(['granted','default','denied'] as const)('propagates notification decisi
     static async requestPermission() { this.permission = decision; return decision }
     constructor(title:string, options: object) { shown(title,options) }
   })
-  const browser = sceneBrowserCapabilities()
+  const interrupted = vi.fn()
+  const browser = sceneBrowserCapabilities(interrupted)
   expect(await browser.invoke('permissions','notifications')).toBe(decision)
   expect(shown).not.toHaveBeenCalled()
 })

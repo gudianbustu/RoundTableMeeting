@@ -1,11 +1,12 @@
 import type { ScenePermissionState } from '@roundtable/scene-sdk'
 
 /** Owns browser resources for exactly one mounted scene port. */
-export function sceneBrowserCapabilities() {
+export function sceneBrowserCapabilities(onInterrupted: () => void) {
   let disposed = false
   let version = 0
   let stream: MediaStream | undefined
   let recorder: MediaRecorder | undefined
+  let stopping = false
   let recording: Promise<Blob> | undefined
   let microphoneRequest: Promise<ScenePermissionState> | undefined
 
@@ -52,13 +53,22 @@ export function sceneBrowserCapabilities() {
     if (name === 'start') {
       if (!stream?.active || recorder) throw Error('请先申请麦克风，或结束当前录音。')
       const atStart = version
+      stopping = false
       try {
         const active = new MediaRecorder(stream)
         const chunks: Blob[] = []
         recording = new Promise<Blob>((resolve,reject) => {
           active.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-          active.onerror = () => { reject(Error('录音中断。')); if (version === atStart) release() }
+          const interrupt = () => {
+            reject(Error('录音中断。'))
+            if (version !== atStart) return
+            const unexpected = !stopping
+            release()
+            if (unexpected) onInterrupted()
+          }
+          active.onerror = interrupt
           active.onstop = () => {
+            if (!stopping || version !== atStart) { interrupt(); return }
             if (chunks.length) resolve(new Blob(chunks, {type: active.mimeType || chunks[0].type}))
             else reject(Error('录音为空。'))
             if (version === atStart) release()
@@ -71,6 +81,7 @@ export function sceneBrowserCapabilities() {
       return
     }
     if (name === 'stop' && recorder?.state === 'recording') {
+      stopping = true
       const result = recording
       recorder.stop()
       return await result

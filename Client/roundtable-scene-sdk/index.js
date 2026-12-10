@@ -9,6 +9,7 @@ export function avatarBackgroundColor(slot) {
 }
 
 export function connectScene(port, context, state = 'connecting', appearance) {
+  const recordingListeners = new Set()
   const switchListeners = new Set()
   const appearanceListeners = new Set()
   const storageListeners = new Set()
@@ -19,6 +20,10 @@ export function connectScene(port, context, state = 'connecting', appearance) {
   const sync = new Set()
   const pending = new Map()
   port.onmessage = ({ data, ports }) => {
+    if (data.kind === 'recordingInterrupted') {
+      for (const listener of recordingListeners) listener()
+      return
+    }
     if (data.kind === 'beforeRoomSwitch') {
       const reply = ports[0]
       try {
@@ -114,7 +119,12 @@ export function connectScene(port, context, state = 'connecting', appearance) {
     },
     reconnect: () => send('reconnect'),
     permissions: { request: name => send('permissions', name) },
+    openExternal: url => send('openExternal', undefined, url),
     recording: {
+      onInterrupted(listener) {
+        recordingListeners.add(listener)
+        return () => recordingListeners.delete(listener)
+      },
       start: () => send('recording', 'start'),
       stop: () => send('recording', 'stop'),
       cancel: () => send('recording', 'cancel'),
