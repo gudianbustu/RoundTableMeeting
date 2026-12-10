@@ -254,14 +254,21 @@ public sealed class SimpleMeetingTools
             await Connect(state, services, ct);
             var sessions = services.GetRequiredService<CurrentMcpSessionService>();
             return await sessions.ExecuteAsync(Key(state), state.Connection, async (connection, token) =>
-                await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async tx =>
+            {
+                var changed = false;
+                var reply = await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async tx =>
                 {
                     var participant = (await services.GetRequiredService<IMeetingParticipantRepository>()
                         .ListAsync(connection.MeetingId, tx)).Single(p => p.ID == connection.ParticipantId);
+                    var previous = (participant.PluginMode, participant.AgentRequestId);
                     participant.ReportPluginMode(mode, acknowledged, DateTimeOffset.UtcNow);
+                    changed = previous != (participant.PluginMode, participant.AgentRequestId);
                     services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
                     return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId, participant.PluginMode);
-                }, token), ct);
+                }, token);
+                if (changed) await services.GetRequiredService<Scenes.SceneRosterNotifications>().PublishAsync(connection.MeetingId);
+                return reply;
+            }, ct);
         }, ct);
 
     internal Task<bool> CompleteDelivery(Guid eventId, CancellationToken ct)
