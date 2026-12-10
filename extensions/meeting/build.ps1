@@ -22,5 +22,5 @@ $sdkHash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.
 $restore = Join-Path $SdkPackages "restore/$sdkHash"
 dotnet publish (Join-Path $PSScriptRoot 'server/Meeting.Scene.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
 $assets = New-Item -ItemType Directory -Force (Join-Path $Destination 'client')
-Copy-Item (Join-Path $client 'dist/index.js') $assets -Force
+Copy-Item (Join-Path $client 'dist/index.js'), (Join-Path $client 'dist/reminder.js') $assets -Force
 Copy-Item (Join-Path $PSScriptRoot 'extension.json') $Destination -Force

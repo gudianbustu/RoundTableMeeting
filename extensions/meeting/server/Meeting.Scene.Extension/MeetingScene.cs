@@ -403,7 +403,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 : x.e.DiscussionMode is string mode
                 ? new SceneWebEvent(x.e.Id, x.e.Room, x.e.Generation, null, "discussion.changed", JsonSerializer.SerializeToElement(new { mode }))
                 : x.e.DesktopNotification
-                ? SceneDesktopNotification.Create(x.e.Id, x.e.Room, x.e.Generation, [x.e.Recipient!.Value], "圆桌会议", "有人在会议中提到了你。")
+                ? SceneReminder.Create(x.e.Id, x.e.Room, x.e.Generation, [x.e.Recipient!.Value], "meeting.mentioned", JsonSerializer.SerializeToElement(new { }))
                 : new SceneWebEvent(x.e.Id, x.e.Room, x.e.Generation,
                     x.m.Visibility == "private" ? [x.m.AuthorParticipantId!.Value, x.m.RecipientParticipantId!.Value] : null,
                     "message.appended", JsonSerializer.SerializeToElement(new { id = x.m.ID, content = x.m.Content }))).ToArray();
