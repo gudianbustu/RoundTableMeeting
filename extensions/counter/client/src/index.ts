@@ -1,9 +1,5 @@
+import { avatarBackgroundColor } from '@roundtable/scene-sdk'
 import type { RoomMember, SceneModule } from '@roundtable/scene-sdk'
-
-const slotColors = [
-  '#4CB5AA', '#E58D65', '#879DE8', '#D2AA45', '#BE88C7', '#77AA70', '#DC8197', '#72ADCD',
-  '#357F77', '#A06347', '#5F6EA2', '#937730', '#855F8B', '#53774E', '#9A5A6A', '#507990',
-]
 
 const memberIcons = {
   '修改会议昵称': 'M4 20l4-1 12-12-3-3L5 16z M14 7l3 3',
@@ -38,11 +34,11 @@ export const mount: SceneModule['mount'] = (root, client) => {
   </style><div class="counter-body"><h1>计数器</h1><output aria-label="当前计数">…</output>
   <section class="actions"><label>增加数值 <input type="number" min="1" max="2147483647" step="1" value="1"></label>
     <button class="primary" id="add">自己添加</button></section>
-  <p role="status" aria-live="polite"></p></div>
+  </div>
   <aside id="panel" aria-label="房间成员"><div class="bar"><h2>房间成员</h2></div><div id="groups"></div></aside>`
   const element = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const output = element<HTMLOutputElement>('output')
-  const status = element('p')
+  const reportError = (reason: unknown) => client.feedback.toast({type: 'error', text: String(reason)}).catch(console.error)
   const panel = element('#panel')
   const groups = element('#groups')
   let active = true
@@ -53,7 +49,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
   function run(task: () => Promise<void>) {
     if (busy) return
     busy = true
-    void task().catch(error => { status.textContent = String(error) }).finally(() => { busy = false })
+    void task().catch(reportError).finally(() => { busy = false })
   }
   async function add(input: HTMLInputElement, member?: RoomMember) {
     if (!input.reportValidity() || !Number.isInteger(input.valueAsNumber)) { input.focus(); return }
@@ -64,7 +60,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     const result = await client.action<{value:number}>(member ? 'assign' : 'add', { amount, operationId, recipient:member?.participantId })
     retries.delete(key)
     output.value = String(result.value)
-    status.textContent = member ? `已派给 ${member.displayName}：+${amount}，等待 Agent 执行。` : `已添加 ${amount}。`
+    await client.feedback.toast({ type: 'success', text: member ? `已派给 ${member.displayName}：+${amount}，等待 Agent 执行。` : `已添加 ${amount}。` })
   }
   function row(member: RoomMember) {
     const line = document.createElement('div')
@@ -74,7 +70,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     const avatar = document.createElement('span')
     avatar.className = 'member-avatar'
     avatar.setAttribute('aria-hidden', 'true')
-    if (member.avatarColorSlot !== undefined) avatar.style.backgroundColor = slotColors[member.avatarColorSlot % slotColors.length]
+    if (member.avatarColorSlot !== undefined) avatar.style.backgroundColor = avatarBackgroundColor(member.avatarColorSlot) ?? ''
     const initial = Array.from(member.displayName.trim())[0] ?? ''
     avatar.textContent = initial
     if (member.avatarUrl) {
@@ -103,7 +99,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
       const mode = member.switchTo
       button(mode === 'wake' ? '切换为来信唤醒' : '切换为持续参会', async () => {
         await client.room(mode,{participantId:member.participantId})
-        status.textContent = '参会模式切换请求已发送。'
+        await client.feedback.toast({type: 'success', text: '参会模式切换请求已发送。'})
         await roster()
       })
     }
@@ -127,13 +123,13 @@ export const mount: SceneModule['mount'] = (root, client) => {
     signature = next
     groups.replaceChildren()
     for (const online of [true,false]) {
-      const members = data.members.filter(m => m.online === online)
+      const members = data.members.filter(m => m.membershipState === 'joined' && m.online === online)
       const heading = document.createElement('h3')
       heading.textContent = (online ? '在线' : '离线') + ' · ' + members.length
       groups.append(heading,...members.map(row))
     }
   }
-  const open = () => { panel.hidden = false; void roster().catch(e => {status.textContent=String(e)}) }
+  const open = () => { panel.hidden = false; void roster().catch(reportError) }
   element('#add').onclick = () => run(() => add(element<HTMLInputElement>('input')))
   const unsubscribe = client.onHeaderClick(target => { if (target !== 'members') return; if (panel.hidden) open(); else panel.hidden = true })
   let polling = false
@@ -144,7 +140,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
       const result = await client.action<{value:number}>('counter_read')
       if (active && !busy) output.value = String(result.value)
       if (active && !panel.hidden) await roster()
-    } catch (e) { if (active) status.textContent = String(e) }
+    } catch (e) { if (active) void reportError(e) }
     finally { polling = false }
   }
   void refresh()

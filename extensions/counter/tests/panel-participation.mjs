@@ -49,6 +49,11 @@ async function exercise(mode) {
   const welcome=await receive()
   assert.equal(welcome.purpose,'Notification')
   assert.equal(welcome.room,joined.room)
+  const rename = {room:welcome.room,displayName:'小圆桌'}
+  await assert.rejects(act(randomUUID(),'rename_self',rename),/当前聊天没有此会议绑定/)
+  assert.deepEqual(await act(thread,'rename_self',rename),{status:'renamed'})
+  const details = await owner('/api/meetings/'+meetingId,undefined,'GET')
+  assert.equal(details.participants.find(p=>p.participantId===joined.participantId)?.displayName,rename.displayName)
   const catalog=await runSceneTool(thread,'scene_tools',{room:welcome.room})
   assert.equal(catalog.sceneId,'counter')
   const taskId=randomUUID()

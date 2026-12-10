@@ -19,7 +19,7 @@ if (Test-Path (Join-Path $repo 'Server/RoundTableMeeting.Scene.Sdk/RoundTableMee
 }
 $client = Join-Path $PSScriptRoot 'client'
 $local = New-Item -ItemType Directory -Force (Join-Path $client '.local')
-Copy-Item (Join-Path $SdkPackages 'roundtable-scene-sdk-0.0.1.tgz') $local -Force
+Copy-Item (Join-Path $SdkPackages 'roundtable-scene-sdk-0.0.10.tgz') $local -Force
 Push-Location $client
 try {
     npm ci --no-audit --no-fund
