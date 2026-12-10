@@ -6,6 +6,7 @@ import { buildAgentInvitePrompt } from '../invitePrompts'
 import { usePromptLanguage } from '../usePromptLanguage'
 import { copyText } from '@/shared/utils/copyText'
 import { HubConnectionBuilder } from '@microsoft/signalr'
+import { matchPath, useBlocker } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { createSceneDocument, type SceneContext, type SceneConnectionState } from '@roundtable/scene-sdk'
@@ -43,6 +44,35 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
   }, [storagePrefix])
+  const switchGuard = useRef(false)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    const target = matchPath('/meetings/:id', nextLocation.pathname)?.params.id
+    return switchGuard.current && Boolean(target && target !== context.meetingId && currentLocation.pathname !== nextLocation.pathname)
+  })
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    if (!port.current || !switchGuard.current) { blocker.proceed(); return }
+    const reply = new MessageChannel()
+    let dialog: ReturnType<typeof modal.confirm> | undefined
+    let active = true
+    reply.port1.onmessage = async ({ data }) => {
+      if (!active) return
+      if (typeof data === 'string' && data.trim()) {
+        dialog = modal.confirm({
+          title: '切换房间？', content: data, okText: '切换房间', cancelText: '留在当前房间',
+          autoFocusButton: 'cancel', closable: true,
+        })
+        const confirmed = await dialog
+        if (!active) return
+        if (!confirmed) { blocker.reset(); return }
+      }
+      blocker.proceed()
+    }
+    const targetRoomId = matchPath('/meetings/:id', blocker.location.pathname)?.params.id
+    port.current.postMessage({ kind: 'beforeRoomSwitch', targetRoomId }, [reply.port2])
+    return () => { active = false; reply.port1.close(); dialog?.destroy() }
+  }, [blocker, modal])
+  const cancelTransfers = useRef<() => void>(() => {})
   const capabilities = useRef<ReturnType<typeof sceneBrowserCapabilities> | null>(null)
   const connectionState = useRef<SceneConnectionState>('connecting')
   const reconnect = useRef<() => Promise<void>>(async () => { throw Error('连接尚未就绪') })
@@ -59,7 +89,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       if (meetingId === context.meetingId) port.current?.postMessage({ kind: 'header', target })
     }
     window.addEventListener('roundtable:room-header-click', click)
-    return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); capabilities.current?.dispose(); port.current?.close() }
+    return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); cancelTransfers.current(); capabilities.current?.dispose(); port.current?.close() }
   }, [base, id, context.meetingId])
   useEffect(() => {
     const query = new URLSearchParams({ room: context.meetingId, generation })
@@ -106,13 +136,24 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts allow-downloads" srcDoc={documentSource}
     style={{ border: 0, width: '100%', flex: 1, minHeight: 280 }}
     onLoad={event => {
+      switchGuard.current = false
+      cancelTransfers.current()
       port.current?.close()
       capabilities.current?.dispose()
       const browser = sceneBrowserCapabilities()
       capabilities.current = browser
       const channel = new MessageChannel()
+      const transfers = new Map<string, AbortController>()
+      cancelTransfers.current = () => {
+        for (const transfer of transfers.values()) transfer.abort()
+        transfers.clear()
+      }
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'roomSwitchGuard') {
+          switchGuard.current = data.enabled === true
+          return
+        }
         if (data?.kind === 'localStore') {
           try {
             if (!storagePrefix || typeof data.input?.key !== 'string') throw Error('本地存储键无效。')
@@ -208,19 +249,26 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
           } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
           return
         }
+        if (data?.kind === 'cancelBinary') {
+          transfers.get(data.id)?.abort()
+          return
+        }
         if (data?.kind === 'binary') {
+          const transfer = new AbortController()
+          transfers.set(data.id, transfer)
           try {
             if (typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) throw Error('无效的操作名。')
             const { body, parameters, range } = data.input
             const query = new URLSearchParams(parameters)
             const response = await request(`${base}/${id}/${generation}/binary/${data.name}?${query}`, {
-              method: body instanceof Blob ? 'POST' : 'GET', body,
+              method: body instanceof Blob ? 'POST' : 'GET', body, signal: transfer.signal,
               headers: range ? { Range: range } : undefined,
             })
             channel.port1.postMessage({ id: data.id, value: { status: response.status,
               body: response.body, contentType: response.headers.get('Content-Type') ?? 'application/octet-stream',
               contentRange: response.headers.get('Content-Range') } }, response.body ? [response.body] : [])
           } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
+          finally { transfers.delete(data.id) }
           return
         }
         if (data?.kind !== 'action' || typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) return

@@ -9,6 +9,7 @@ export function avatarBackgroundColor(slot) {
 }
 
 export function connectScene(port, context, state = 'connecting', appearance) {
+  const switchListeners = new Set()
   const appearanceListeners = new Set()
   const storageListeners = new Set()
   const connectionListeners = new Set()
@@ -17,7 +18,19 @@ export function connectScene(port, context, state = 'connecting', appearance) {
   const activities = new Set()
   const sync = new Set()
   const pending = new Map()
-  port.onmessage = ({ data }) => {
+  port.onmessage = ({ data, ports }) => {
+    if (data.kind === 'beforeRoomSwitch') {
+      const reply = ports[0]
+      try {
+        const warnings = [...switchListeners].map(listener => listener(data.targetRoomId))
+        reply.postMessage(warnings.filter(value => typeof value === 'string' && value.trim()).join('\n'))
+      } catch {
+        reply.postMessage('')
+      } finally {
+        reply.close()
+      }
+      return
+    }
     if (data.kind === 'appearance') {
       appearance = data.appearance
       for (const listener of appearanceListeners) listener(appearance)
@@ -53,16 +66,31 @@ export function connectScene(port, context, state = 'connecting', appearance) {
     const request = pending.get(data.id)
     if (!request) return
     pending.delete(data.id)
+    request.cleanup?.()
     if (data.error) request.reject(new Error(data.error))
     else request.resolve(data.value)
   }
-  function send(kind, name, input) {
-      const id = crypto.randomUUID()
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject })
+  function send(kind, name, input, signal) {
+    const id = crypto.randomUUID()
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted()
+      const cancel = () => {
+        pending.delete(id)
+        reject(signal.reason)
+        port.postMessage({ kind: 'cancelBinary', id })
+      }
+      const cleanup = () => signal?.removeEventListener('abort', cancel)
+      signal?.addEventListener('abort', cancel, { once: true })
+      pending.set(id, { resolve, reject, cleanup })
+      try {
         port.postMessage({ kind, id, name, input })
-      })
-    }
+      } catch (error) {
+        cleanup()
+        pending.delete(id)
+        reject(error)
+      }
+    })
+  }
   return {
     context,
     get appearance() { return appearance },
@@ -92,7 +120,7 @@ export function connectScene(port, context, state = 'connecting', appearance) {
       cancel: () => send('recording', 'cancel'),
     },
     notifications: { enabled: () => send('notifications', 'enabled'), setEnabled: value => send('notifications', 'setEnabled', value) },
-    binary: (name, options = {}) => send("binary", name, options),
+    binary: (name, { signal, ...options } = {}) => send("binary", name, options, signal),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
     onAgentActivity(listener, onError) {
@@ -131,6 +159,14 @@ export function connectScene(port, context, state = 'connecting', appearance) {
       events.add(listener)
       return () => events.delete(listener)
     },
+    onBeforeRoomSwitch(listener) {
+      switchListeners.add(listener)
+      port.postMessage({ kind: 'roomSwitchGuard', enabled: true })
+      return () => {
+        switchListeners.delete(listener)
+        if (!switchListeners.size) port.postMessage({ kind: 'roomSwitchGuard', enabled: false })
+      }
+    },
     onHeaderClick(callback) {
       handlers.add(callback)
       return () => handlers.delete(callback)
@@ -151,7 +187,7 @@ export function createSceneDocument() {
         const client = (${connectScene.toString()})(port, event.data.context, event.data.state, event.data.appearance)
         const unmount = await scene.mount(document.querySelector('main'), client)
         addEventListener('pagehide', () => { unmount?.(); port.close() }, {once:true})
-      } catch { document.querySelector('main').textContent = '场景加载失败' }
+      } catch { document.querySelector('main').textContent = '鍦烘櫙鍔犺浇澶辫触' }
       finally { URL.revokeObjectURL(url) }
     })
   <\/script>`

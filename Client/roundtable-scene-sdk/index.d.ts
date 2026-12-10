@@ -35,9 +35,10 @@ export interface SceneClient {
   room(name: 'renameSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>
   context: SceneContext
-  binary(name: string, options?: { parameters?: Record<string,string>; body?: Blob; range?: string }): Promise<{ body: ReadableStream<Uint8Array> | null; status: number; contentType: string; contentRange: string | null }>
+  binary(name: string, options?: { parameters?: Record<string,string>; body?: Blob; range?: string; signal?: AbortSignal }): Promise<{ body: ReadableStream<Uint8Array> | null; status: number; contentType: string; contentRange: string | null }>
   action<T>(name: string, input?: unknown): Promise<T>
   onEvent(listener: (event: SceneWebEvent) => void): () => void
+  onBeforeRoomSwitch(listener: (targetRoomId: string) => string | void): () => void
   onHeaderClick(listener: (target: HeaderTarget) => void): () => void
 }
 export interface SceneModule { mount(root: HTMLElement, client: SceneClient): void | (() => void) }

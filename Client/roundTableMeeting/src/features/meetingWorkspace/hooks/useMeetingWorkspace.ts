@@ -146,7 +146,7 @@ export function useMeetingWorkspace() {
     setCreateSucceeded(false); setOperationLoading(true)
     try {
       const result = await createMeeting(input)
-      setCreatedInvitation(result.invitation); setInvitation(result.invitation); setDetails(result.meeting)
+      setCreatedInvitation(result.invitation)
       setView('active'); await loadList(); setCreateSucceeded(true); navigate(`/meetings/${result.meeting.meetingId}`)
     } catch (value) { setError(value as MeetingWorkspaceApiError); await loadList() } finally { setOperationLoading(false) }
   }
@@ -189,7 +189,7 @@ export function useMeetingWorkspace() {
         if (apiError.code !== 'meeting_join_conflict') throw value
         result = await joinMeeting(code.trim(), displayName)
       }
-      setDetails(result); setPreview(undefined); setView('active'); await loadList(); setJoinSucceeded(true); if (result.meetingId === routeId) await loadDetails(result.meetingId); else navigate(`/meetings/${result.meetingId}`)
+      setPreview(undefined); setView('active'); await loadList(); setJoinSucceeded(true); if (result.meetingId === routeId) await loadDetails(result.meetingId); else navigate(`/meetings/${result.meetingId}`)
     } catch (value) { setJoinError(value as MeetingWorkspaceApiError) } finally { setOperationLoading(false) }
   }
   const remove = async (id: string, name: string) => {
