@@ -4,6 +4,7 @@ const definitions = [
   ['goal_status','查询当前聊天待处理的圆桌目标指引。',[]],
   ['goal_ack','请求插件重新核对宿主目标。插件根据宿主记录确认结果。',['token','outcome']],
   ['next','无参领取当前聊天的圆桌待办。按 guide 和 afterHandling 处理。来信唤醒无待办立即返回，持续参会最多等待30分钟。',[]],
+  ['rename_self','修改自己在指定房间的昵称。room 使用入会或 meeting_next 返回的绑定，displayName 为新昵称。',['room','displayName']],
   ['leave','退出当前聊天的指定会议。',['bindingId']]
 ];
 export const meetingTools = definitions.map(([op,description,required])=>({

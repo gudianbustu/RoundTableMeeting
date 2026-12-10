@@ -27,7 +27,7 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.14'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.15'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const draftId=crypto.randomUUID();

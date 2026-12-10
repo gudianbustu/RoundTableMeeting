@@ -281,8 +281,11 @@ export async function act(thread, operation, args, signal) {
     if (Object.keys(args).length) throw Error('meeting_next 不接受参数');
     return nextForChat(thread,signal);
   }
-  const row = binding(args.bindingId);
+  const row = binding(operation === 'rename_self' ? args.room : args.bindingId);
   if (!row?.room || row.thread !== thread) throw Error('当前聊天没有此会议绑定');
+  if (operation === 'rename_self') {
+    return request(row,'rename-self',{displayName:args.displayName},signal);
+  }
   if (operation === 'leave') {
     const id=registerOperation(row.id,'leave',35000);
     try {
