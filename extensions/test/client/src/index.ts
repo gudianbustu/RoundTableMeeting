@@ -170,7 +170,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     }
     await client.notifications.setEnabled(true)
     await client.action('remind', {})
-    await client.feedback.toast({ type: 'info', text: '提醒已安排，2 秒后按当前房间和焦点判断。' })
+    await client.feedback.toast({ type: 'info', text: '已发起规则提醒测试。' })
   })
   const systemButton = element<HTMLButtonElement>('#system')
   systemButton.onclick = async () => {
@@ -183,9 +183,6 @@ export const mount: SceneModule['mount'] = (root, client) => {
         return
       }
       await client.notifications.setEnabled(true)
-      if (!active) return
-      await client.feedback.toast({ type: 'info', text: '将在 2 秒后发送系统通知。' })
-      await new Promise<void>(resolve => setTimeout(resolve, 2000))
       if (!active) return
       const shown = await client.feedback.system({ eventId: crypto.randomUUID(), title: '通知测试', body: '来自测试插件的系统通知' })
       if (active && !shown) await client.feedback.toast({ type: 'warning', text: '宿主未展示本次系统通知' })
