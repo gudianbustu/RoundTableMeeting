@@ -26,6 +26,8 @@ export interface SceneAppearance {
 export interface SceneClient {
   readonly appearance: SceneAppearance
   onAppearanceChanged(listener: (appearance: SceneAppearance) => void): () => void
+  /** Host page memory, isolated by account and extension. Cleared on page reload. */
+  sessionStore: Pick<SceneLocalStore, 'getItem' | 'setItem' | 'removeItem'>
   localStore: SceneLocalStore
   onConnectionStateChanged(listener: (state: SceneConnectionState) => void): () => void
   reconnect(): Promise<void>

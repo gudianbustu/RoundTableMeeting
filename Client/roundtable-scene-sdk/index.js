@@ -103,6 +103,11 @@ export function connectScene(port, context, state = 'connecting', appearance) {
       appearanceListeners.add(listener)
       return () => appearanceListeners.delete(listener)
     },
+    sessionStore: {
+      getItem: key => send('sessionStore', 'getItem', {key}),
+      setItem: (key, value) => send('sessionStore', 'setItem', {key, value}),
+      removeItem: key => send('sessionStore', 'removeItem', {key}),
+    },
     localStore: {
       compareExchange: (key, expected, value) => send('localStore', 'compareExchange', {key, expected, value}),
       getItem: key => send('localStore', 'getItem', {key}),

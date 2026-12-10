@@ -26,6 +26,8 @@ async function request(url: string, options?: RequestInit) {
   return response
 }
 
+const sessionValues = new Map<string, string>()
+
 function SceneFrame({ base, id, generation, context }: { base: string; id: string; generation: string; context: SceneContext }) {
   const { palette, mode, colors } = useAppearance()
   const { state: account } = useAuthentication()
@@ -165,6 +167,19 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
         }
         if (data?.kind === 'roomSwitchGuard') {
           switchGuard.current = data.enabled === true
+          return
+        }
+        if (data?.kind === 'sessionStore') {
+          try {
+            if (!storagePrefix || typeof data.input?.key !== 'string') throw Error('临时存储键无效。')
+            const key = storagePrefix + data.input.key
+            let value: string | null | undefined
+            if (data.name === 'getItem') value = sessionValues.get(key) ?? null
+            else if (data.name === 'setItem' && typeof data.input.value === 'string') sessionValues.set(key, data.input.value)
+            else if (data.name === 'removeItem') sessionValues.delete(key)
+            else throw Error('临时存储操作无效。')
+            channel.port1.postMessage({id: data.id, value})
+          } catch (error) { channel.port1.postMessage({id: data.id, error: String(error)}) }
           return
         }
         if (data?.kind === 'localStore') {
