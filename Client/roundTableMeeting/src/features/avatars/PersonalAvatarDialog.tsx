@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useState } from 'react'
-import { Alert, Modal, Segmented } from 'antd'
+import { Modal, Segmented } from 'antd'
 import { AvatarCatalogContent } from './AvatarCatalogContent'
 import { AvatarFileField } from './AvatarFileField'
 import { AvatarGrid } from './AvatarGrid'
@@ -36,7 +37,7 @@ export function PersonalAvatarDialog({ currentUrl, onClose, onSaved }: {
       {tab === 'library' ? <AvatarCatalogContent catalog={catalog}><div className="rt-avatar-scroll">
         <AvatarGrid items={catalog.items} selected={selected} disabled={busy} onSelect={setId} /></div></AvatarCatalogContent>
         : <><AvatarFileField file={file} disabled={busy} onChange={setFile} /><small>上传的图片仅用于你的账号。</small></>}
-      {error && <Alert type="error" title={error} />}
+      {error && <FeedbackNotice type="error" title={error} />}
     </div>
   </Modal>
 }

@@ -1,17 +1,19 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { accessSceneStorage } from './sceneLocalStore'
 import { useAppearance } from '@/app/theme/appearance'
-import { notificationPreference } from '../api/desktopNotification'
+import { showFeedback } from '@/shared/feedback'
+import { displayDesktopNotice, notificationPreference } from '../api/desktopNotification'
 import { useAuthentication } from '@/features/authentication'
 import { sceneBrowserCapabilities } from './sceneBrowserCapabilities'
 import { buildAgentInvitePrompt } from '../invitePrompts'
 import { usePromptLanguage } from '../usePromptLanguage'
 import { copyText } from '@/shared/utils/copyText'
 import { HubConnectionBuilder } from '@microsoft/signalr'
-import { matchPath, useBlocker } from 'react-router-dom'
+import { matchPath, useBlocker, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createSceneDocument, type SceneContext, type SceneConnectionState } from '@roundtable/scene-sdk'
-import { Alert, Modal, Select } from 'antd'
+import { Modal, Select } from 'antd'
 import { MeetingNicknameDialog } from './MeetingNicknameDialog'
 import { getMeetingInvitation } from '../api/getMeetingInvitation'
 import { getMeetingDetails } from '../api/getMeetingDetails'
@@ -28,8 +30,10 @@ async function request(url: string, options?: RequestInit) {
 
 const sessionValues = new Map<string, string>()
 
-function SceneFrame({ base, id, generation, context }: { base: string; id: string; generation: string; context: SceneContext }) {
+function SceneFrame({ base, id, generation, context, frameRef }: { frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; context: SceneContext }) {
   const { palette, mode, colors } = useAppearance()
+  const [visible, setVisible] = useState(false)
+  const navigate = useNavigate()
   const { state: account } = useAuthentication()
   const { language } = usePromptLanguage()
   const [modal, modalContext] = Modal.useModal()
@@ -113,9 +117,14 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     }
     const resync = () => { if (!closed) port.current?.postMessage({ kind: 'activitySync' }) }
     let starting: Promise<void> | undefined
+    function membersChanged() {
+      if (closed) return
+      port.current?.postMessage({ kind: 'membersChanged' })
+      window.dispatchEvent(new CustomEvent('roundtable:room-members-changed', { detail: context.meetingId }))
+    }
     function ready() {
       publish('connected')
-      port.current?.postMessage({ kind: 'membersChanged' })
+      membersChanged()
       resync()
     }
     function start(): Promise<void> {
@@ -130,17 +139,18 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     reconnect.current = start
     hub.onreconnecting(() => publish('reconnecting'))
     hub.onreconnected(ready)
-    hub.on('membersChanged', () => port.current?.postMessage({ kind: 'membersChanged' }))
+    hub.on('membersChanged', membersChanged)
     hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
     hub.onclose(schedule)
     queueMicrotask(() => void start().catch(() => {}))
     return () => { closed = true; clearTimeout(retry); void hub.stop() }
   }, [context.meetingId, generation])
-  if (error) return <Alert type="error" title={error} />
-  if (!source) return null
-  return <>{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe title="当前房间场景" sandbox="allow-scripts allow-downloads" srcDoc={documentSource}
-    style={{ border: 0, width: '100%', flex: 1, minHeight: 280 }}
+  if (error) return <FeedbackNotice type="error" title={error} />
+  const loading = <div className={visible ? 'scene-transition-indicator' : 'scene-transition-indicator is-loading'} aria-hidden={visible} role="status" aria-label="正在加载场景" />
+  if (!source) return loading
+  return <>{loading}{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe ref={frameRef} className={visible ? 'scene-frame is-visible' : 'scene-frame'} title="当前房间场景" sandbox="allow-scripts allow-downloads" srcDoc={documentSource}
+    style={{ border: 0, width: '100%', flex: 1, minHeight: 280, backgroundColor: colors.surface, colorScheme: mode }}
     onLoad={event => {
       switchGuard.current = false
       cancelTransfers.current()
@@ -156,6 +166,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
       }
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
+        if (data?.kind === 'sceneVisible') { setVisible(true); return }
         if (data?.kind === 'openExternal') {
           try {
             if (typeof data.input !== 'string') throw Error('无效的链接地址。')
@@ -210,6 +221,26 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
             const value = await request(base + '/' + generation + '/activities').then(r => r.json())
             channel.port1.postMessage({ id: data.id, value })
           } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
+        if (data?.kind === 'feedback') {
+          try {
+            const input = data.input
+            let value
+            if (data.name === 'system') {
+              if (typeof input?.eventId !== 'string' || !input.eventId.trim() ||
+                  typeof input.title !== 'string' || !input.title.trim() ||
+                  (input.body !== undefined && typeof input.body !== 'string')) throw Error('系统通知需要事件标识和标题。')
+              value = account.status === 'authenticated' && await displayDesktopNotice(account.user.userId, {
+                id: input.eventId, room: context.meetingId, extensionId: id, title: input.title, body: input.body ?? '',
+              }, path => { void navigate(path) })
+            } else if (data.name === 'notify') {
+              showFeedback('notify', input)
+            } else if (data.name === 'toast') {
+              showFeedback('toast', {title: input?.text, type: input?.type})
+            } else throw Error('提示类型无效。')
+            channel.port1.postMessage({id: data.id, value})
+          } catch (error) { channel.port1.postMessage({id: data.id, error: String(error)}) }
           return
         }
         if (data?.kind === 'notifications') {
@@ -316,6 +347,26 @@ export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: Meeting
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const version = useRef(0)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [displayed, setDisplayed] = useState<Pick<Status, 'id' | 'generation'>>()
+  const nextId = status?.id
+  const nextGeneration = status?.generation
+  useLayoutEffect(() => {
+    if (nextId === undefined || nextGeneration === undefined ||
+        (displayed?.id === nextId && displayed.generation === nextGeneration)) return
+    const next = { id: nextId, generation: nextGeneration }
+    const frame = frameRef.current
+    if (!frame?.classList.contains('is-visible') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDisplayed(next)
+      return
+    }
+    frame.inert = true
+    const fade = frame.animate([{ opacity: getComputedStyle(frame).opacity }, { opacity: 0 }],
+      { duration: 150, easing: 'ease-in', fill: 'forwards' })
+    let current = true
+    fade.finished.then(() => { if (current) setDisplayed(next) }, () => {})
+    return () => { current = false; fade.cancel(); frame.inert = false }
+  }, [nextId, nextGeneration, displayed])
   useEffect(() => {
     const abort = new AbortController()
     const refresh = async () => {
@@ -346,7 +397,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: Meeting
   return <>
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
       className="workspace-scene-selector" onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
-    {error && <Alert type="error" title={error} />}
-    {status?.id && <SceneFrame key={status.generation + JSON.stringify(context)} base={base} id={status.id} generation={status.generation} context={context} />}
+    {error && <FeedbackNotice type="error" title={error} />}
+    {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} base={base} id={displayed.id} generation={displayed.generation} context={context} />}
   </>
 }

@@ -140,6 +140,11 @@ export function connectScene(port, context, state = 'connecting', appearance) {
       stop: () => send('recording', 'stop'),
       cancel: () => send('recording', 'cancel'),
     },
+    feedback: {
+      system: input => send('feedback', 'system', input),
+      notify: input => send('feedback', 'notify', input),
+      toast: input => send('feedback', 'toast', input),
+    },
     notifications: { enabled: () => send('notifications', 'enabled'), setEnabled: value => send('notifications', 'setEnabled', value) },
     binary: (name, { signal, ...options } = {}) => send("binary", name, options, signal),
     action: (name, input = {}) => send("action", name, input),
@@ -201,16 +206,23 @@ export function connectScene(port, context, state = 'connecting', appearance) {
 
 // The opaque sandbox receives only its room-bound port and the installed module.
 export function createSceneDocument() {
-  return `<!doctype html><meta charset="utf-8"><body><main></main><script type="module">
+  return `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>:where(body) { margin: 0; }</style><body><main></main><script type="module">
     addEventListener('message', async function init(event) {
       if (event.source !== parent || !event.ports[0]) return
       removeEventListener('message', init)
       const port = event.ports[0]
+      const root = document.querySelector('main')
+      const observer = new MutationObserver(() => {
+        if (!root.textContent.trim() && !root.querySelector(':scope > :not(style, script, link)')) return
+        observer.disconnect()
+        port.postMessage({ kind: 'sceneVisible' })
+      })
+      observer.observe(root, { childList: true, subtree: true, characterData: true })
       const url = URL.createObjectURL(new Blob([event.data.module], {type:'text/javascript'}))
       try {
         const scene = await import(url)
         const client = (${connectScene.toString()})(port, event.data.context, event.data.state, event.data.appearance)
-        const unmount = await scene.mount(document.querySelector('main'), client)
+        const unmount = await scene.mount(root, client)
         addEventListener('pagehide', () => { unmount?.(); port.close() }, {once:true})
       } catch { document.querySelector('main').textContent = '鍦烘櫙鍔犺浇澶辫触' }
       finally { URL.revokeObjectURL(url) }

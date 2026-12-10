@@ -1,10 +1,12 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { RoomMembersToggle } from '../components/RoomMembersToggle'
 import { RoomSceneWorkspace } from '../components/RoomSceneWorkspace'
 import { useAuthentication } from '@/features/authentication'
 import './MeetingWorkspaceShell.css'
 import { createPortal } from 'react-dom'
 import { MenuOutlined } from '@ant-design/icons'
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { Alert, Button, Drawer, Flex, Input, Modal, Typography } from 'antd'
+import { Button, Drawer, Flex, Input, Modal, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { MeetingInformationDialog } from '../components/MeetingInformationDialog'
 import { MeetingNavigation } from '../components/MeetingNavigation'
@@ -63,12 +65,11 @@ export function MeetingWorkspacePage() {
   const historical = workspace.details ? workspace.details.membershipState === 'left'
     : activeMeeting ? false
     : workspace.lists.history.some(meeting => meeting.meetingId === workspace.selectedId) || workspace.view === 'history'
-  const listError = workspace.listError && <Alert type="error" showIcon title={workspace.listError.message}
+  const listError = workspace.listError && <FeedbackNotice type="error" title={workspace.listError.message}
     action={<Button size="small" loading={workspace.loading} onClick={workspace.refresh}>重试加载会议列表</Button>} />
   const navigation = (
     <MeetingNavigation onEditInformation={id => { setNavigationOpen(false); setEditingId(id) }} onOrderRefresh={workspace.refreshList} orderOwner={identity.status === 'authenticated' ? identity.user.userId : undefined} details={workspace.details} detailLoading={workspace.detailLoading} operationLoading={workspace.operationLoading} onRejoin={id => void workspace.updateHistory(id, 'rejoin')} onHide={id => { setNavigationOpen(false); setHideId(id) }} onLeave={() => { setNavigationOpen(false); setLeaveOpen(true) }} onDelete={() => { setNavigationOpen(false); setDeleteOpen(true) }} meetings={workspace.lists.active} historyMeetings={workspace.lists.history} selectedId={workspace.selectedId} loading={workspace.loading} onSelect={id => { setNavigationOpen(false); workspace.select(id) }} onCreate={() => { setNavigationOpen(false); setCreateOpen(true) }} onJoin={() => { setNavigationOpen(false); setJoinOpen(true) }} />
   )
-  const members = workspace.details?.participants.filter(person => person.membershipState !== 'left') ?? []
   const [sceneSelectorSlot, setSceneSelectorSlot] = useState<HTMLSpanElement | null>(null)
   const topbarSlot = slots?.topbar
   const notifyScene = (target: 'title' | 'members') => {
@@ -84,11 +85,7 @@ export function MeetingWorkspacePage() {
       onClick={() => notifyScene('title')}>{meetingName}</button></h1>
     <div className="workspace-member-tools">
       {workspace.details?.currentParticipant?.isCreator && <span className="workspace-scene-slot" ref={setSceneSelectorSlot} />}
-      <button type="button" className="workspace-members-toggle"
-        disabled={!workspace.details}
-        onClick={() => notifyScene('members')}
-        aria-label={`成员 ${members.length}`}>成员 {members.length}
-      </button>
+      <RoomMembersToggle key={workspace.selectedId} meeting={workspace.details} onClick={() => notifyScene('members')} />
       {canManageInvitation && <Button type="primary" disabled={!workspace.details} onClick={openInvite}>邀请入会</Button>}
     </div>
   </div>
@@ -96,7 +93,7 @@ export function MeetingWorkspacePage() {
     {navigation}
     {!workspace.selectedId ? <>
       {(listError || workspace.error) && <div className="workspace-home-errors">{listError}
-        {workspace.error && <Alert closable showIcon onClose={workspace.clearError} type="error" title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : workspace.error.message} />}
+        {workspace.error && <FeedbackNotice type="error" title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : workspace.error.message} />}
       </div>}
       <div className="workspace-home-prompt">选择一个房间</div>
     </> : <>
@@ -109,7 +106,7 @@ export function MeetingWorkspacePage() {
     <main className="meeting-main">
       {!historical && !topbarSlot && topicHeader}
       {listError}
-      {workspace.error && <Alert closable type="error" showIcon title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} onClose={workspace.clearError} />}
+      {workspace.error && <FeedbackNotice type="error" title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} />}
       {workspace.detailLoading ? <Typography.Text>正在加载会议...</Typography.Text> : workspace.details ? <>
         {!historical && <RoomSceneWorkspace key={workspace.details.meetingId} meeting={workspace.details} selectorSlot={sceneSelectorSlot} />}
         {historical && <header className="workspace-history-header">

@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useEffect, useState } from 'react'
-import { Alert, Button, Flex, Input, Tooltip } from 'antd'
+import { Button, Flex, Input, Tooltip } from 'antd'
 import { CheckOutlined, CopyOutlined, ExportOutlined } from '@ant-design/icons'
 import { buildAgentInvitePrompt, genericPluginInstallPrompt } from '@/features/meetingWorkspace/invitePrompts'
 import { AvatarGrid } from './AvatarGrid'
@@ -66,7 +67,7 @@ export function AgentAvatarInvitation({ meetingId, mcpUrl, onCopy }: {
     {selected && <Flex align="center" gap="small"><span className="rt-avatar-preview">
       <AvatarImage src={selected.imageUrl} fallback={Array.from(selected.name)[0]} />
     </span>{name.trim() || selected.name}</Flex>}
-    {error && <Alert type="error" title={error} />}
+    {error && <FeedbackNotice type="error" title={error} />}
     {prompt && <div className="invite-copy agent-prompt" role="region" aria-label="Agent 接入提示词" tabIndex={0}>
       <span lang={language}>{prompt}</span>
       <Flex vertical align="center" gap={4} className="rt-invite-tools">

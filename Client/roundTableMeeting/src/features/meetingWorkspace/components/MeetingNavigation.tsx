@@ -1,3 +1,4 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useEffect, useState, type ButtonHTMLAttributes } from 'react'
 import { CSS } from '@dnd-kit/utilities'
 import { useSortable } from '@dnd-kit/sortable'
@@ -83,7 +84,7 @@ export function MeetingNavigation({ onOrderRefresh, orderOwner, meetings, histor
         <Button className="meeting-add-trigger" aria-label="加入或创建会议" icon={<PlusOutlined />} />
       </Dropdown>
     </div>}
-    {orderError && <span role="alert">{orderError}</span>}
+    {orderError && <FeedbackNotice title={orderError} />}
     <div className="meeting-navigation-scroll" data-sort-viewport>{renderList(query ? ordered.filter(meeting => meeting.name.toLocaleLowerCase().includes(query)) : ordered, !historyMeetings && view === 'history')}</div>
     {historyMeetings && <div className={'meeting-navigation-history' + (historyExpanded ? ' is-expanded' : '') + (historyScrollable ? ' is-scrollable' : '')}>
       <button type="button" className="meeting-history-toggle" aria-expanded={historyExpanded} onClick={() => { setHistoryScrollable(!historyExpanded && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)); setHistoryExpanded(!historyExpanded) }}>

@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Modal, Spin } from 'antd'
+import { Button, Empty, Input, Modal, Spin } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { AvatarFileField } from './AvatarFileField'
 import { LibraryGroupCard, type AvatarGroup, type LibraryDialog } from './LibraryGroupCard'
@@ -92,7 +93,7 @@ export function AvatarLibraryPage() {
   }
 
   const deleting = dialog?.kind === 'deleteGroup' || dialog?.kind === 'deleteAvatar'
-  const feedback = error && <Alert type="error" title={error} />
+  const feedback = error && <FeedbackNotice type="error" title={error} />
   return <div className="rt-avatar-library">
     <header className="library-heading"><div><h1>公共头像库</h1>
       <p>拖动分组标题调整分组顺序，拖动头像调整组内顺序。</p></div>

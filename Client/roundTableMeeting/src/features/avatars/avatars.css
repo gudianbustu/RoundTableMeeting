@@ -24,7 +24,6 @@ label.rt-avatar-cell { cursor: pointer; }
 
 .rt-meeting-avatar { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; padding: 2px; border-radius: 50%; position: relative; }
 .rt-member-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; }
-.chat-author-avatar:has(.rt-meeting-avatar) { border-radius: 50%; background: transparent; }
 
 .authenticated-shell:has(.rt-avatar-library) { padding: 0; }
 .authenticated-shell:has(.rt-avatar-library) .top-navigation { margin: 0; padding-inline: clamp(18px, 3vw, 48px); background: var(--rt-surface); }

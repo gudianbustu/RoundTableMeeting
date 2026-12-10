@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 it('将场景选择器放在顶栏成员按钮之前', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: null, scenes: [] }) }))
   render(<MemoryRouter><MeetingWorkspacePage /></MemoryRouter>)
-  const members = screen.getByRole('button', { name: '成员 0' })
+  const members = screen.getByRole('button', { name: /^成员/ })
   const selector = await screen.findByRole('combobox', { name: '切换场景' })
   expect(members.previousElementSibling?.contains(selector)).toBe(true)
 })
@@ -29,7 +29,7 @@ it('将场景选择器放在顶栏成员按钮之前', async () => {
 it('将标题和成员点击交给场景，房主从更多菜单编辑当前房间', async () => {
   render(<MemoryRouter><MeetingWorkspacePage /></MemoryRouter>)
   const title = within(screen.getByRole('heading', { name: room.name })).getByRole('button')
-  const members = screen.getByRole('button', { name: '成员 0' })
+  const members = screen.getByRole('button', { name: /^成员/ })
   fireEvent.click(title)
   fireEvent.click(members)
   expect(screen.queryByRole('dialog')).toBeNull()

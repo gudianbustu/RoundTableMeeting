@@ -38,6 +38,19 @@ public sealed class PluginParticipationController : ControllerBase
     /// <param name="Input">业务参数。</param>
     public sealed record ToolInput(string Room,Guid SceneGeneration,string Name,JsonElement Input);
 
+    /// <summary>修改当前参会身份的房间昵称。</summary>
+    /// <param name="Room">私有参会句柄。</param>
+    /// <param name="DisplayName">新的房间昵称。</param>
+    public sealed record RenameSelfInput(string Room, string DisplayName);
+
+    /// <summary>修改当前 Agent 在本房间的昵称。</summary>
+    /// <param name="input">参会绑定与新昵称。</param>
+    /// <param name="ct">请求取消信号。</param>
+    /// <returns>改名结果。</returns>
+    [HttpPost("rename-self")]
+    public Task<IActionResult> RenameSelf(RenameSelfInput input, CancellationToken ct) => Execute(async () =>
+        Ok(new { status = await Meetings.Local(input.Room).RenameSelf(input.DisplayName, ct) }));
+
     /// <summary>按参会绑定读取场景工具目录。</summary>
     /// <param name="input">房间绑定。</param>
     /// <param name="ct">取消令牌。</param>

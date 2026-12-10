@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Upload } from 'antd'
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { Button, Flex, Upload } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { useObjectUrl } from '@/shared/utils/useObjectUrl'
 import { useState, type ReactNode } from 'react'
@@ -20,7 +21,7 @@ export function AvatarFileField({ file, onChange, disabled, children, previewNam
       }}>
       <Button disabled={disabled} icon={<UploadOutlined />}>{file ? '重新选择图片' : '选择图片'}</Button>
     </Upload>
-    {error && <Alert type="error" title={error} />}
+    {error && <FeedbackNotice type="error" title={error} />}
   </Flex>
     {children}
     {file && preview && previewName !== undefined && <div className="rt-avatar-chat-preview">

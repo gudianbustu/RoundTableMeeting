@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useState } from 'react'
-import { Alert, Button, Input, Modal } from 'antd'
+import { Button, Input, Modal } from 'antd'
 import { renameMeetingSelf } from '../api/renameMeetingSelf'
 import type { MeetingWorkspaceApiError } from '../types/meetingWorkspace'
 
@@ -30,6 +31,6 @@ export function MeetingNicknameDialog({ meetingId, meetingName, name, onClose, o
     <Input id="meeting-self-name" autoFocus maxLength={64} value={value} disabled={busy}
       onChange={event => { setValue(event.target.value); setError('') }} onPressEnter={() => void save()} />
     <p>本场历史消息也将显示新昵称。其他会议各自保留原昵称。</p>
-    {error && <Alert type="error" showIcon title={error} />}
+    {error && <FeedbackNotice type="error" title={error} />}
   </Modal>
 }

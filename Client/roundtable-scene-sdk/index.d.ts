@@ -23,7 +23,18 @@ export interface SceneAppearance {
   readonly colors: Readonly<Record<'page' | 'surface' | 'subtle' | 'primary' | 'hover' | 'accent' |
     'text' | 'secondary' | 'muted' | 'border' | 'success' | 'warning' | 'danger', string>>
 }
+export interface SceneFeedback {
+  title: string
+  description?: string
+  type?: 'info' | 'success' | 'warning' | 'error'
+}
+
 export interface SceneClient {
+  feedback: {
+    system(input: { eventId: string; title: string; body?: string }): Promise<boolean>
+    notify(input: SceneFeedback): Promise<void>
+    toast(input: { text: string; type?: SceneFeedback['type'] }): Promise<void>
+  }
   readonly appearance: SceneAppearance
   onAppearanceChanged(listener: (appearance: SceneAppearance) => void): () => void
   /** Host page memory, isolated by account and extension. Cleared on page reload. */

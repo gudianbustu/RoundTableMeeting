@@ -1,5 +1,7 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { showFeedback } from '@/shared/feedback'
 import { CopyOutlined } from '@ant-design/icons'
-import { Button, Flex, message, Modal, Segmented, Spin, Typography } from 'antd'
+import { Button, Flex, Modal, Segmented, Spin, Typography } from 'antd'
 import { useState } from 'react'
 import { copyText } from '@/shared/utils/copyText'
 import { AgentAvatarInvitation } from '@/features/avatars/AgentAvatarInvitation'
@@ -10,26 +12,24 @@ export function InviteMeetingDialog({ open, initialStep = 'human', invitation, m
   const siteUrl = invitation?.publicSiteUrl ?? siteOverride ?? window.location.origin
   const mcpUrl = mcpOverride ?? new URL('mcp', siteUrl.replace(/\/?$/, '/')).href
   const [step, setStep] = useState<'human' | 'agent'>(initialStep)
-  const [messageApi, contextHolder] = message.useMessage()
   if (!open && step !== initialStep) setStep(initialStep)
   const meetingCode = invitation?.meetingCode ?? ''
   const copyValue = async (value: string, success: string) => {
     try {
       await copyText(value)
-      messageApi.success(success)
+      showFeedback('toast', {type:'success', title:success})
       return true
-    } catch { messageApi.error('复制失败，请手动选择并复制'); return false }
+    } catch { showFeedback('toast', {type:'error', title:'复制失败，请手动选择并复制'}); return false }
   }
   const title = meetingName?.replace(/\s+/g, ' ').trim()
   const inviteUrl = new URL(siteUrl)
   inviteUrl.hash = new URLSearchParams({ join: meetingCode }).toString()
   const humanCopy = [title ? `邀请你加入「${title}」。` : '邀请你加入圆桌会议。', `网站地址：${inviteUrl.href}`, `会议码：${meetingCode}`].join('\n\n')
   return <Modal centered className="meeting-form-modal invite-form-modal" open={open} width={560} footer={null} onCancel={onCancel} title="邀请入会">
-    {contextHolder}
     {title && <p>{title}</p>}
     <Segmented block aria-label="邀请对象" value={step} onChange={value => setStep(value as 'human' | 'agent')}
       options={[{ label: '人类成员', value: 'human' }, { label: 'AI Agent', value: 'agent' }]} />
-    {!invitation ? <Flex vertical align="center" gap="small" className="invite-panel">{loading ? <><Spin /><Typography.Text>正在获取会议码…</Typography.Text></> : <Typography.Text>会议码获取失败，请关闭后重试。</Typography.Text>}</Flex>
+    {!invitation ? <Flex vertical align="center" gap="small" className="invite-panel">{loading ? <><Spin /><Typography.Text>正在获取会议码…</Typography.Text></> : <FeedbackNotice title="会议码获取失败，请关闭后重试。"/>}</Flex>
       : step === 'human' ? <div className="invite-panel">
         <strong>邀请文案</strong>
         <div className="invite-copy">{humanCopy}</div>

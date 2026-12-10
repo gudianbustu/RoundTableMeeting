@@ -1,4 +1,5 @@
-import { Alert, Button, Input, Tabs, Typography, message, Modal } from 'antd'
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { Button, Input, Tabs, Typography, message, Modal } from 'antd'
 import './UserManagementPage.css'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { updateAdmin } from '../api/updateAdmin'
@@ -255,7 +256,7 @@ export function UserManagementPage() {
         <dl className="user-directory-target"><dt>登录账号</dt><dd>{adminUser.username}</dd><dt>昵称</dt><dd>{adminUser.nickname}</dd></dl>
         <Typography.Paragraph>{adminUser.isAdmin ? '确认后，此用户将变为普通用户。' : '确认后，此用户将获得管理员权限。'}</Typography.Paragraph>
       </>}
-      {adminError && <Alert title={adminError} type="error" />}
+      {adminError && <FeedbackNotice title={adminError} type="error" />}
     </Modal>
   </section>
 }

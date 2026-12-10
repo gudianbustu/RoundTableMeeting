@@ -20,8 +20,17 @@ it('scopes opt-in to account and extension, displays a repeated event once, and 
   await displayDesktopNotice('bob',notice,open)
   await displayDesktopNotice('alice',{...notice,extensionId:'other'},open)
   expect(popups).toHaveLength(0)
-  await displayDesktopNotice('alice',notice,open)
-  await displayDesktopNotice('alice',notice,open)
+  const path = location.pathname
+  history.replaceState(null, '', '/meetings/' + notice.room)
+  try {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    expect(await displayDesktopNotice('alice',notice,open)).toBe(false)
+    focus.mockReturnValue(false)
+    expect(await displayDesktopNotice('alice',notice,open)).toBe(true)
+    expect(await displayDesktopNotice('alice',notice,open)).toBe(false)
+  } finally {
+    history.replaceState(null, '', path)
+  }
   expect(popups).toHaveLength(1)
   popups[0].onclick?.()
   expect(open).toHaveBeenCalledWith('/meetings/' + notice.room)

@@ -1,4 +1,5 @@
-import { Alert, Form, Input, Modal } from 'antd'
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { Form, Input, Modal } from 'antd'
 import { useEffect } from 'react'
 import type { ApiError } from '@/api/errors/ApiError'
 import type { CreateUserInput } from '../types/userManagement'
@@ -30,7 +31,7 @@ export function CreateUserForm({ open, loading, error, onCancel, onSubmit }: Pro
       <Form.Item name="nickname" label="昵称" rules={[{ required: true, whitespace: true, message: '请输入昵称' }]}>
         <Input maxLength={64} autoComplete="off" />
       </Form.Item>
-      {alert && <Alert type="error" showIcon message={alert} />}
+      {alert && <FeedbackNotice type="error" title={alert} />}
     </Form>
   </Modal>
 }

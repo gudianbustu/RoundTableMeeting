@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import './SystemStatusPage.css'
-import { Alert, Button } from 'antd'
+import { Button } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoadingState } from '@/shared/components/LoadingState'
 import { getSystemStatus } from '../api/getSystemStatus'
@@ -66,7 +67,7 @@ export function SystemStatusPage() {
   ] as const
   return <section className="system-status">
     <h1>框架运行状态</h1>
-    {degraded && <Alert type="warning" showIcon title="服务端已连接，但数据库处于不可用状态。" />}
+    {degraded && <FeedbackNotice type="warning" title="服务端已连接，但数据库处于不可用状态。" />}
     <div className="system-status-panel">
       <table aria-label="框架运行状态详情"><tbody>{rows.map(([label, value]) =>
         <tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table>

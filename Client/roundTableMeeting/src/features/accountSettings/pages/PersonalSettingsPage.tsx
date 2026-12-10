@@ -1,6 +1,7 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { PersonalAvatarDialog } from '@/features/avatars/PersonalAvatarDialog'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
-import { Alert, Button, Card, Form, Input } from 'antd'
+import { Button, Card, Form, Input } from 'antd'
 import { TeamOutlined } from '@ant-design/icons'
 import { Link, useLocation } from 'react-router-dom'
 import { AppearanceSettings } from '../components/AppearanceSettings'
@@ -111,7 +112,7 @@ export function PersonalSettingsPage() {
           <Form.Item name="nickname" label="昵称" rules={[{ required: true, whitespace: true, message: '请输入昵称' }, { max: 64, message: '昵称最多 64 个字符' }]}><Input maxLength={64} autoComplete="nickname" /></Form.Item>
           <Button htmlType="submit" type="primary" loading={nicknameBusy}>保存昵称</Button>
         </Form>
-        {nicknameMessage && <Alert style={{ marginTop: 16 }} title={nicknameMessage} type={syncNeeded ? 'warning' : 'info'} />}
+        {nicknameMessage && <FeedbackNotice title={nicknameMessage} type={syncNeeded ? 'warning' : 'info'} />}
         {syncNeeded && <Button onClick={() => void syncProfile()}>重试资料同步</Button>}
       </Card>
 
@@ -123,7 +124,7 @@ export function PersonalSettingsPage() {
           <Form.Item name="confirmPassword" label="确认新密码" dependencies={['newPassword']} rules={[{ required: true, message: '请再次输入新密码' }, ({ getFieldValue }) => ({ validator: (_, value) => value === getFieldValue('newPassword') ? Promise.resolve() : Promise.reject(new Error('两次密码不一致')) })]}><Input.Password autoComplete="new-password" /></Form.Item>
           <Button htmlType="submit" type="primary" loading={passwordBusy}>修改密码</Button>
         </Form>
-        {passwordMessage && <Alert style={{ marginTop: 16 }} title={passwordMessage} type="info" />}
+        {passwordMessage && <FeedbackNotice title={passwordMessage} type="info" />}
       </Card>
     </div>
   </section>

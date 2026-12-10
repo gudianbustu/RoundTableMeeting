@@ -1,7 +1,8 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
 import { Link, useLocation } from 'react-router-dom'
 import { DownOutlined } from '@ant-design/icons'
-import { Alert, Button, Dropdown, Flex } from 'antd'
+import { Button, Dropdown, Flex } from 'antd'
 import { useAuthentication } from '../hooks/useAuthentication'
 
 /** 显示用户昵称，并通过菜单提供个人设置和退出操作 */
@@ -24,6 +25,6 @@ export function CurrentUserBar() {
     ] }}>
       <Button type="text" className="account-trigger" aria-label={name} loading={isLoggingOut}><span aria-hidden="true" className="account-avatar"><AvatarImage src={state.user.avatarUrl} fallback={Array.from(name)[0]} /></span><strong>{name}</strong><DownOutlined /></Button>
     </Dropdown>
-    {operationError && <Alert type="error" showIcon title="退出失败，请重试。" />}
+    {operationError && <FeedbackNotice type="error" title="退出失败，请重试。" />}
   </Flex>
 }

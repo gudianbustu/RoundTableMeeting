@@ -1,3 +1,4 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { Button, Checkbox, Form, Input } from 'antd'
 import { readRememberedLogin, saveRememberedLogin } from '../rememberedLogin'
 import { useEffect, useState } from 'react'
@@ -61,7 +62,7 @@ export function LoginForm({ onSubmit, loading, error, registration = false }: { 
       else forget()
     }}>记住我</Checkbox>}
     <div className="signin-feedback" aria-live="polite">
-      {errorMessage && <span role="alert">{errorMessage}</span>}
+      {errorMessage && <FeedbackNotice title={errorMessage} />}
     </div>
     <Button type="primary" htmlType="submit" loading={loading} disabled={loading} block>{registration ? '注册并开始使用' : '登录'}</Button>
   </Form>

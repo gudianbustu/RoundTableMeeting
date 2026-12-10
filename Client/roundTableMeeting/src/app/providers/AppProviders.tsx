@@ -8,6 +8,7 @@ export function AppProviders({ children }: PropsWithChildren) {
   const { colors, mode } = useAppearance()
   useLayoutEffect(() => {
     const root = document.documentElement
+    ConfigProvider.config({holderRender: children => <ConfigProvider theme={appearanceTheme(colors, mode)}>{children}</ConfigProvider>})
     root.dataset.appearanceMode = mode
     root.style.colorScheme = mode
     for (const [name, value] of Object.entries(colors)) root.style.setProperty('--rt-' + name, value)

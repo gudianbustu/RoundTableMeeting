@@ -1,6 +1,7 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useState } from 'react'
 import { EditOutlined } from '@ant-design/icons'
-import { Alert, Button, Form, Input, Typography } from 'antd'
+import { Button, Form, Input, Typography } from 'antd'
 import { getApiClient } from '@/api/client/apiClient'
 import { meetingError } from '../api/helpers'
 import type { MeetingDetails } from '../types/meetingWorkspace'
@@ -48,7 +49,7 @@ export function MeetingInformationPanel({ meeting, onSaved }: {
         <Typography.Text type="secondary" className="meeting-info-label">基本信息</Typography.Text>
         {editable && !editing && <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditing(true)}>编辑</Button>}
       </div>
-      {error && <Alert type="error" showIcon title={error} className="meeting-info-error" />}
+      {error && <FeedbackNotice type="error" title={error} />}
       {editing ? <Form layout="vertical" className="meeting-info-form">
         <Form.Item label="会议名称" htmlFor="meeting-information-name" required>
           <Input id="meeting-information-name" size="small" value={name} maxLength={128} onChange={event => setName(event.target.value)} />

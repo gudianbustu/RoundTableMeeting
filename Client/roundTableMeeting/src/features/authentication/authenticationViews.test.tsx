@@ -196,7 +196,7 @@ describe('authentication pages and components', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument()
     await userEvent.setup().hover(screen.getByRole('button', { name: /Alice/ }))
     expect(await screen.findByRole('menuitem', { name: '退出' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('alert')).toHaveTextContent('退出失败，请重试。')
+    expect(await screen.findByText('退出失败，请重试。')).toBeVisible()
   })
 
   it('triggers the provider logout operation from CurrentUserBar', async () => {
@@ -235,7 +235,7 @@ describe('authentication pages and components', () => {
 
     expect(await screen.findByText('用户名字段错误')).toBeInTheDocument()
     expect(screen.getByText('密码字段错误')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('请检查输入信息。')
+    expect(await screen.findByText('请检查输入信息。')).toBeVisible()
     expect(screen.queryByText('raw backend validation detail')).not.toBeInTheDocument()
   })
 

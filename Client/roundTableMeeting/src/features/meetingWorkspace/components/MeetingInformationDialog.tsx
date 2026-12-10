@@ -1,5 +1,6 @@
+import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { useState } from 'react'
-import { Alert, Form, Input, Modal } from 'antd'
+import { Form, Input, Modal } from 'antd'
 import { getApiClient } from '@/api/client/apiClient'
 import { meetingError } from '../api/helpers'
 import type { MeetingDetails } from '../types/meetingWorkspace'
@@ -28,7 +29,7 @@ export function MeetingInformationDialog({ meeting, onClose, onSaved }: {
   return <Modal open title={editable ? '编辑会议信息' : '会议信息'} onCancel={onClose} onOk={() => void save()}
     okText="保存" cancelText="取消" footer={editable ? undefined : null}
     confirmLoading={saving} okButtonProps={{ disabled: !name.trim() }}>
-    {error && <Alert type="error" showIcon title={error} />}
+    {error && <FeedbackNotice type="error" title={error} />}
     {editable ? <Form layout="vertical">
       <Form.Item label="会议名称" htmlFor="meeting-information-name" required>
         <Input id="meeting-information-name" value={name} maxLength={128} onChange={event => setName(event.target.value)} />
