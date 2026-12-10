@@ -6,7 +6,7 @@
 
 | 输入事实 | 受众与持久化结果 |
 | --- | --- |
-| ParticipantJoined | 创建者自动入会、首次准入或正式重入产生一条 MeetingJoinFact；按当时的在会人类身份生成 UpdateParticipant。无传输连接的成员仍可成为接收者。资格恢复与重复打开页面见 [008 入会实现](../../008-成员入会事件/impl.md)。 |
+| ParticipantJoined | 创建者自动入会、首次准入或正式重入产生一条 MeetingJoinFact；按当时的在会人类身份生成 UpdateParticipant。无传输连接的成员仍可成为接收者。资格恢复与重复打开页面见 [006 入会实现](../../006-成员入会事件/impl.md)。 |
 | MessageRecorded | [发布处理器](../../../../Server/RoundTableMeeting.Application/EventBus/MessageRecordedPublisher.cs)将同一事务中的成员和消息事实交给会议扩展。扩展返回网页受众和事件类型。发布处理器核验在场身份，通过核心成员记录解析账号，并在消息事务内登记 WebEventTargets 和 AccountEventTargets。会议扩展按受众生成待办并写入自己的发件箱。核心按 eventId 核对回执，在同一次提交中登记 SceneDeliveryReceipts 和有资格领取的 SessionInboxEntries。系统通知只产生网页侧投递，私聊只涉及双方。 |
 
 WebEventTargets 保存接收者、成员代次、来源、类型和授权业务引用。Web 展示和会话处理同一发言有不同的 eventId。网页投递的 visibleSequence 来自该身份的消息视图，数据库内部派发顺序不向客户端暴露。消息正文和附件仍从授权视图读取。账号未读和人类提及由同一消息事实派生，保存在 AccountEventTargets。
