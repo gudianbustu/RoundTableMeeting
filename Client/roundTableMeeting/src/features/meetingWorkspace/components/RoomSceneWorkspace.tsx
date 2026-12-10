@@ -115,6 +115,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     let starting: Promise<void> | undefined
     function ready() {
       publish('connected')
+      port.current?.postMessage({ kind: 'membersChanged' })
       resync()
     }
     function start(): Promise<void> {
@@ -129,6 +130,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
     reconnect.current = start
     hub.onreconnecting(() => publish('reconnecting'))
     hub.onreconnected(ready)
+    hub.on('membersChanged', () => port.current?.postMessage({ kind: 'membersChanged' }))
     hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
     hub.onclose(schedule)

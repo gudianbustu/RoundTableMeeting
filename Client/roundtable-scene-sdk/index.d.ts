@@ -31,6 +31,7 @@ export interface SceneClient {
   localStore: SceneLocalStore
   onConnectionStateChanged(listener: (state: SceneConnectionState) => void): () => void
   reconnect(): Promise<void>
+  onMembersChanged(listener: () => void): () => void
   onAgentActivity(listener: (activities: SceneAgentActivity[]) => void, onError?: (error: Error) => void): () => void
   permissions: { request(name: 'microphone' | 'notifications'): Promise<ScenePermissionState> }
   openExternal(url: string): Promise<void>

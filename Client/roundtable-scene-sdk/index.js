@@ -16,6 +16,7 @@ export function connectScene(port, context, state = 'connecting', appearance) {
   const connectionListeners = new Set()
   const handlers = new Set()
   const events = new Set()
+  const memberListeners = new Set()
   const activities = new Set()
   const sync = new Set()
   const pending = new Map()
@@ -50,6 +51,10 @@ export function connectScene(port, context, state = 'connecting', appearance) {
         state = data.state
         for (const listener of connectionListeners) listener(state)
       }
+      return
+    }
+    if (data.kind === 'membersChanged') {
+      for (const listener of memberListeners) listener()
       return
     }
     if (data.kind === 'activitySync') {
@@ -139,6 +144,10 @@ export function connectScene(port, context, state = 'connecting', appearance) {
     binary: (name, { signal, ...options } = {}) => send("binary", name, options, signal),
     action: (name, input = {}) => send("action", name, input),
     room: (name, input = {}) => send("room", name, input),
+    onMembersChanged(listener) {
+      memberListeners.add(listener)
+      return () => memberListeners.delete(listener)
+    },
     onAgentActivity(listener, onError) {
       const states = new Map()
       let buffer
