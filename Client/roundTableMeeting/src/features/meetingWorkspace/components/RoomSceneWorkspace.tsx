@@ -1,3 +1,4 @@
+import { useAppearance } from '@/app/theme/appearance'
 import { notificationPreference } from '../api/desktopNotification'
 import { useAuthentication } from '@/features/authentication'
 import { sceneBrowserCapabilities } from './sceneBrowserCapabilities'
@@ -24,6 +25,7 @@ async function request(url: string, options?: RequestInit) {
 }
 
 function SceneFrame({ base, id, generation, context }: { base: string; id: string; generation: string; context: SceneContext }) {
+  const { palette, mode, colors } = useAppearance()
   const { state: account } = useAuthentication()
   const { language } = usePromptLanguage()
   const [modal, modalContext] = Modal.useModal()
@@ -45,6 +47,9 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   const connectionState = useRef<SceneConnectionState>('connecting')
   const reconnect = useRef<() => Promise<void>>(async () => { throw Error('连接尚未就绪') })
   const port = useRef<MessagePort | null>(null)
+  useEffect(() => {
+    port.current?.postMessage({ kind: 'appearance', appearance: { palette, mode, colors } })
+  }, [palette, mode, colors])
   useEffect(() => {
     const abort = new AbortController()
     void request(`${base}/${id}/client`, { signal: abort.signal }).then(r => r.text()).then(setSource)
@@ -226,7 +231,7 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
           channel.port1.postMessage({ id: data.id, value: await response.json() })
         } catch (e) { channel.port1.postMessage({ id: data.id, error: String(e) }) }
       }
-      event.currentTarget.contentWindow?.postMessage({ module: source, context, state: connectionState.current }, '*', [channel.port2])
+      event.currentTarget.contentWindow?.postMessage({ module: source, context, state: connectionState.current, appearance: { palette, mode, colors } }, '*', [channel.port2])
     }} /></>
 }
 

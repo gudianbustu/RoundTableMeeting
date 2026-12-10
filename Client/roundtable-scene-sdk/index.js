@@ -8,7 +8,8 @@ export function avatarBackgroundColor(slot) {
   return slotColors[slot % slotColors.length]
 }
 
-export function connectScene(port, context, state = 'connecting') {
+export function connectScene(port, context, state = 'connecting', appearance) {
+  const appearanceListeners = new Set()
   const storageListeners = new Set()
   const connectionListeners = new Set()
   const handlers = new Set()
@@ -17,6 +18,11 @@ export function connectScene(port, context, state = 'connecting') {
   const sync = new Set()
   const pending = new Map()
   port.onmessage = ({ data }) => {
+    if (data.kind === 'appearance') {
+      appearance = data.appearance
+      for (const listener of appearanceListeners) listener(appearance)
+      return
+    }
     if (data.kind === 'localStoreChanged') {
       for (const listener of storageListeners) listener(data.key)
       return
@@ -59,6 +65,11 @@ export function connectScene(port, context, state = 'connecting') {
     }
   return {
     context,
+    get appearance() { return appearance },
+    onAppearanceChanged(listener) {
+      appearanceListeners.add(listener)
+      return () => appearanceListeners.delete(listener)
+    },
     localStore: {
       getItem: key => send('localStore', 'getItem', {key}),
       setItem: (key, value) => send('localStore', 'setItem', {key, value}),
@@ -137,7 +148,7 @@ export function createSceneDocument() {
       const url = URL.createObjectURL(new Blob([event.data.module], {type:'text/javascript'}))
       try {
         const scene = await import(url)
-        const client = (${connectScene.toString()})(port, event.data.context, event.data.state)
+        const client = (${connectScene.toString()})(port, event.data.context, event.data.state, event.data.appearance)
         const unmount = await scene.mount(document.querySelector('main'), client)
         addEventListener('pagehide', () => { unmount?.(); port.close() }, {once:true})
       } catch { document.querySelector('main').textContent = '场景加载失败' }

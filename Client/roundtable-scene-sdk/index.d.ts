@@ -14,7 +14,16 @@ export interface SceneLocalStore {
   /** key 为 null 时，浏览器已清除整个存储。 */
   subscribe(listener: (key: string | null) => void): () => void
 }
+/** 宿主当前生效的外观，包含系统偏好解析后的明暗模式。 */
+export interface SceneAppearance {
+  readonly palette: string
+  readonly mode: 'light' | 'dark'
+  readonly colors: Readonly<Record<'page' | 'surface' | 'subtle' | 'primary' | 'hover' | 'accent' |
+    'text' | 'secondary' | 'muted' | 'border' | 'success' | 'warning' | 'danger', string>>
+}
 export interface SceneClient {
+  readonly appearance: SceneAppearance
+  onAppearanceChanged(listener: (appearance: SceneAppearance) => void): () => void
   localStore: SceneLocalStore
   onConnectionStateChanged(listener: (state: SceneConnectionState) => void): () => void
   reconnect(): Promise<void>
@@ -33,5 +42,5 @@ export interface SceneClient {
 }
 export interface SceneModule { mount(root: HTMLElement, client: SceneClient): void | (() => void) }
 export function avatarBackgroundColor(slot: number): string | undefined
-export function connectScene(port: MessagePort, context: SceneContext, state?: SceneConnectionState): SceneClient
+export function connectScene(port: MessagePort, context: SceneContext, state: SceneConnectionState | undefined, appearance: SceneAppearance): SceneClient
 export function createSceneDocument(): string
