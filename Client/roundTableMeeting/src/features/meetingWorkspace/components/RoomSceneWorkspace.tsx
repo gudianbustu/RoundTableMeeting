@@ -1,3 +1,4 @@
+import { accessSceneStorage } from './sceneLocalStore'
 import { useAppearance } from '@/app/theme/appearance'
 import { notificationPreference } from '../api/desktopNotification'
 import { useAuthentication } from '@/features/authentication'
@@ -35,14 +36,15 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
   const [error, setError] = useState('')
   const storagePrefix = account.status === 'authenticated'
     ? 'roundtable.scene.' + JSON.stringify([account.user.userId, id]) + ':' : undefined
+  const storageChannel = useRef<BroadcastChannel | null>(null)
   useEffect(() => {
     if (!storagePrefix) return
-    const changed = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage || (event.key !== null && !event.key.startsWith(storagePrefix))) return
-      port.current?.postMessage({kind:'localStoreChanged', key:event.key?.slice(storagePrefix.length) ?? null})
+    const channel = new BroadcastChannel(storagePrefix)
+    storageChannel.current = channel
+    channel.onmessage = event => {
+      if (typeof event.data === 'string') port.current?.postMessage({kind: 'localStoreChanged', key: event.data})
     }
-    window.addEventListener('storage', changed)
-    return () => window.removeEventListener('storage', changed)
+    return () => { storageChannel.current = null; channel.close() }
   }, [storagePrefix])
   const switchGuard = useRef(false)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
@@ -169,16 +171,13 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
           try {
             if (!storagePrefix || typeof data.input?.key !== 'string') throw Error('本地存储键无效。')
             const key = storagePrefix + data.input.key
-            const previous = localStorage.getItem(key)
-            if (data.name === 'getItem') {
-              channel.port1.postMessage({ id:data.id, value:previous })
-              return
+            const broadcast = storageChannel.current
+            const result = await accessSceneStorage(key, data.name, data.input)
+            if (result.changed) {
+              channel.port1.postMessage({kind: 'localStoreChanged', key: data.input.key})
+              if (broadcast === storageChannel.current) broadcast?.postMessage(data.input.key)
             }
-            if (data.name === 'setItem' && typeof data.input.value === 'string') localStorage.setItem(key, data.input.value)
-            else if (data.name === 'removeItem') localStorage.removeItem(key)
-            else throw Error('本地存储操作无效。')
-            if (localStorage.getItem(key) !== previous) channel.port1.postMessage({kind:'localStoreChanged', key:data.input.key})
-            channel.port1.postMessage({id:data.id})
+            channel.port1.postMessage({id: data.id, value: result.value})
           } catch (error) { channel.port1.postMessage({id:data.id, error:String(error)}) }
           return
         }

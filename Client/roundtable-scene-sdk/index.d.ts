@@ -8,6 +8,8 @@ export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailab
 export interface SceneAgentActivity { member: string; eventId: string | null; state: string; version: number; recipients: string[] | null }
 export type SceneConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 export interface SceneLocalStore {
+  /** Atomically replaces a matching value. A null expectation matches an absent key. */
+  compareExchange(key: string, expected: string | null, value: string): Promise<boolean>
   getItem(key: string): Promise<string | null>
   setItem(key: string, value: string): Promise<void>
   removeItem(key: string): Promise<void>
