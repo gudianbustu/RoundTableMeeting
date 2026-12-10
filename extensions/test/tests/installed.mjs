@@ -1,4 +1,4 @@
-// Run with Node 24 after building the host and installing counter in its output.
+// Run with Node 24 after building the host and installing test in its output.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 
-const root = await mkdtemp(join(tmpdir(), 'counter-host-'))
+const root = await mkdtemp(join(tmpdir(), 'test-host-'))
 const output = join(root, 'host')
 const source = resolve(process.argv[2] || 'Server/RoundTableMeeting/bin/Release/net10.0')
 const database = join(root, 'core.db')
@@ -77,14 +77,14 @@ async function checkNative(roomId) {
     assert.ok(!result.isError,result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
-  await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'counter-test',version:'1'}})
+  await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'scene-integration-test',version:'1'}})
   const {tools} = await rpc('tools/list',{})
   const schema = tools.find(tool => tool.name === 'scene_call').inputSchema
   assert.equal(schema.properties.input.type, 'object')
   assert.ok(schema.required.includes('input'))
   const initial = tools.map(tool => tool.name)
   assert.deepEqual(initial.filter(name=>name.startsWith('scene_')).sort(),['scene_call','scene_tools'])
-  assert.ok(!initial.some(name=>name.startsWith('counter_')))
+  assert.ok(!initial.some(name=>name.startsWith('test_')))
   const invitation=await api('/api/meetings/'+roomId+'/agent-invitations',{
     displayName:'Native',avatarId:'/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png'})
   const {room,participantId}=await call('attend',{link:site+'/agent/invite?t='+invitation.signedTicket})
@@ -92,8 +92,8 @@ async function checkNative(roomId) {
   assert.equal(welcome.purpose,'Notification')
   await call('acknowledge_event',{room,eventId:welcome.eventId})
   const original = await call('scene_tools',{room})
-  assert.equal(original.sceneId,'counter')
-  assert.ok(original.tools.find(tool=>tool.name==='counter_apply').inputSchema.properties.taskId)
+  assert.equal(original.sceneId,'test')
+  assert.ok(original.tools.find(tool=>tool.name==='test_apply').inputSchema.properties.taskId)
   const generation=await select(roomId,'alternate')
   const updated=await call('next',{room,waitAttempt:1})
   assert.equal(updated.purpose,'Notification')
@@ -102,7 +102,7 @@ async function checkNative(roomId) {
   const current=await call('scene_tools',{room})
   assert.equal(current.sceneGeneration,generation)
   assert.equal(current.sceneId,'alternate')
-  const stale=await rpc('tools/call',{name:'scene_call',arguments:{room,sceneGeneration:original.sceneGeneration,name:'counter_read',input:{}}})
+  const stale=await rpc('tools/call',{name:'scene_call',arguments:{room,sceneGeneration:original.sceneGeneration,name:'test_read',input:{}}})
   assert.ok(stale.isError)
   assert.match(stale.content[0].text,/scene_changed/)
   const taskId=randomUUID()
@@ -110,10 +110,10 @@ async function checkNative(roomId) {
   const task=await call('next',{room,waitAttempt:2})
   assert.equal(task.purpose,'ActionRequired')
   assert.equal(task.eventId,taskId)
-  const args={room,sceneGeneration:generation,name:'counter_apply',input:{taskId}}
+  const args={room,sceneGeneration:generation,name:'test_apply',input:{taskId}}
   const invalid = await rpc('tools/call',{name:'scene_call',arguments:{...args,input:JSON.stringify(args.input)}})
   assert.equal(invalid.isError,true)
-  assert.equal((await call('scene_call',{...args,name:'counter_read',input:{}})).value,0)
+  assert.equal((await call('scene_call',{...args,name:'test_read',input:{}})).value,0)
   for(let i=0;i<2;i++) assert.equal((await call('scene_call',args)).value,5)
   await call('acknowledge_event',{room,eventId:task.eventId})
   const largeGeneration=await select(roomId,'large')
@@ -122,10 +122,10 @@ async function checkNative(roomId) {
   assert.ok(large.tools.every(op=>op.name.startsWith('catalog_')))
   assert.ok(!initial.some(name=>name.startsWith('catalog_')))
   assert.deepEqual(await call('scene_call',{room,sceneGeneration:largeGeneration,name:'catalog_200',input:{}}),{action:'catalog_200'})
-  await select(roomId,'counter')
+  await select(roomId,'test')
   const back=await call('scene_tools',{room})
-  assert.deepEqual(back.tools.map(op=>op.name).sort(),['counter_apply','counter_read'])
-  const expired=await rpc('tools/call',{name:'scene_call',arguments:{room,sceneGeneration:original.sceneGeneration,name:'counter_read',input:{}}})
+  assert.deepEqual(back.tools.map(op=>op.name).sort(),['test_apply','test_read'])
+  const expired=await rpc('tools/call',{name:'scene_call',arguments:{room,sceneGeneration:original.sceneGeneration,name:'test_read',input:{}}})
   assert.ok(expired.isError)
   assert.match(expired.content[0].text,/scene_changed/)
 }
@@ -191,41 +191,41 @@ async function startHarness(agent){
   }
 }
 try {
-  assert.ok(existsSync(join(source,'extensions/counter/extension.json')),'Build and install counter first')
-  await cp(source,output,{recursive:true,filter:file=>!['App_Data','logs'].includes(basename(file)) && !/\.db(?:-|$)/.test(basename(file))})
+  assert.ok(existsSync(join(source,'extensions/test/extension.json')),'Build and install test first')
+  await cp(source,output,{recursive:true,filter:file=>!['App_Data','logs'].includes(basename(file)) && !(basename(resolve(file, '..')) === 'extensions' && basename(file) !== 'test') && !/\.db(?:-|$)/.test(basename(file))})
   const broken=join(output,'extensions/broken')
   await mkdir(broken)
   await writeFile(join(broken,'extension.json'),'{"id":"broken","client":{"entry":"missing.js"}}')
   // The entry assembly loads successfully, but its private SQLite initialization fails.
   const faulty=join(output,'extensions/faulty')
-  await cp(join(output,'extensions/counter'),faulty,{recursive:true})
+  await cp(join(output,'extensions/test'),faulty,{recursive:true})
   const manifest=JSON.parse(await readFile(join(faulty,'extension.json'),'utf8'))
   await writeFile(join(faulty,'extension.json'),JSON.stringify({...manifest,id:'faulty'}))
-  await writeFile(join(faulty,'counter.db'),'invalid SQLite fixture')
-  const counter = join(output,'extensions/counter')
-  const saved = join(root,'saved-counter')
-  await rename(counter,saved)
+  await writeFile(join(faulty,'test.db'),'invalid SQLite fixture')
+  const test = join(output,'extensions/test')
+  const saved = join(root,'saved-test')
+  await rename(test,saved)
   await start()
   assert.deepEqual(await api('/api/scenes'), [])
-  for (const sceneId of [undefined, null, 'counter'])
+  for (const sceneId of [undefined, null, 'test'])
     await api('/api/meetings',{name:'Blocked',creationRequestId:randomUUID(),sceneId},'POST',400)
   assert.deepEqual(await api('/api/meetings'), [])
   await stop()
-  await rename(saved,counter)
+  await rename(saved,test)
   const alternate = join(output,'extensions/alternate')
-  await cp(counter,alternate,{recursive:true})
+  await cp(test,alternate,{recursive:true})
   await writeFile(join(alternate,'extension.json'), JSON.stringify({...manifest,id:'alternate'}))
   const largeDir=join(output,'extensions/large')
-  execFileSync('dotnet',['build',resolve('extensions/counter/tests/catalog-fixture/CatalogFixture.csproj'),'-o',join(largeDir,'server'),'-v:q'],{windowsHide:true,stdio:'inherit'})
+  execFileSync('dotnet',['build',resolve('extensions/test/tests/catalog-fixture/CatalogFixture.csproj'),'-o',join(largeDir,'server'),'-v:q'],{windowsHide:true,stdio:'inherit'})
   await writeFile(join(largeDir,'index.js'),'')
   await writeFile(join(largeDir,'extension.json'),JSON.stringify({...manifest,id:'large',client:{entry:'index.js'},server:{entry:'server/CatalogFixture.dll'}}))
   await start()
-  assert.deepEqual((await api('/api/scenes')).map(scene => scene.id), ['alternate','counter','large'])
-  const request = { name: 'Counter B', creationRequestId: randomUUID(), sceneId: 'counter' }
+  assert.deepEqual((await api('/api/scenes')).map(scene => scene.id), ['alternate','large','test'])
+  const request = { name: 'Counter B', creationRequestId: randomUUID(), sceneId: 'test' }
   await api('/api/meetings', { ...request, sceneId: 'missing' }, 'POST', 400)
   const b = (await api('/api/meetings', request, 'POST', 201)).meeting.meetingId
   let other = (await api(base(b))).generation
-  assert.equal((await api(base(b))).id, 'counter')
+  assert.equal((await api(base(b))).id, 'test')
   assert.equal((await api('/api/meetings', request, 'POST', 200)).meeting.meetingId, b)
   assert.equal((await api(base(b))).generation, other)
   await api('/api/meetings', { ...request, sceneId: null }, 'POST', 400)
@@ -233,48 +233,48 @@ try {
   other=(await api(base(b))).generation
   const a=await createRoom('Counter A')
   const bot=await joinAgent(a,'Player'), spectator=await joinAgent(a,'Observer')
-  assert.deepEqual((await api(base(a))).scenes.map(s=>s.id).sort(),['alternate','counter','large'])
+  assert.deepEqual((await api(base(a))).scenes.map(s=>s.id).sort(),['alternate','large','test'])
   const second=await joinAgent(b,'OtherRoom')
   const client=await startHarness(bot)
   const initialTools=(await client.list()).tools.map(tool=>tool.name)
   assert.deepEqual(initialTools.filter(name=>name.startsWith('scene_')).sort(),['scene_call','scene_tools'])
-  assert.ok(!initialTools.includes('counter_apply'))
-  const generation=await select(a,'counter')
+  assert.ok(!initialTools.includes('test_apply'))
+  const generation=await select(a,'test')
   for(const recipient of [bot,spectator]){
     const guide=await delivery(recipient)
     assert.equal(guide.purpose,"Notification")
-    assert.match(guide.guide,/counter_read.*counter_apply/)
+    assert.match(guide.guide,/test_read.*test_apply/)
     await complete(recipient,guide)
   }
   const late=await joinAgent(a,'LateArrival')
   const greeting=await delivery(late)
   assert.equal(greeting.purpose,"Notification")
-  assert.match(greeting.guide,/counter_read.*counter_apply/)
+  assert.match(greeting.guide,/test_read.*test_apply/)
   await complete(late,greeting)
-  await api(base(a)+'/counter/'+generation+'/increment',{operationId:randomUUID(),recipient:second.participantId},'POST',400)
+  await api(base(a)+'/test/'+generation+'/increment',{operationId:randomUUID(),recipient:second.participantId},'POST',400)
   const catalog=JSON.parse((await client.call('scene_tools',{})).content[0].text)
   assert.equal(catalog.sceneGeneration,generation)
-  assert.ok(catalog.tools.some(tool=>tool.name==='counter_apply'))
+  assert.ok(catalog.tools.some(tool=>tool.name==='test_apply'))
   assert.ok((await client.call('scene_tools',{},randomUUID())).isError)
-  const args={name:'counter_read',sceneGeneration:generation,input:{}}
+  const args={name:'test_read',sceneGeneration:generation,input:{}}
   const id=randomUUID()
-  for(let i=0;i<2;i++) assert.equal((await api(base(a)+'/counter/'+generation+'/increment',{operationId:id,recipient:bot.participantId})).value,1)
-  assert.equal((await api(base(b)+'/counter/'+other+'/counter_read',{})).value,0)
+  for(let i=0;i<2;i++) assert.equal((await api(base(a)+'/test/'+generation+'/increment',{operationId:id,recipient:bot.participantId})).value,1)
+  assert.equal((await api(base(b)+'/test/'+other+'/test_read',{})).value,0)
   assert.equal(JSON.parse((await client.call('scene_call',args)).content[0].text).value,1)
   const received=await delivery(bot)
   assert.equal(received.eventId,id)
   await complete(bot,received)
   assert.equal((await api('/api/agent/plugin/next?once=true',{room:spectator.room})).state,'idle')
-  const counterDb=join(output,'extensions/counter/counter.db')
-  const ext=new DatabaseSync(counterDb)
+  const testDb=join(output,'extensions/test/test.db')
+  const ext=new DatabaseSync(testDb)
   try{ext.prepare('UPDATE increments SET confirmed=0 WHERE upper(id)=upper(?)').run(id)}finally{ext.close()}
-  for(let i=0;i<40 && query(counterDb,'SELECT confirmed FROM increments').confirmed===0;i++)await delay(100)
-  assert.equal(query(counterDb,'SELECT confirmed FROM increments').confirmed,1)
+  for(let i=0;i<40 && query(testDb,'SELECT confirmed FROM increments').confirmed===0;i++)await delay(100)
+  assert.equal(query(testDb,'SELECT confirmed FROM increments').confirmed,1)
   assert.equal(query(database,"SELECT count(*) AS n FROM SessionInboxEntries WHERE upper(id)=upper('"+id+"')").n,1)
-  const actions = base(a)+'/counter/'+generation+'/'
+  const actions = base(a)+'/test/'+generation+'/'
   assert.equal((await api(actions+'add',{amount:3,operationId:randomUUID()})).value,4)
   const apply = (agent, taskId, expected) => api('/api/agent/plugin/scene-call',
-    {room:agent.room,sceneGeneration:generation,name:'counter_apply',input:{taskId}},'POST',expected)
+    {room:agent.room,sceneGeneration:generation,name:'test_apply',input:{taskId}},'POST',expected)
   let total = 4
   for (const [recipient, otherAgent, amount] of [[bot,spectator,5],[spectator,bot,12]]) {
     const taskId = randomUUID()
@@ -287,7 +287,7 @@ try {
     assert.ok(notice.guide.includes(String(amount)))
     await apply(otherAgent,taskId,400)
     total += amount
-    if (recipient===bot) assert.equal(JSON.parse((await client.call('scene_call',{sceneGeneration:generation,name:'counter_apply',input:{taskId}})).content[0].text).value,total)
+    if (recipient===bot) assert.equal(JSON.parse((await client.call('scene_call',{sceneGeneration:generation,name:'test_apply',input:{taskId}})).content[0].text).value,total)
     else assert.equal((await apply(recipient,taskId,200)).value,total)
     assert.equal((await apply(recipient,taskId,200)).value,total)
     await complete(recipient,notice)
@@ -298,10 +298,10 @@ try {
   assert.ok(stale.isError)
   assert.match(stale.content[0].text,/scene_changed/)
   harness.stdin.end(); harness.kill(); await harnessExit; harness=null
-  const latest=await select(a,'counter')
+  const latest=await select(a,'test')
   await stop()
   await start()
-  assert.equal((await api(base(a)+'/counter/'+latest+'/counter_read',{})).value,total)
+  assert.equal((await api(base(a)+'/test/'+latest+'/test_read',{})).value,total)
   const replaceUrl = base(a)+'/members/'+bot.participantId+'/replacement'
   const replacement = await api(replaceUrl,{},'POST',200)
   const newAgent = await api('/api/agent/plugin/join',{link:site+'/agent/invite?t='+replacement.ticket,admissionId:randomUUID()})
@@ -326,12 +326,12 @@ try {
   await api('/api/agent/plugin/scene-tools',{room:late.room},'POST',410)
   cookie = aliceCookie
   await api('/api/meetings/'+a+'/deletion',{confirmationName:'Counter A',operationId:randomUUID()})
-  for(let i=0;i<100 && query(counterDb,'SELECT count(*) AS n FROM increments').n;i++)await delay(100)
-  assert.equal(query(counterDb,'SELECT count(*) AS n FROM increments').n,0)
-  execFileSync(process.execPath,[resolve('extensions/counter/tests/panel-participation.mjs'),site,join(root,'panel-data')],{
+  for(let i=0;i<100 && query(testDb,'SELECT count(*) AS n FROM increments').n;i++)await delay(100)
+  assert.equal(query(testDb,'SELECT count(*) AS n FROM increments').n,0)
+  execFileSync(process.execPath,[resolve('extensions/test/tests/panel-participation.mjs'),site,join(root,'panel-data')],{
     stdio:'inherit',windowsHide:true,timeout:90000
   })
-  console.log('Installed counter, restart, isolated rooms, next, receipt replay and fixed MCP scene entry points passed.')
+  console.log('Installed test, restart, isolated rooms, next, receipt replay and fixed MCP scene entry points passed.')
 } finally {
   if(harness){harness.stdin.end();harness.kill();await harnessExit}
   await stop()

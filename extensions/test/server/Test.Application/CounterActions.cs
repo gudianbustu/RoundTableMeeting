@@ -1,5 +1,5 @@
-using Counter.Abstraction;
-namespace Counter.Application;
+using Test.Abstraction;
+namespace Test.Application;
 
 public sealed class CounterActions(ICounterStore store)
 {

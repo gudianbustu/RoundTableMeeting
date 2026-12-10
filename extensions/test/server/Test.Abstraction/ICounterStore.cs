@@ -1,5 +1,5 @@
-using Counter.Domain;
-namespace Counter.Abstraction;
+using Test.Domain;
+namespace Test.Abstraction;
 
 public interface ICounterStore
 {

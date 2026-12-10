@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-if (!$Destination) { $Destination = Join-Path $repo "Server/RoundTableMeeting/bin/$Configuration/net10.0/extensions/counter" }
+if (!$Destination) { $Destination = Join-Path $repo "Server/RoundTableMeeting/bin/$Configuration/net10.0/extensions/test" }
 if (!$SdkPackages) { $SdkPackages = Join-Path $repo '.local/scene-packages' }
 $Destination = [IO.Path]::GetFullPath($Destination)
 $SdkPackages = [IO.Path]::GetFullPath($SdkPackages)
@@ -25,7 +25,7 @@ try {
     npm ci --no-audit --no-fund
     npm run build
 } finally { Pop-Location }
-$server = Join-Path $PSScriptRoot 'server/Counter.Extension/Counter.Extension.csproj'
+$server = Join-Path $PSScriptRoot 'server/Test.Extension/Test.Extension.csproj'
 # During local development 0.0.1 may be repacked. Isolate restore by actual SDK content.
 $sdkHash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.0.1.nupkg')).Hash
 $restore = Join-Path $SdkPackages "restore/$sdkHash"

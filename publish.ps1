@@ -52,7 +52,7 @@ if ($platform -ne 'all') {
 }
 & dotnet @publishArguments
 if ($LASTEXITCODE -ne 0) { throw "Backend publish failed (exit code $LASTEXITCODE)." }
-& (Join-Path $PSScriptRoot 'extensions/counter/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/counter')
+& (Join-Path $PSScriptRoot 'extensions/test/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/test')
 $webRoot=Join-Path $publishDir 'wwwroot';New-Item -ItemType Directory -Force $webRoot|Out-Null
 Copy-Item (Join-Path $client 'dist\*') $webRoot -Recurse -Force
 if(!(Test-Path (Join-Path $webRoot 'index.html'))){throw 'Published frontend index.html is missing.'}

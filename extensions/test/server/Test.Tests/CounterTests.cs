@@ -1,9 +1,9 @@
-using Counter.Extension;
+using Test.Extension;
 using RoundTableMeeting.Scene.Sdk;
 using System.Text.Json;
 using Xunit;
 
-namespace Counter.Tests;
+namespace Test.Tests;
 
 public sealed class CounterTests
 {
@@ -21,7 +21,7 @@ public sealed class CounterTests
             using var counter = Open(debug.FullName);
             counter.Notify(new("enter", room, context.Generation, null) { Agents = context.Agents });
             var welcome = Assert.Single(counter.Pending());
-            Assert.Contains("counter_read", welcome.Guide);
+            Assert.Contains("test_read", welcome.Guide);
             counter.Acknowledge(welcome.Id);
             Assert.Throws<ArgumentException>(() => counter.Invoke(context with { Agents = new Dictionary<Guid,long>() }, "increment", input));
             Parallel.For(0, 5, _ => counter.Invoke(context, "increment", input));
@@ -29,7 +29,7 @@ public sealed class CounterTests
             Assert.Equal(member, first.Recipient);
             Assert.Equal(3, first.Epoch);
             using var restart = Open(debug.FullName);
-            Assert.Equal(first, Assert.Single(restart.Pending()));
+            Assert.Equivalent(first, Assert.Single(restart.Pending()), strict: true);
             restart.Acknowledge(first.Id);
             restart.Acknowledge(first.Id);
             Assert.Empty(counter.Pending());
@@ -61,5 +61,5 @@ public sealed class CounterTests
     }
 
     private static long Read(CounterScene extension, SceneContext context) =>
-        JsonSerializer.SerializeToElement(extension.Invoke(context, "counter_read", default)).GetProperty("value").GetInt64();
+        JsonSerializer.SerializeToElement(extension.Invoke(context, "test_read", default)).GetProperty("value").GetInt64();
 }

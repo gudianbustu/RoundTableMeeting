@@ -1,6 +1,6 @@
 {
-  "id": "counter",
-  "name": "计数器",
+  "id": "test",
+  "name": "测试插件",
   "version": "0.0.1",
   "tags": [
     "测试"
@@ -9,6 +9,6 @@
     "entry": "client/index.js"
   },
   "server": {
-    "entry": "server/Counter.Extension.dll"
+    "entry": "server/Test.Extension.dll"
   }
 }

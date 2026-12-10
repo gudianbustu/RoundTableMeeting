@@ -28,8 +28,8 @@ async function exercise(mode) {
   const view=await panel('save_profile',{name:'Panel '+mode,avatar:avatars.items[0].id})
   await panel('set_default_mode',{mode})
   const scenes=await panel('scenes')
-  assert.ok(scenes.items.some(scene=>scene.id==='counter'))
-  const {meetingId}=await panel('create',{name:'Panel '+mode,requestId:randomUUID(),sceneId:'counter'})
+  assert.ok(scenes.items.some(scene=>scene.id==='test'))
+  const {meetingId}=await panel('create',{name:'Panel '+mode,requestId:randomUUID(),sceneId:'test'})
   const request=await panel('join',{meetingId,identity:view.identity})
   const joined=await panel('confirm_join',request)
   assert.equal(joined.state,'joined')
@@ -55,9 +55,9 @@ async function exercise(mode) {
   const details = await owner('/api/meetings/'+meetingId,undefined,'GET')
   assert.equal(details.participants.find(p=>p.participantId===joined.participantId)?.displayName,rename.displayName)
   const catalog=await runSceneTool(thread,'scene_tools',{room:welcome.room})
-  assert.equal(catalog.sceneId,'counter')
+  assert.equal(catalog.sceneId,'test')
   const taskId=randomUUID()
-  const route='/api/rooms/'+meetingId+'/scene/counter/'+catalog.sceneGeneration
+  const route='/api/rooms/'+meetingId+'/scene/test/'+catalog.sceneGeneration
   await owner(route+'/assign',{amount:5,recipient:joined.participantId,operationId:taskId})
   // In wake mode, the next call acknowledges the welcome before the listener can offer the assignment.
   const nextEvent=async()=>{
@@ -70,7 +70,7 @@ async function exercise(mode) {
   const task=await nextEvent()
   assert.equal(task.eventId,taskId)
   assert.equal(task.purpose,'ActionRequired')
-  const result=await runSceneTool(thread,'scene_call',{room:task.room,sceneGeneration:catalog.sceneGeneration,name:'counter_apply',input:{taskId}})
+  const result=await runSceneTool(thread,'scene_call',{room:task.room,sceneGeneration:catalog.sceneGeneration,name:'test_apply',input:{taskId}})
   assert.equal(result.value,5)
   await owner(route+'/increment',{operationId:randomUUID(),recipient:joined.participantId})
   assert.equal((await nextEvent()).purpose,'Notification')

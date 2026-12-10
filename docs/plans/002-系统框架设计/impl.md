@@ -302,8 +302,8 @@ Kiota 通过仓库内 .NET Tool Manifest 使用 `Microsoft.OpenApi.Kiota` `1.34.
 
 ```powershell
 dotnet build Server/RoundTableMeeting -c Debug
-./extensions/counter/build.ps1 -Configuration Debug
-node extensions/counter/tests/installed.mjs Server/RoundTableMeeting/bin/Debug/net10.0
+./extensions/test/build.ps1 -Configuration Debug
+node extensions/test/tests/installed.mjs Server/RoundTableMeeting/bin/Debug/net10.0
 ```
 
-集成验收应复制安装产物到临时目录，启动真实宿主，通过 HTTP MCP 与 Harness stdio 的常驻入口检查场景操作查询与调用、切换、计数持久化、定向投递和回执重试。发布脚本将计数器安装到发布根目录下的 `extensions/counter/`，同一验收脚本也可以接收发布根目录。
+集成验收应复制安装产物到临时目录，启动真实宿主，通过 HTTP MCP 与 Harness stdio 的常驻入口检查场景操作查询与调用、切换、计数持久化、定向投递和回执重试。发布脚本将计数器安装到发布根目录下的 `extensions/test/`，同一验收脚本也可以接收发布根目录。

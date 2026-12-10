@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Test.Abstraction/Test.Abstraction.csproj" />
+  <Project Path="Test.Application/Test.Application.csproj" />
+  <Project Path="Test.Domain/Test.Domain.csproj" />
+  <Project Path="Test.Extension/Test.Extension.csproj" />
+  <Project Path="Test.Repository.Sqlite/Test.Repository.Sqlite.csproj" />
+  <Project Path="Test.Tests/Test.Tests.csproj" />
+</Solution>

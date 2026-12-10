@@ -1,15 +1,15 @@
-using Counter.Abstraction;
-using Counter.Domain;
+using Test.Abstraction;
+using Test.Domain;
 using Microsoft.Data.Sqlite;
 
-namespace Counter.Repository.Sqlite;
+namespace Test.Repository.Sqlite;
 
 public sealed class CounterStore : ICounterStore
 {
     private readonly string connectionString;
     public CounterStore(string root)
     {
-        connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(root,"counter.db") }.ToString();
+        connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(root,"test.db") }.ToString();
         using var db = Open();
         using var tx = db.BeginTransaction(deferred: false);
         using var cmd = db.CreateCommand();
@@ -19,7 +19,7 @@ public sealed class CounterStore : ICounterStore
         if (version > 2) throw new InvalidOperationException("计数器数据库版本高于当前扩展。");
         if (version == 0)
         {
-            using var stream = typeof(CounterStore).Assembly.GetManifestResourceStream("Counter.Initial.sql")
+            using var stream = typeof(CounterStore).Assembly.GetManifestResourceStream("Test.Initial.sql")
                 ?? throw new InvalidOperationException("缺少计数器初始迁移。");
             using var reader = new StreamReader(stream);
             cmd.CommandText = reader.ReadToEnd() + "\nPRAGMA user_version=1;";

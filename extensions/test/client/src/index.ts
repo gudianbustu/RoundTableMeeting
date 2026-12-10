@@ -15,7 +15,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
   root.innerHTML = `<style>
     :root{color-scheme:dark;font:15px system-ui;color:#ecf3fa}body{margin:0}
     main{display:flex;align-items:stretch;min-height:100vh}
-    .counter-body{flex:1;min-width:0;padding:clamp(18px,4vw,48px)}
+    .test-body{flex:1;min-width:0;padding:clamp(18px,4vw,48px)}
     #panel{box-sizing:border-box;width:clamp(320px,32vw,440px);height:100vh;overflow:auto;position:sticky;top:0;
       padding:20px;background:#132537;border-left:1px solid #354c61}
     @media(max-width:700px){#panel{position:fixed;inset:0 0 0 auto;width:min(92vw,380px);z-index:1}}
@@ -31,7 +31,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     .row button{width:30px;height:30px;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent}
     .row button:hover,.row button:focus-visible{background:#29445a}.row button.danger{color:#ffaba5}
     p{color:#b2c9da}button:focus-visible,input:focus-visible{outline:2px solid #a6ceef}
-  </style><div class="counter-body"><h1>计数器</h1><output aria-label="当前计数">…</output>
+  </style><div class="test-body"><h1>计数器</h1><output aria-label="当前计数">…</output>
   <section class="actions"><label>增加数值 <input type="number" min="1" max="2147483647" step="1" value="1"></label>
     <button class="primary" id="add">自己添加</button></section>
   </div>
@@ -137,7 +137,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     if (polling || busy) return
     polling = true
     try {
-      const result = await client.action<{value:number}>('counter_read')
+      const result = await client.action<{value:number}>('test_read')
       if (active && !busy) output.value = String(result.value)
       if (active && !panel.hidden) await roster()
     } catch (e) { if (active) void reportError(e) }

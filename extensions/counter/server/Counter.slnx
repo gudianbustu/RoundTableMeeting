@@ -1,8 +1,0 @@
-<Solution>
-  <Project Path="Counter.Abstraction/Counter.Abstraction.csproj" />
-  <Project Path="Counter.Application/Counter.Application.csproj" />
-  <Project Path="Counter.Domain/Counter.Domain.csproj" />
-  <Project Path="Counter.Extension/Counter.Extension.csproj" />
-  <Project Path="Counter.Repository.Sqlite/Counter.Repository.Sqlite.csproj" />
-  <Project Path="Counter.Tests/Counter.Tests.csproj" />
-</Solution>

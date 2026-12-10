@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Test.Application/Test.Application.csproj" />
+    <ProjectReference Include="../Test.Repository.Sqlite/Test.Repository.Sqlite.csproj" />
+    <PackageReference Include="RoundTableMeeting.Scene.Sdk" Version="0.0.1" />
+  </ItemGroup>
+</Project>
