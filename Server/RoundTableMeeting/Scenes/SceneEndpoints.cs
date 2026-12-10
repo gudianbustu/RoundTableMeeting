@@ -23,10 +23,12 @@ internal static class SceneEndpoints
         routes.MapGet("/{generation:guid}/activities", (Guid room, Guid generation, HttpContext http, SceneActivities activities, CancellationToken ct) =>
             Run(() => activities.Snapshot(room, generation, User(http), ct)));
         routes.MapGet("/online", (Guid room,HttpContext http,SceneRuntime scenes,
-            AgentCollaboration.CurrentMcpSessionService agents, RealtimeChat.HumanAccountPresence humans, CancellationToken ct) =>
+            AgentCollaboration.CurrentMcpSessionService agents, RealtimeChat.HumanAccountPresence humans, HarnessPresence harness,
+            Repository.Sqlite.Database.RoundTableMeetingDbContext db, CancellationToken ct) =>
             Run(async () => {
                 await scenes.Status(room,User(http),ct);
-                return (await humans.OnlineParticipantsAsync(room,ct)).Union(await agents.GetOnlineAsync(room,ct)).ToArray();
+                return new { Members = (await humans.OnlineParticipantsAsync(room,ct)).Union(await agents.GetOnlineAsync(room,ct)).ToArray(),
+                    Plugins = await harness.OnlineAsync(db, room, ct) };
             }));
         routes.MapPost("/members/{member:guid}/replacement", (Guid room, Guid member, HttpContext http,
             SceneRuntime scenes, AgentCollaboration.CurrentMcpSessionService sessions, AgentCollaboration.AgentInvitationLinks links,

@@ -329,7 +329,7 @@ public sealed class MeetingWorkspaceService(
             if (agent.AgentRequest is null)
             {
                 if (action != "leave" && (agent.PluginMode is null || agent.PluginSeenAt is null ||
-                    agent.PluginSeenAt < DateTimeOffset.UtcNow.AddSeconds(-75))) return new(MeetingOperationStatus.JoinConflict);
+                    agent.PluginSeenAt <= DateTimeOffset.UtcNow - MeetingParticipant.PluginHeartbeatLifetime)) return new(MeetingOperationStatus.JoinConflict);
                 agent.RequestAgentAction(action);
                 unitOfWork.RegisterEdit(agent);
                 if (action == "leave" && agent.AgentRequestId is Guid newRequestId)

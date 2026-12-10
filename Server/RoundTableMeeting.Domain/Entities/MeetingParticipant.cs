@@ -6,6 +6,9 @@ namespace RoundTableMeeting.Domain.Entities;
 /// <summary>会议中的参会身份及成员状态。</summary>
 public sealed class MeetingParticipant : BaseEntity
 {
+    /// <summary>Harness 插件心跳的有效时长。</summary>
+    public static TimeSpan PluginHeartbeatLifetime => TimeSpan.FromSeconds(75);
+
     /// <summary>会议标识。</summary>
     public Guid MeetingId { get; private set; }
     /// <summary>用户标识。</summary>

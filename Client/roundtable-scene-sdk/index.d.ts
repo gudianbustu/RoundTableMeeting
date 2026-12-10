@@ -1,7 +1,7 @@
 export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human'; isCreator: boolean; membershipState: 'joined' | 'left'; avatarUrl?: string; avatarColorSlot?: number }
 export interface SceneContext { meetingId: string; participantId: string; members: SceneMember[] }
 export type HeaderTarget = 'title' | 'members'
-export interface RoomMember extends SceneMember { inviterDisplayName?: string; pluginMode?: string; pluginSeenAt?: Date; agentRequest?: string; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
+export interface RoomMember extends SceneMember { inviterDisplayName?: string; pluginOnline: boolean; pluginMode?: string; pluginSeenAt?: Date; agentRequest?: string; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'

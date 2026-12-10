@@ -233,16 +233,16 @@ function SceneFrame({ base, id, generation, context }: { base: string; id: strin
             const room = context.meetingId
             let result
             if (data.name === 'members') {
-              const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<string[]>)])
+              const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<{ members: string[]; plugins: string[] }>)])
               result = { members: details.participants.map(m => ({
-                participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, membershipState: m.membershipState ?? 'joined', online: m.membershipState !== 'left' && online.includes(m.participantId),
-                inviterDisplayName: m.inviterDisplayName, pluginMode: m.pluginMode, pluginSeenAt: m.pluginSeenAt, agentRequest: m.agentRequest,
+                participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, membershipState: m.membershipState ?? 'joined', online: m.membershipState !== 'left' && online.members.includes(m.participantId),
+                inviterDisplayName: m.inviterDisplayName, pluginOnline: m.membershipState !== 'left' && online.plugins.includes(m.participantId), pluginMode: m.pluginMode, pluginSeenAt: m.pluginSeenAt, agentRequest: m.agentRequest,
                 avatarUrl: m.avatarUrl, avatarColorSlot: m.avatarColorSlot,
                 canRenameSelf: m.membershipState !== 'left' && m.isCurrentUser && m.type === 'human',
-                switchTo: m.membershipState !== 'left' && m.canManageAgent && !m.agentRequest && m.pluginSeenAt && Date.now() - m.pluginSeenAt.getTime() <= 75000
+                switchTo: m.membershipState !== 'left' && m.canManageAgent && !m.agentRequest && online.plugins.includes(m.participantId)
                   ? (m.pluginMode === 'wake' ? 'next' : m.pluginMode === 'next' ? 'wake' : undefined) : undefined,
-                canReplace: m.membershipState !== 'left' && m.type === 'agent' && m.canManageAgent && !online.includes(m.participantId),
-                canLeave: m.membershipState !== 'left' && online.includes(m.participantId) && m.type === 'agent' && m.canManageAgent && !m.agentRequest,
+                canReplace: m.membershipState !== 'left' && m.type === 'agent' && m.canManageAgent && !online.members.includes(m.participantId),
+                canLeave: m.membershipState !== 'left' && online.members.includes(m.participantId) && m.type === 'agent' && m.canManageAgent && !m.agentRequest,
                 canRemove: m.membershipState !== 'left' && (details.currentParticipant?.isCreator || m.canManageAgent) && !m.isCreator && !m.isCurrentUser,
               })) }
             } else if (data.name === 'replace') {

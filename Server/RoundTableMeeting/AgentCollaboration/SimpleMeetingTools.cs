@@ -256,16 +256,19 @@ public sealed class SimpleMeetingTools
             return await sessions.ExecuteAsync(Key(state), state.Connection, async (connection, token) =>
             {
                 var changed = false;
+                var seen = services.GetRequiredService<TimeProvider>().GetUtcNow();
                 var reply = await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async tx =>
                 {
                     var participant = (await services.GetRequiredService<IMeetingParticipantRepository>()
                         .ListAsync(connection.MeetingId, tx)).Single(p => p.ID == connection.ParticipantId);
                     var previous = (participant.PluginMode, participant.AgentRequestId);
-                    participant.ReportPluginMode(mode, acknowledged, DateTimeOffset.UtcNow);
-                    changed = previous != (participant.PluginMode, participant.AgentRequestId);
+                    var wasOffline = participant.PluginSeenAt is null || participant.PluginSeenAt + MeetingParticipant.PluginHeartbeatLifetime <= seen;
+                    participant.ReportPluginMode(mode, acknowledged, seen);
+                    changed = wasOffline || previous != (participant.PluginMode, participant.AgentRequestId);
                     services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
                     return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId, participant.PluginMode);
                 }, token);
+                services.GetRequiredService<Scenes.HarnessPresence>().Observe(connection.MeetingId, connection.ParticipantId, seen);
                 if (changed) await services.GetRequiredService<Scenes.SceneRosterNotifications>().PublishAsync(connection.MeetingId);
                 return reply;
             }, ct);

@@ -50,7 +50,7 @@ public sealed class AgentControlController : ControllerBase
             return Conflict();
         var result = await HttpContext.RequestServices.GetRequiredService<IMeetingWorkspaceService>()
             .RequestAgentActionAsync(meetingId, participantId, action, ct);
-        if (result.Status == MeetingOperationStatus.Accepted && action is ("wake" or "next"))
+        if (result.Status == MeetingOperationStatus.Accepted)
             await HttpContext.RequestServices.GetRequiredService<Scenes.SceneRosterNotifications>().PublishAsync(meetingId);
         return result.Status switch
         {

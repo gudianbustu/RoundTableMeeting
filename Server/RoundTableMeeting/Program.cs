@@ -58,6 +58,8 @@ try
     builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>()));
     builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener, SceneRoomChanges>();
     builder.Services.AddScoped<SceneRuntime>();
+    builder.Services.AddSingleton<HarnessPresence>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<HarnessPresence>());
     builder.Services.AddSingleton<SceneRosterNotifications>();
     builder.Services.AddScoped<SceneActivities>();
     builder.Services.AddScoped<RoundTableMeeting.Abstraction.Services.IInitialRoomSceneService>(sp => sp.GetRequiredService<SceneRuntime>());
