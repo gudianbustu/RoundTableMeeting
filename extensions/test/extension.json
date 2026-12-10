@@ -10,5 +10,8 @@
   },
   "server": {
     "entry": "server/Test.Extension.dll"
+  },
+  "reminder": {
+    "entry": "client/reminder.js"
   }
 }

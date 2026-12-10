@@ -1,3 +1,5 @@
+import layout from './workspace.html?raw'
+import styles from './workspace.css?inline'
 import { avatarBackgroundColor } from '@roundtable/scene-sdk'
 import type { RoomMember, SceneModule } from '@roundtable/scene-sdk'
 
@@ -5,37 +7,19 @@ const memberIcons = {
   '修改会议昵称': 'M4 20l4-1 12-12-3-3L5 16z M14 7l3 3',
   '切换为来信唤醒': 'M4 17h16l-2-3v-4a6 6 0 0 0-12 0v4z M10 20h4',
   '切换为持续参会': 'M5 8a8 8 0 0 1 14-1l1 2 M20 4v5h-5 M19 16a8 8 0 0 1-14 1l-1-2 M4 20v-5h5',
-  '派发加值': 'M3 11l18-8-6 18-4-7z M11 14L21 3',
   '顶替位置': 'M3 7h17l-4-4 M21 17H4l4 4',
   '要求离开': 'M10 4H4v16h6 M8 12h13l-5-5 M21 12l-5 5',
   '踢出房间': 'M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21v-2a7 7 0 0 1 13-3 M16 13l6 6 M22 13l-6 6',
 } as const
 
 export const mount: SceneModule['mount'] = (root, client) => {
-  root.innerHTML = `<style>
-    :root{color-scheme:dark;font:15px system-ui;color:#ecf3fa}body{margin:0}
-    main{display:flex;align-items:stretch;min-height:100vh}
-    .test-body{flex:1;min-width:0;padding:clamp(18px,4vw,48px)}
-    #panel{box-sizing:border-box;width:clamp(320px,32vw,440px);height:100vh;overflow:auto;position:sticky;top:0;
-      padding:20px;background:#132537;border-left:1px solid #354c61}
-    @media(max-width:700px){#panel{position:fixed;inset:0 0 0 auto;width:min(92vw,380px);z-index:1}}
-    h1,h2,h3{margin:0 0 12px}h1{font-size:22px}h2{font-size:19px}h3{font-size:14px;color:#aac1d5;margin-top:20px}
-    output{display:block;font-size:48px;font-variant-numeric:tabular-nums}button,input{font:inherit;border-radius:6px;border:1px solid #52718a;padding:7px 12px}
-    button{cursor:pointer;background:#233f58;color:#fff}button:disabled{opacity:.55;cursor:default}.primary{background:#a6ceef;color:#142b40}
-    input{width:6em;background:#152a3e;color:#fff}.actions,.row,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-    .bar,.row{justify-content:space-between}.row{padding:10px 0;border-bottom:1px solid #354c61}section{margin-top:22px}
-    .member-name{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
-    .member-avatar{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:2px;box-sizing:border-box;border-radius:50%;background:#a6ceef;color:#101820}
-    .member-avatar img{width:100%;height:100%;min-height:0;object-fit:cover;border-radius:50%}
-    .row .actions{gap:4px}.row input{width:4.5em;box-sizing:border-box;padding:5px}
-    .row button{width:30px;height:30px;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent}
-    .row button:hover,.row button:focus-visible{background:#29445a}.row button.danger{color:#ffaba5}
-    p{color:#b2c9da}button:focus-visible,input:focus-visible{outline:2px solid #a6ceef}
-  </style><div class="test-body"><h1>计数器</h1><output aria-label="当前计数">…</output>
-  <section class="actions"><label>增加数值 <input type="number" min="1" max="2147483647" step="1" value="1"></label>
-    <button class="primary" id="add">自己添加</button></section>
-  </div>
-  <aside id="panel" aria-label="房间成员"><div class="bar"><h2>房间成员</h2></div><div id="groups"></div></aside>`
+  root.innerHTML = `<style>${styles}</style>${layout}`
+  const applyAppearance = (appearance: typeof client.appearance) => {
+    root.style.colorScheme = appearance.mode
+    for (const [name, value] of Object.entries(appearance.colors)) root.style.setProperty('--' + name, value)
+  }
+  applyAppearance(client.appearance)
+  const unsubscribeAppearance = client.onAppearanceChanged(applyAppearance)
   const element = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const output = element<HTMLOutputElement>('output')
   const reportError = (reason: unknown) => client.feedback.toast({type: 'error', text: String(reason)}).catch(console.error)
@@ -62,9 +46,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
     output.value = String(result.value)
     await client.feedback.toast({ type: 'success', text: member ? `已派给 ${member.displayName}：+${amount}，等待 Agent 执行。` : `已添加 ${amount}。` })
   }
-  function row(member: RoomMember) {
-    const line = document.createElement('div')
-    line.className = 'row'
+  function memberName(member: RoomMember) {
     const name = document.createElement('strong')
     name.className = 'member-name'
     const avatar = document.createElement('span')
@@ -81,9 +63,36 @@ export const mount: SceneModule['mount'] = (root, client) => {
       avatar.replaceChildren(image)
     }
     name.append(avatar, member.displayName)
+    return name
+  }
+  function assignmentRow(member: RoomMember) {
+    const line = document.createElement('div')
+    line.className = 'assignment'
+    const amount = element<HTMLInputElement>('#amount').cloneNode() as HTMLInputElement
+    amount.removeAttribute('id')
+    amount.value = drafts.get(member.participantId) ?? '1'
+    amount.setAttribute('aria-label', member.displayName + ' 的增加数值')
+    amount.oninput = () => drafts.set(member.participantId, amount.value)
+    const send = document.createElement('button')
+    send.textContent = '派发加值'
+    send.setAttribute('aria-label', '派发加值 · ' + member.displayName)
+    send.onclick = () => run(() => add(amount, member))
+    const status = document.createElement('small')
+    status.textContent = member.online ? '在线' : '离线'
+    const name = memberName(member)
+    name.append(status)
     const actions = document.createElement('div')
     actions.className = 'actions'
-    line.append(name,actions)
+    actions.append(amount, send)
+    line.append(name, actions)
+    return line
+  }
+  function row(member: RoomMember) {
+    const line = document.createElement('div')
+    line.className = 'row'
+    const actions = document.createElement('div')
+    actions.className = 'actions'
+    line.append(memberName(member),actions)
     const button = (label:keyof typeof memberIcons, task:()=>Promise<void>) => {
       const b = document.createElement('button')
       b.type = 'button'
@@ -103,24 +112,20 @@ export const mount: SceneModule['mount'] = (root, client) => {
         await roster()
       })
     }
-    if (member.type === 'agent') {
-      const amount = element<HTMLInputElement>('input').cloneNode() as HTMLInputElement
-      amount.value = drafts.get(member.participantId) ?? '1'
-      amount.setAttribute('aria-label', member.displayName + ' 的增加数值')
-      amount.oninput = () => drafts.set(member.participantId,amount.value)
-      actions.append(amount)
-      button('派发加值', () => add(amount, member))
-    }
     for (const [command,label,allowed] of [['replace','顶替位置',member.canReplace],['leave','要求离开',member.canLeave],['remove','踢出房间',member.canRemove]] as const)
       if (allowed) button(label, async () => { await client.room(command,{participantId:member.participantId}); await roster() })
     return line
   }
   async function roster() {
     const data = await client.room('members')
-    if (!active || panel.hidden) return
+    if (!active) return
     const next = JSON.stringify(data.members)
     if (next === signature) return
     signature = next
+    const agents = data.members.filter(member => member.membershipState === 'joined' && member.type === 'agent')
+    const assignments = element('#assignments')
+    assignments.replaceChildren(...agents.map(assignmentRow))
+    if (!agents.length) assignments.textContent = '暂无 Agent，请通过顶部的「邀请入会」添加。'
     groups.replaceChildren()
     for (const online of [true,false]) {
       const members = data.members.filter(m => m.membershipState === 'joined' && m.online === online)
@@ -130,20 +135,80 @@ export const mount: SceneModule['mount'] = (root, client) => {
     }
   }
   const open = () => { panel.hidden = false; void roster().catch(reportError) }
-  element('#add').onclick = () => run(() => add(element<HTMLInputElement>('input')))
-  const unsubscribe = client.onHeaderClick(target => { if (target !== 'members') return; if (panel.hidden) open(); else panel.hidden = true })
+  element('#add').onclick = () => run(() => add(element<HTMLInputElement>('#amount')))
+  const panes = root.querySelectorAll<HTMLElement>('[data-pane]')
+  const menu = root.querySelectorAll<HTMLButtonElement>('[data-view]')
+  let currentView = 'counter'
+  for (const button of menu) {
+    button.onclick = () => {
+      currentView = button.dataset.view!
+      for (const item of menu) {
+        if (item === button) item.setAttribute('aria-current', 'page')
+        else item.removeAttribute('aria-current')
+      }
+      for (const pane of panes) pane.hidden = pane.dataset.pane !== currentView
+      if (currentView === 'counter') void refresh()
+    }
+  }
+
+  const clicks = { title: 0, members: 0 }
+  const unsubscribe = client.onHeaderClick(target => {
+    element('#' + target + '-count').textContent = ++clicks[target] + ' 次'
+    const label = target === 'members' ? '成员' : '会议标题'
+    element('#last-click').textContent = label + ' · ' + new Date().toLocaleTimeString()
+    if (target === 'members') {
+      if (panel.hidden) open()
+      else panel.hidden = true
+    }
+  })
+  element('#toast').onclick = () => run(() => client.feedback.toast({ type: 'info', text: '来自测试插件的气泡提示' }))
+  element('#notify').onclick = () => run(() => client.feedback.notify({ title: '通知测试', description: '来自测试插件的右上角通知' }))
+  element('#rule').onclick = () => run(async () => {
+    if (await client.permissions.request('notifications') !== 'granted') {
+      await client.feedback.toast({ type: 'warning', text: '尚未获得系统通知权限' })
+      return
+    }
+    await client.notifications.setEnabled(true)
+    await client.action('remind', {})
+    await client.feedback.toast({ type: 'info', text: '提醒已安排，2 秒后按当前房间和焦点判断。' })
+  })
+  const systemButton = element<HTMLButtonElement>('#system')
+  systemButton.onclick = async () => {
+    systemButton.disabled = true
+    try {
+      const permission = await client.permissions.request('notifications')
+      if (!active) return
+      if (permission !== 'granted') {
+        await client.feedback.toast({ type: 'warning', text: permission === 'unavailable' ? '当前环境不支持系统通知' : '尚未获得系统通知权限' })
+        return
+      }
+      await client.notifications.setEnabled(true)
+      if (!active) return
+      await client.feedback.toast({ type: 'info', text: '将在 2 秒后发送系统通知。' })
+      await new Promise<void>(resolve => setTimeout(resolve, 2000))
+      if (!active) return
+      const shown = await client.feedback.system({ eventId: crypto.randomUUID(), title: '通知测试', body: '来自测试插件的系统通知' })
+      if (active && !shown) await client.feedback.toast({ type: 'warning', text: '宿主未展示本次系统通知' })
+    } catch (error) {
+      if (active) await reportError(error)
+    } finally {
+      systemButton.disabled = false
+    }
+  }
   let polling = false
   const refresh = async () => {
-    if (polling || busy) return
+    if (currentView !== 'counter' || polling || busy) return
     polling = true
     try {
       const result = await client.action<{value:number}>('test_read')
       if (active && !busy) output.value = String(result.value)
-      if (active && !panel.hidden) await roster()
     } catch (e) { if (active) void reportError(e) }
     finally { polling = false }
   }
+  const refreshMembers = () => { void roster().catch(error => { if (active) void reportError(error) }) }
+  const unsubscribeMembers = client.onMembersChanged(refreshMembers)
+  refreshMembers()
   void refresh()
   const timer = setInterval(refresh,2000)
-  return () => { active=false; clearInterval(timer); unsubscribe() }
+  return () => { active=false; clearInterval(timer); unsubscribe(); unsubscribeAppearance(); unsubscribeMembers() }
 }

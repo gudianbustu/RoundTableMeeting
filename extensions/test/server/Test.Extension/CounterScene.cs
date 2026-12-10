@@ -5,8 +5,9 @@ using System.Text.Json;
 
 namespace Test.Extension;
 
-public sealed class CounterScene : ISceneExtension
+public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset Due, SceneWebEvent Event)> reminders = new();
     private CounterStore store = null!;
     public IReadOnlyList<SceneTool> Tools { get; } = [new("test_read","读取当前房间的计数",JsonSerializer.SerializeToElement(new { type="object", properties=new {}, additionalProperties=false })),
         new("test_apply","执行发给你的加值任务", JsonSerializer.SerializeToElement(new {
@@ -14,6 +15,12 @@ public sealed class CounterScene : ISceneExtension
     public void Initialize(string root) => store = new CounterStore(root);
     public object Invoke(SceneContext context, string action, JsonElement input)
     {
+        if (action == "remind")
+        {
+            var eventId = Guid.NewGuid();
+            reminders[eventId] = (DateTimeOffset.UtcNow.AddSeconds(2), SceneReminder.Create(eventId, context.Room, context.Generation, [context.Actor], "test.reminder", JsonSerializer.SerializeToElement(new { })));
+            return new { eventId };
+        }
         if (action == "test_read") return new { value=store.Read(context.Room) };
         if (action == "test_apply")
         {
@@ -56,6 +63,10 @@ public sealed class CounterScene : ISceneExtension
             $"请为本房间计数器增加 {e.Amount}，通过 scene_tools 查询当前代次，再用 scene_call 执行 test_apply，input 中的 taskId 为 {e.Id:D}。")))
         .Concat(store.Instructions().Select(e => new SceneDelivery(e.Id,e.Room,e.Generation,e.Recipient,e.Epoch,SceneDeliveryPurpose.Notification,
             "欢迎进入测试插件的计数器用例。你是本房间的计数参与者。本场景的操作有 test_read（按需读取计数）和 test_apply（执行指派给你的加值任务）。读完本通知后继续等待。收到加值任务时，通过 scene_tools 查询代次，再用 scene_call 执行 test_apply，input 中传入任务的 taskId。"))).ToArray();
-    public void Acknowledge(Guid eventId) => store.Confirm(eventId);
+    public IReadOnlyList<SceneWebEvent> PendingWebEvents() => reminders.Values.Where(item => item.Due <= DateTimeOffset.UtcNow).Select(item => item.Event).ToArray();
+    public void Acknowledge(Guid eventId)
+    {
+        if (!reminders.TryRemove(eventId, out _)) store.Confirm(eventId);
+    }
     public void Dispose() { }
 }

@@ -1,0 +1,35 @@
+<div class="workspace">
+  <nav aria-label="测试项目">
+    <button data-view="counter" aria-current="page">计数器</button>
+    <button data-view="header">成员与会议标题</button>
+    <button data-view="notifications">通知测试</button>
+  </nav>
+  <div class="content">
+    <article data-pane="counter">
+      <h1>计数器</h1>
+      <output aria-label="当前计数">…</output>
+      <section class="counter-card"><h2>自己加值</h2><div class="actions"><label>增加数值 <input id="amount" type="number" min="1" max="2147483647" step="1" value="1"></label>
+        <button class="primary" id="add">自己添加</button></div></section>
+      <section class="counter-card"><h2>派发给 Agent</h2><div id="assignments"></div></section>
+    </article>
+    <article data-pane="header" hidden>
+      <h1>成员与会议标题点击测试</h1>
+      <p>点击圆桌顶部的成员或会议标题，查看插件收到的事件。</p>
+      <dl class="events" aria-live="polite">
+        <div><dt>成员点击</dt><dd id="members-count">0 次</dd></div>
+        <div><dt>会议标题点击</dt><dd id="title-count">0 次</dd></div>
+        <div><dt>最近一次</dt><dd id="last-click">尚未点击</dd></div>
+      </dl>
+    </article>
+    <article data-pane="notifications" hidden>
+      <h1>通知测试</h1>
+      <div class="notice-list">
+        <div><span>上方居中提示</span><button id="toast">显示气泡</button></div>
+        <div><span>右上角通知</span><button id="notify">显示通知</button></div>
+        <div><span>后台提醒规则</span><button id="rule">2 秒后测试提醒规则</button></div>
+        <div><span>系统通知</span><button id="system">2 秒后发送系统通知</button></div>
+      </div>
+    </article>
+    <aside id="panel" aria-label="房间成员"><h2>房间成员</h2><div id="groups"></div></aside>
+  </div>
+</div>
