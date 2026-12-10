@@ -7,6 +7,7 @@ using RoundTableMeeting.Domain.Enums;
 using RoundTableMeeting.Domain.Exceptions;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.UnitOfWork;
+using RoundTableMeeting.Scenes;
 
 namespace RoundTableMeeting.Meetings;
 
@@ -16,8 +17,9 @@ namespace RoundTableMeeting.Meetings;
 /// <param name="transactions">会议事务执行器。</param>
 /// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
 /// <param name="bus">在改名事务内登记网页投递。</param>
+/// <param name="notifications">通知当前房间的场景刷新成员名单。</param>
 public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeetingParticipantRepository members,
-    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IEventBus bus)
+    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IEventBus bus, SceneRosterNotifications notifications)
 {
     /// <summary>修改真人参会者在会议中的显示名。</summary>
     /// <param name="meetingId">会议标识。</param>
@@ -41,7 +43,8 @@ public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeeting
     {
         try
         {
-            return await transactions.RunAsync(async token =>
+            var renamed = false;
+            var result = await transactions.RunAsync(async token =>
             {
                 if (await meetings.FindActiveByIdAsync(meetingId, token) is null) return MeetingOperationStatus.MeetingNotFound;
                 var roster = await members.ListAsync(meetingId, token);
@@ -54,8 +57,11 @@ public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeeting
                     return MeetingOperationStatus.DisplayNameTaken;
                 unitOfWork.RegisterEdit(self);
                 bus.Publish(new ParticipantRenamed(self, roster));
+                renamed = true;
                 return MeetingOperationStatus.Success;
             }, ct);
+            if (renamed && result == MeetingOperationStatus.Success) await notifications.PublishAsync(meetingId);
+            return result;
         }
         catch (ArgumentException) { return MeetingOperationStatus.ValidationFailed; }
         catch (MeetingJoinConflictException) { return MeetingOperationStatus.DisplayNameTaken; }

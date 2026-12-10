@@ -8,9 +8,8 @@ namespace RoundTableMeeting.Scenes;
 
 /// <summary>通知当前房间的场景页面重新读取成员名单。</summary>
 /// <param name="scopes">读取已提交成员名单的作用域。</param>
-/// <param name="hub">场景页面连接。</param>
 /// <param name="logger">记录发送失败。</param>
-internal sealed class SceneRosterNotifications(IServiceScopeFactory scopes, IHubContext<SceneWebHub> hub,
+public sealed class SceneRosterNotifications(IServiceScopeFactory scopes,
     ILogger<SceneRosterNotifications> logger)
 {
     internal async Task PublishAsync(Guid room)
@@ -25,7 +24,7 @@ internal sealed class SceneRosterNotifications(IServiceScopeFactory scopes, IHub
                     && member.MembershipState == MeetingMembershipState.Joined
                 select new { scene.Generation, User = member.UserId!.Value }).Distinct().ToArrayAsync();
             if (audience.Length > 0)
-                await hub.Clients.Groups(audience.Select(p => SceneWebHub.Group(room, p.Generation, p.User)).ToArray())
+                await scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>().Clients.Groups(audience.Select(p => SceneWebHub.Group(room, p.Generation, p.User)).ToArray())
                     .SendAsync("membersChanged");
         }
         catch (Exception ex) { logger.LogWarning(ex, "无法通知房间 {Room} 刷新成员名单", room); }
