@@ -1,0 +1,33 @@
+.meeting-document-reader { overflow:auto; }
+.meeting-document-reader header, .meeting-document-modal header { display:flex; align-items:center; gap:8px; }
+.meeting-document-reader header strong, .meeting-document-modal header strong { flex:1; overflow-wrap:anywhere; }
+.meeting-document-reader article header, .meeting-document-modal article header { margin:12px 0; flex-wrap:wrap; }
+.meeting-document-modal .ant-modal-body { max-height:80vh; overflow:auto; }
+.meeting-document-modal-resizer {
+  position: absolute;
+  inset-block: 10px;
+  width: 8px;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+}
+.meeting-document-modal-resizer.is-left { inset-inline-start: -8px; }
+.meeting-document-modal-resizer.is-right { inset-inline-end: -8px; }
+.meeting-document-modal-resizer::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.meeting-document-modal-resizer.is-left::after { inset-inline-end: 0; }
+.meeting-document-modal-resizer.is-right::after { inset-inline-start: 0; }
+.meeting-document-modal-resizer:hover::after,
+.meeting-document-modal-resizer:focus-visible::after,
+.meeting-document-modal.is-resizing .meeting-document-modal-resizer::after {
+  background: var(--rt-primary);
+}
+.meeting-document-modal.is-fullscreen { max-width:100vw; padding:0; }
+.meeting-document-modal.is-fullscreen .ant-modal-container { height:100dvh; }

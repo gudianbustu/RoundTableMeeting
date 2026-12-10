@@ -1,0 +1,1 @@
+{"id":"meeting","name":"默认会议","version":"0.0.1","tags":["协作"],"client":{"entry":"client/index.js"},"server":{"entry":"server/Meeting.Scene.Extension.dll"}}

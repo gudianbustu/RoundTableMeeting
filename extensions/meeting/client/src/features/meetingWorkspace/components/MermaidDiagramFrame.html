@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<pre id="source" hidden>__SOURCE__</pre>
+<script nonce="__NONCE__" src="__RENDERER__"></script>
+<script nonce="__NONCE__">
+  (async () => {
+    const fail = message => parent.postMessage({ type: 'diagram-error', message }, '*')
+    const source = document.getElementById('source').textContent
+    if (!window.mermaid) {
+      fail('图表渲染器加载失败，请重新打开预览。')
+      return
+    }
+    try {
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false,
+        suppressErrorRendering: true, maxTextSize: 50000, maxEdges: 500 })
+      await mermaid.parse(source)
+      const { svg } = await mermaid.render('diagram', source)
+      const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+      const bounds = root.viewBox.baseVal
+      root.setAttribute('width', String(bounds.width))
+      root.setAttribute('height', String(bounds.height))
+      root.style.maxWidth = ''
+      parent.postMessage({ type: 'diagram-image', svg: new XMLSerializer().serializeToString(root) }, '*')
+    } catch (error) {
+      const detail = String(error?.message || '').slice(0, 500)
+      fail('无法生成 Mermaid 图表，请检查图表类型与语法。' + (detail ? '\n' + detail : ''))
+    }
+  })()
+</script>
+</html>
