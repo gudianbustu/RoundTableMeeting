@@ -1,7 +1,8 @@
 import { SourceRepositoryLink } from '@/shared/components/SourceRepositoryLink'
 import { connectRoomDirectory } from '@/features/meetingWorkspace/api/roomDirectoryConnection'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { handleSceneReminder } from '@/features/meetingWorkspace/api/sceneReminder'
 import { displayDesktopNotice } from '@/features/meetingWorkspace/api/desktopNotification'
 import { CurrentUserBar, useAuthentication } from '@/features/authentication'
 
@@ -10,9 +11,19 @@ export function AuthenticatedLayout() {
   const { state: authentication } = useAuthentication()
   const user = authentication.status === 'authenticated' ? authentication.user.userId : undefined
   const navigate = useNavigate()
-  useEffect(() => user ? connectRoomDirectory(notice => {
-    void displayDesktopNotice(user, notice, path => { void navigate(path) }).catch(console.error)
-  }) : undefined, [user, navigate])
+  const openRoom = useEffectEvent((path: string) => { void navigate(path) })
+  useEffect(() => {
+    if (!user) return
+    const controller = new AbortController()
+    const open = (path: string) => openRoom(path)
+    const disconnect = connectRoomDirectory(
+      notice => { void displayDesktopNotice(user, notice, open).catch(console.error) },
+      event => { void handleSceneReminder(user, event, open, controller.signal).catch(error => {
+        if (!controller.signal.aborted) console.error(error)
+      }) },
+    )
+    return () => { controller.abort(); disconnect() }
+  }, [user])
   const [navigation, setNavigation] = useState<HTMLSpanElement | null>(null)
   const [topbar, setTopbar] = useState<HTMLDivElement | null>(null)
   const { pathname, state } = useLocation()

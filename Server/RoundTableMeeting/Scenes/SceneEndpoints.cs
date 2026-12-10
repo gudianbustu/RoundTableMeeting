@@ -16,6 +16,11 @@ internal static class SceneEndpoints
             catalog.Entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new { id = e.Id, name = e.Name }))
             .RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
+        app.MapGet("/api/scenes/{id}/reminder", (string id, SceneCatalog catalog) =>
+            catalog.Entries.TryGetValue(id, out var entry) && entry.Reminder is string path
+                ? Results.File(path, "text/plain") : Results.NotFound())
+            .RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
         var routes=app.MapGroup("/api/rooms/{room:guid}/scene").RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true),new NoStoreResponseAttribute());
         routes.MapGet("",(Guid room,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>

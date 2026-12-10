@@ -9,7 +9,7 @@ namespace RoundTableMeeting.Scenes;
 /// <summary>加载可信安装包，并隔离各扩展的依赖和启动故障。</summary>
 internal sealed class SceneCatalog : IDisposable
 {
-    internal sealed record Entry(string Id, string Name, string Version, string[] Tags, string Client, ISceneExtension Extension);
+    internal sealed record Entry(string Id, string Name, string Version, string[] Tags, string Client, ISceneExtension Extension, string? Reminder);
     internal readonly Dictionary<string,Entry> Entries = new(StringComparer.Ordinal);
     private readonly ILogger<SceneCatalog> logger;
 
@@ -28,13 +28,19 @@ internal sealed class SceneCatalog : IDisposable
                 if (id != Path.GetFileName(directory) || !Regex.IsMatch(id,"^[a-z][a-z0-9-]*$"))
                     throw new InvalidDataException("扩展目录与清单标识不匹配。");
                 var client = EntryPath(directory,manifest,"client");
+                string? reminder = null;
+                if (manifest.TryGetProperty("reminder", out _))
+                {
+                    try { reminder = EntryPath(directory, manifest, "reminder"); }
+                    catch (Exception ex) { logger.LogWarning(ex, "扩展 {Extension} 的提醒脚本不可用", id); }
+                }
                 var server = EntryPath(directory,manifest,"server");
                 var assembly = new ExtensionLoadContext(server).LoadFromAssemblyPath(server);
                 var type = assembly.GetExportedTypes().Single(t => !t.IsAbstract && typeof(ISceneExtension).IsAssignableFrom(t));
                 instance = (ISceneExtension)Activator.CreateInstance(type)!;
                 instance.Initialize(directory);
                 Entries.Add(id,new(id,manifest.GetProperty("name").GetString()!,manifest.GetProperty("version").GetString()!,
-                    manifest.TryGetProperty("tags",out var tags) ? tags.Deserialize<string[]>() ?? [] : [],client,instance));
+                    manifest.TryGetProperty("tags",out var tags) ? tags.Deserialize<string[]>() ?? [] : [],client,instance,reminder));
             }
             catch (Exception ex)
             {

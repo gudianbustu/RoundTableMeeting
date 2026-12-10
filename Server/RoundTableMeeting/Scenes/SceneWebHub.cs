@@ -67,7 +67,13 @@ internal sealed class SceneWebHub : Hub
             members = members.Where(m => ids.Contains(m.ID));
         }
         var users = await members.Select(m => m.UserId!.Value).Distinct().ToArrayAsync(ct);
-        if (message.Name == SceneDesktopNotification.EventName)
+        if (message.Name == SceneReminder.EventName)
+        {
+            if (message.Recipients is { Count: > 0 } && users.Length > 0)
+                await directory.Clients.Groups(users.Select(RoomDirectoryHub.AccountGroup).ToArray()).SendAsync(
+                    "sceneReminder", new { message.Id, message.Room, extensionId, message.Payload }, ct);
+        }
+        else if (message.Name == SceneDesktopNotification.EventName)
         {
             if (message.Recipients is { Count: > 0 } && users.Length > 0 &&
                 message.Payload.ValueKind == JsonValueKind.Object &&

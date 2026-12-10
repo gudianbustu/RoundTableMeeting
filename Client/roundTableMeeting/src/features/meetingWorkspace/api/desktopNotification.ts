@@ -14,7 +14,6 @@ export async function displayDesktopNotice(user: string, notice: DesktopNotice, 
     const receipts: string[] = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (receipts.includes(notice.id)) return false
     const path = '/meetings/' + notice.room
-    if (location.pathname === path && document.hasFocus()) return false
     const popup = new Notification(notice.title, {body: notice.body, tag: notice.id})
     popup.onclick = () => { window.focus(); open(path); popup.close() }
     localStorage.setItem(key, JSON.stringify([...receipts.slice(-255), notice.id]))

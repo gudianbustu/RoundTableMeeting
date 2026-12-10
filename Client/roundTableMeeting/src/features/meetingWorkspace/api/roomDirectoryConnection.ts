@@ -2,8 +2,9 @@ import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { createUuid } from '@/shared/utils/createUuid'
 
 type Notice = { type: 'UpdateMeetingInfo' | 'SetMeetingAvailability'; eventId: string; meetingId: string; name?: string; description?: string; availability?: 'deleting' | 'deleted'; deliveryGeneration: string; isReplay: boolean }
+import type { ReminderEvent } from './sceneReminder'
 import type { DesktopNotice } from './desktopNotification'
-export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) => void) {
+export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) => void, onReminder?: (event: ReminderEvent) => void) {
   const subscriptionId = createUuid()
   let generations: (string | null)[] = [null]
   let lastApplied: string | undefined
@@ -37,6 +38,7 @@ export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) =>
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
   hub.on('memberTasksChanged', () => { if (!stopped) window.dispatchEvent(new Event('roundtable:member-tasks-changed')) })
+  hub.on('sceneReminder', event => { if (!stopped) onReminder?.(event) })
   hub.on('desktopNotification', notice => { if (!stopped) onNotification?.(notice) })
   hub.on('meetingRemoved', (id: string) => { if (!stopped) window.dispatchEvent(new CustomEvent('roundtable:availability', { detail: id })) })
   hub.on('accountEvent', async (value: Notice) => {

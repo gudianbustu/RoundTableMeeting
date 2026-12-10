@@ -23,6 +23,12 @@ export interface SceneAppearance {
   readonly colors: Readonly<Record<'page' | 'surface' | 'subtle' | 'primary' | 'hover' | 'accent' |
     'text' | 'secondary' | 'muted' | 'border' | 'success' | 'warning' | 'danger', string>>
 }
+/** 清单 reminder.entry 模块应导出此签名的 getNotification 函数。 */
+export type SceneReminderRule<T = unknown> = (
+  event: { id: string; roomId: string; type: string; data: T },
+  page: { activeRoomId: string | null; visible: boolean; focused: boolean },
+) => { title: string; body?: string } | null | Promise<{ title: string; body?: string } | null>
+
 export interface SceneFeedback {
   title: string
   description?: string

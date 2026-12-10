@@ -23,9 +23,7 @@ it('scopes opt-in to account and extension, displays a repeated event once, and 
   const path = location.pathname
   history.replaceState(null, '', '/meetings/' + notice.room)
   try {
-    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    expect(await displayDesktopNotice('alice',notice,open)).toBe(false)
-    focus.mockReturnValue(false)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     expect(await displayDesktopNotice('alice',notice,open)).toBe(true)
     expect(await displayDesktopNotice('alice',notice,open)).toBe(false)
   } finally {
