@@ -143,6 +143,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             {
                 inserted = new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) {
                     SceneGeneration=delivery.Generation,
+                    SceneDataJson=delivery.SceneData?.GetRawText(),
                     ActivityRecipients=delivery.ActivityRecipients is null ? "*" : JsonSerializer.Serialize(delivery.ActivityRecipients)
                 };
                 db.Add(inserted);

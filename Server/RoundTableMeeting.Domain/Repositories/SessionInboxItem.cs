@@ -4,4 +4,8 @@ namespace RoundTableMeeting.Domain.Repositories;
 /// <param name="EventId">待办事件标识。</param>
 /// <param name="Purpose">原投递用途。</param>
 /// <param name="Guide">原投递指引。</param>
-public sealed record SessionInboxItem(Guid EventId, string Purpose, string Guide);
+public sealed record SessionInboxItem(Guid EventId, string Purpose, string Guide)
+{
+    /// <summary>事件发生时的场景数据。</summary>
+    public string? SceneDataJson { get; init; }
+}

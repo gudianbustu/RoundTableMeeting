@@ -1,6 +1,6 @@
 {
   "name": "roundtable-meeting",
-  "version": "0.3.15",
+  "version": "0.3.18",
   "description": "在当前 Codex 聊天加入圆桌会议并接收定向投递。",
   "interface": { "displayName": "圆桌会议" },
   "mcpServers": "./.mcp.json"

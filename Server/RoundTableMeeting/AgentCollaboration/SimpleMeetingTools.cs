@@ -245,7 +245,12 @@ public sealed class SimpleMeetingTools
     /// <param name="EventId">此接收身份的派生投递标识，供重试去重。</param>
     /// <param name="Type">接收端事件类型。</param>
     /// <param name="Purpose">接收端需要执行的处理。</param>
-    public sealed record Delivery(string State, string? Error = null, int? NextWaitAttempt = null, string? Guide = null, Guid? EventId = null, string? Type = null, string? Purpose = null);
+    public sealed record Delivery(string State, string? Error = null, int? NextWaitAttempt = null, string? Guide = null, Guid? EventId = null, string? Type = null, string? Purpose = null)
+    {
+        /// <summary>事件发生时的结构化场景数据。</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public JsonElement? SceneData { get; init; }
+    }
 
     internal Task<AgentControlReply> SyncPlugin(string mode, Guid? acknowledged, CancellationToken ct) =>
         Locked(async (state, services) =>
@@ -339,7 +344,10 @@ public sealed class SimpleMeetingTools
                 if (!pluginStream)
                     await sp.GetRequiredService<Scenes.SceneActivities>().Transition(meetingId, participantId,
                         s.RemovalEpoch, entry.EventId, false, token);
-                return new Delivery("event", Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose);
+                return new Delivery("event", Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose)
+                {
+                    SceneData = entry.Payload.SceneDataJson is string json ? JsonSerializer.Deserialize<JsonElement>(json) : null
+                };
             }, ct);
             if (outcome.State == "idle" && tracker is not null)
                 await tracker.EnterWaitAsync(meetingId, participantId, resolvedMode, CancellationToken.None);

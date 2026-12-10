@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "roundtable-meeting",
   "name": "圆桌会议",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "把本地聊天绑定到圆桌会议，并在点名时唤醒。",
   "engines": { "orca": ">=1.4.276" },
   "execution": "trusted-worker",

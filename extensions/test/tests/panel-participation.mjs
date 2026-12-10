@@ -34,7 +34,7 @@ async function exercise(mode) {
   const joined=await panel('confirm_join',request)
   assert.equal(joined.state,'joined')
   assert.equal(joined.mode,mode)
-  assert.match(joined.guide,/scene_tools.*scene_call/)
+  assert.match(joined.guide,/meeting_panel\.scene_tools.*meeting_panel\.scene_call/)
   const replay=await panel('confirm_join',request)
   assert.equal(replay.room,joined.room)
   assert.equal(replay.participantId,joined.participantId)
@@ -49,6 +49,7 @@ async function exercise(mode) {
   const welcome=await receive()
   assert.equal(welcome.purpose,'Notification')
   assert.equal(welcome.room,joined.room)
+  assert.match(welcome.afterHandling,/meeting_panel\.scene_tools.*meeting_panel\.scene_call/)
   const rename = {room:welcome.room,displayName:'小圆桌'}
   await assert.rejects(act(randomUUID(),'rename_self',rename),/当前聊天没有此会议绑定/)
   assert.deepEqual(await act(thread,'rename_self',rename),{status:'renamed'})

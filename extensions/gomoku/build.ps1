@@ -1,0 +1,20 @@
+[CmdletBinding()]
+param([string]$Configuration = 'Debug', [string]$Destination, [string]$SdkPackages, [switch]$Test)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+if (!$Destination) { $Destination = Join-Path $repo "Server/RoundTableMeeting/bin/$Configuration/net10.0/extensions/gomoku" }
+if (!$SdkPackages) { $SdkPackages = Join-Path $repo '.local/scene-packages' }
+$SdkPackages = [IO.Path]::GetFullPath($SdkPackages)
+New-Item -ItemType Directory -Force $SdkPackages | Out-Null
+$sdk = Join-Path $repo 'Server/RoundTableMeeting.Scene.Sdk'
+if (Test-Path $sdk) { dotnet pack $sdk -c Release -o $SdkPackages }
+$hash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.0.1.nupkg')).Hash
+$restore = Join-Path $SdkPackages "restore/$hash"
+if ($Test) {
+    dotnet test (Join-Path $PSScriptRoot 'server/Gomoku.Tests') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages"
+}
+dotnet publish (Join-Path $PSScriptRoot 'server/Gomoku.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
+$ui = New-Item -ItemType Directory -Force (Join-Path $Destination 'client')
+Copy-Item (Join-Path $PSScriptRoot 'client/index.js') $ui -Force
+Copy-Item (Join-Path $PSScriptRoot 'extension.json') $Destination -Force

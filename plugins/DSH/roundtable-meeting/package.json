@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-roundtable-meeting",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "type": "module",
   "exports": {
     ".": "./index.js",

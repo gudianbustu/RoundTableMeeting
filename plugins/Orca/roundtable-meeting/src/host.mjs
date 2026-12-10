@@ -75,6 +75,7 @@ export async function listChats() {
 }
 
 export const host = {
+  sceneRoomGuide: 'meeting_next 返回的 room 是 roundtable-meeting 的房间绑定。请将 room 原样传给 roundtable-meeting 提供的 scene_tools 查询场景，再用同一服务的 scene_call 和同一个 room 执行操作。',
   goals: false,
   directory: join(process.env.ORCA_USER_DATA_PATH || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca'),
     'plugins-data', 'roundtable-meeting'),

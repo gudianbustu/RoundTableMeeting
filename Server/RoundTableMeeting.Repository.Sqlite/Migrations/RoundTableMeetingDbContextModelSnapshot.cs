@@ -715,6 +715,9 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.Property<long>("RemovalEpoch")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("SceneDataJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("SceneGeneration")
                         .HasColumnType("TEXT");
 

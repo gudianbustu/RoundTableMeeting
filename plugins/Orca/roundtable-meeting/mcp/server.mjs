@@ -16,7 +16,7 @@ async function dispatch(method, params, signal) {
   switch (method) {
     case 'initialize':
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {} },
-        serverInfo: { name: 'roundtable-meeting', version: '0.1.1' } };
+        serverInfo: { name: 'roundtable-meeting', version: '0.1.4' } };
     case 'ping': return {};
     case 'tools/list': return { tools: [...meetingTools,...sceneTools] };
     case 'tools/call': {

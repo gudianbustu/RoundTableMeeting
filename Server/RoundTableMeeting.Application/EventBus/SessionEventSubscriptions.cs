@@ -21,7 +21,7 @@ public sealed class SessionEventSubscriptions(ISessionInboxRepository inbox)
         foreach (var row in rows)
         {
             deliveries.Add(new(row.EventId, binding.MeetingId, 0, "SessionPromptDelivery",
-                new SessionPrompt(row.Purpose, row.Guide)));
+                new SessionPrompt(row.Purpose, row.Guide) { SceneDataJson = row.SceneDataJson }));
         }
         return new(deliveries, rows.Count == pageSize);
     }

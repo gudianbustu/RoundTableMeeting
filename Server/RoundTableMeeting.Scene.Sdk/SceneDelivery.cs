@@ -10,6 +10,9 @@ namespace RoundTableMeeting.Scene.Sdk;
 /// <param name="Guide">交给收件人的指引。</param>
 public sealed record SceneDelivery(Guid Id, Guid Room, Guid Generation, Guid Recipient, long Epoch, SceneDeliveryPurpose Purpose, string Guide)
 {
+    /// <summary>事件发生时的结构化场景数据。</summary>
+    public System.Text.Json.JsonElement? SceneData { get; init; }
+
     /// <summary>活动可见成员。null 表示房间公开，默认仅收件人可见。</summary>
     public IReadOnlyList<Guid>? ActivityRecipients { get; init; } = [Recipient];
 }

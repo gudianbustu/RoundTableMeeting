@@ -5,6 +5,7 @@ import { join } from 'node:path';
 let context;
 export function connect(ctx) { context = ctx; }
 export const host = {
+  sceneRoomGuide: 'meeting_next 返回的 room 是当前聊天的圆桌面板绑定。请将 room 原样传给 DSH 中与 meeting_next 同属 roundtable-meeting 插件的 scene_tools 查询场景，再用同一插件的 scene_call 和同一个 room 执行操作。',
   stableChatId:true,
   directory: join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'plugin-data', 'roundtable-meeting'),
   async deliver(thread, text, signal) {

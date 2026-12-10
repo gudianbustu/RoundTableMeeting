@@ -171,7 +171,7 @@ function admissionResult(thread, id) {
     ? '持续参会时继续调用 meeting_next() 等待事件。'
     : '来信唤醒时调用 meeting_next() 检查来信；返回 idle 后结束本轮，等待下次唤醒。';
   return { state:'joined', ...step, id, room:id, bindingId:id, site:row.site, participantId:row.participant, mode,
-    guide:[step?.guide, '用 meeting_next() 领取场景欢迎通知或任务。按通知了解角色和下一步。收到任务时，用事件中的 room 调用 scene_tools，将返回的 sceneGeneration、操作名和业务参数对象传给 scene_call。通知读完或任务执行成功后，再调用 meeting_next() 确认并继续。',waiting].filter(Boolean).join(' ') };
+    guide:[step?.guide, '用 meeting_next() 领取场景欢迎通知或任务。按通知了解角色和下一步。',host.sceneRoomGuide ?? '用事件中的 room 调用当前面板的 scene_tools 和 scene_call。','执行操作时传入 sceneGeneration、操作名和业务参数对象。通知读完或任务执行成功后，再调用 meeting_next() 确认并继续。',waiting].filter(Boolean).join(' ') };
 }
 
 function leaveInstruction(row,result){
@@ -197,7 +197,7 @@ async function nextForChat(thread, signal) {
       const result = await request(row,'read',{eventId:row.event},signal);
       if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
       if(result.state==='leave_requested')return leaveInstruction(row,result);
-      return {...result,room:row.id,bindingId:row.id,mode:'wake',afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并检查其他待办。idle 时结束本轮。'};
+      return {...result,room:row.id,bindingId:row.id,mode:'wake',afterHandling:result.sceneData ? '处理后调用 meeting_next()；idle 时结束本轮。' : [host.sceneRoomGuide,'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并检查其他待办。idle 时结束本轮。'].filter(Boolean).join(' ')};
     } catch (error) {
       if (error.status !== 409 && error.status !== 410) throw error;
       forget.run(row.id,row.event);
@@ -224,7 +224,7 @@ async function nextForChat(thread, signal) {
   if(acceptedControl)modes.run(row.id,'next');
   if(result.state==='leave_requested')return leaveInstruction(row,result);
   if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
-  return {...result,room:row.id,bindingId:row.id,afterHandling:'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并继续等待，直到退会或切换模式。'};
+  return {...result,room:row.id,bindingId:row.id,afterHandling:result.sceneData ? '处理后调用 meeting_next() 继续等待。' : [host.sceneRoomGuide,'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并继续等待，直到退会或切换模式。'].filter(Boolean).join(' ')};
 }
 
 async function waitForDelivery(row, eventId, callerSignal) {

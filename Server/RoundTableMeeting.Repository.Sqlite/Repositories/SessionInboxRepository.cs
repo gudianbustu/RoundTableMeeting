@@ -34,7 +34,7 @@ public sealed class SessionInboxRepository(RoundTableMeetingDbContext db) : ISes
         var rows = from entry in Pending(meetingId, participantId, removalEpoch).AsNoTracking()
                    where !entry.Withdrawn
                    orderby entry.ID
-                   select new SessionInboxItem(entry.ID, entry.Purpose, entry.Guide);
+                   select new SessionInboxItem(entry.ID, entry.Purpose, entry.Guide) { SceneDataJson = entry.SceneDataJson };
         return await rows.Take(limit).ToArrayAsync(ct);
     }
 
