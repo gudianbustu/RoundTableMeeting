@@ -34,7 +34,7 @@ Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQL
 | 007 退会 | 请求先生成目标会话指引，离开另行发布事实。核对 [请求幂等与旧 room](../../../Server/Tests/RoundTableMeeting.IntegrationTests/LeaveEventTests.cs) 和 [下载脚本](../../../Client/roundTableMeeting/tests/e2e/scriptDelivery.spec.ts)。 |
 | 008 入会 | 新入会及正式重入发布成员事实，传输重连沿用原身份。核对 [入会与事务回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)。 |
 | 009 移除 | 创建者提交后即撤销资格，ParticipantRemoved 对旧代次派生 CloseParticipation，其余在会网页取得名单变动。核对 [在线及离线目标](../../../Server/Tests/RoundTableMeeting.IntegrationTests/ParticipantRemovalTests.cs)。 |
-| [默认会议 · 讨论模式变更事件](../005-默认会议/design.md#讨论模式变更事件) | 模式、系统消息、网页通知和撤销边界共同提交。核对 [首次领取前的数据库状态及迟到回复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)。 |
+| [默认会议 · 讨论模式变更事件](../005-默认会议/design.md#讨论模式变更事件) | 模式、系统消息、网页通知和生效位置共同提交。核对 [首次领取前的数据库状态及迟到回复](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)。 |
 | 011 会议信息 | 会议页获得资料，账号订阅同时更新列表；重新进入读取已确认名称。核对 [管理事件浏览器用例](../../../Client/roundTableMeeting/tests/e2e/meetingManagementEvents.spec.ts) 中的独立列表、详情和页面标题。 |
 | 012 显示名称 | 真人和 Agent 共用改名入口，实际变化才登记名单刷新。核对 [改名与身份](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingNicknameTests.cs) 及管理事件浏览器用例。 |
 | 013 在线状态 | 真人按账号最后一条连接的宽限期发布，Agent 按有效连接和租约发布。网页在重连后恢复在线快照。核对 [账号跨会议和多连接](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanAccountPresenceTests.cs) 及 [MCP 在线状态](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpPresenceTests.cs)。 |

@@ -14,7 +14,7 @@ MeetingEvent <|-- DiscussionModeChanged
 Handler <|.. DiscussionModeChangedHandler : TEvent = DiscussionModeChanged
 DiscussionModeChangedHandler ..> DiscussionModeChanged : 处理
 note bottom of DiscussionModeChangedHandler
-  创建者切换模式后记录生效位置；切回点名时撤销旧可选接话。
+  创建者切换模式后记录生效位置；既有待办沿用原规则。
   本场可见公开系统通知；受影响会话停止迟到回复，点名与私聊继续。
 end note
 package "004 · 可复用出站事件" {
@@ -30,7 +30,7 @@ DiscussionModeChangedHandler ..> SessionPromptDelivery : 需要会话行动时
 
 legend bottom
   Web · 更新模式并展示系统通知
-  插件 · 撤销尚未投递的可选接话，通知受影响的原聊天收尾
-  纯 MCP 会话 · 停止旧的可选回复；按新规则接收后续待办
+  插件 · 继续按原用途交付已有待办
+  纯 MCP 会话 · 按待办产生时的规则处理
 endlegend
 @enduml
