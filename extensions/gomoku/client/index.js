@@ -34,7 +34,7 @@ const style = `
   .black { --stone:radial-gradient(ellipse at 31% 23%,#73787a 0%,#34383b 25%,#11151a 61%,#08090b 83%,#434645 100%) }
   .white { --stone:radial-gradient(ellipse at 30% 23%,#fff 3%,#faf9f4 40%,#dfddd4 76%,#b2afa5 100%) }
   .who { min-width:0 }
-  .who strong { display:block; overflow-wrap:anywhere; font-size:clamp(16px,1.65vw,28px) }
+  .who strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(16px,1.65vw,28px) }
   .meta { color:var(--muted); font-size:.84em }
   .badge { display:block; margin-top:6px; width:fit-content; font-size:.8em; color:var(--muted) }
   .active .badge { color:var(--accent) }
@@ -73,6 +73,11 @@ const style = `
   .toolbar { display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin:16px auto 0; width:fit-content; max-width:100%; background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:7px 12px; font-size:.87em }
   .toolbar button,.toolbar select { background:var(--subtle); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:5px 9px; cursor:pointer }
   .toolbar button:disabled { opacity:.46 }
+  .toolbar .resign { color:var(--danger) }
+  .resign-dialog { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:20px }
+  .resign-dialog::backdrop { background:#0006 }
+  .resign-dialog p { margin:0 0 16px }
+  .resign-dialog-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
   .toolbar input { accent-color:var(--accent); max-width:23vw }
   .toolbar label { display:flex; align-items:center; gap:4px }
   .counter { min-width:4em; text-align:center; font-variant-numeric:tabular-nums }
@@ -330,7 +335,7 @@ export function mount(root, client) {
     }
     layout.append(players.black.card,frame,players.white.card)
     const toolbar = element('div',undefined,'toolbar')
-    toolbar.setAttribute('aria-label','本地观战回放')
+    toolbar.setAttribute('aria-label','棋局工具栏')
     const current = () => cursor ?? state.moves.length
     const previous = button('上一步',()=>seek(current()-1))
     const toggle = button('暂停',()=>{})
@@ -350,11 +355,28 @@ export function mount(root, client) {
     label.append(check,'显示手数')
     const follow = button('回到实时',()=>seek(null))
     const reset = button('返回开局',()=>write('gomoku_reset',{expectedRevision:state.revision}))
-    toolbar.append(previous,toggle,forward,range,counter,rate,label,follow,reset)
+    const dialog = element('dialog',undefined,'resign-dialog')
+    dialog.setAttribute('aria-label','确认投降')
+    const cancel = button('取消',()=>dialog.close())
+    let resignRevision
+    const confirm = button('确认投降',()=>{
+      dialog.close()
+      void write('gomoku_resign',{expectedRevision:resignRevision})
+    })
+    const actions = element('div',undefined,'resign-dialog-actions')
+    actions.append(confirm,cancel)
+    dialog.append(element('p','投降后对手将获胜，确定投降吗？'),actions)
+    const resign = button('投降',()=>{
+      resignRevision=state.revision
+      dialog.showModal()
+      cancel.focus()
+    })
+    resign.classList.add('resign')
+    toolbar.append(previous,toggle,forward,range,counter,rate,label,follow,resign,reset,dialog)
     const start=button('开始对局',()=>write('gomoku_start',{}))
     start.classList.add('primary')
     body.replaceChildren(layout,toolbar,start)
-    return {players,grid,cells,frame,toolbar,start,previous,toggle,forward,range,counter,follow,reset,displayed:null}
+    return {players,grid,cells,frame,toolbar,start,previous,toggle,forward,range,counter,follow,reset,resign,dialog,displayed:null}
   }
   function drawVictory(lines,last) {
     for (const line of arena.grid.querySelectorAll('.win-line')) line.remove()
@@ -401,7 +423,7 @@ export function mount(root, client) {
       }
       arena.victory=victory
     }
-    if (victory===null) phase.textContent='第 '+n+' 手 · '+(result==='draw'?'和棋':'轮到'+side[turn])
+    if (victory===null) phase.textContent='第 '+n+' 手 · '+(state.resigned && result ? side[state.resigned]+'投降 · '+side[result]+'胜' : result==='draw'?'和棋':'轮到'+side[turn])
     live.textContent=cursor!==null?'回放':result?'终局':'现场'
     for (const color of ['black','white']) updatePlayer(color,moves,turn,result)
     arena.grid.classList.toggle('numbered',numbered)
@@ -441,6 +463,10 @@ export function mount(root, client) {
     arena.follow.hidden=cursor===null
     arena.follow.textContent=state.phase==='finished'?'回到终局':'回到实时'
     arena.reset.hidden=state.phase!=='finished'
+    arena.resign.hidden=state.phase!=='playing' || cursor!==null ||
+      ![state.players.black,state.players.white].some(seat=>seat?.participantId===me)
+    arena.resign.disabled=busy
+    if (arena.dialog.open && arena.resign.hidden) arena.dialog.close()
     arena.reset.disabled=busy
   }
   function render() {

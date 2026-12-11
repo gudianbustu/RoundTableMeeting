@@ -5,12 +5,14 @@ namespace Gomoku.Extension;
 
 internal static class AgentGuide
 {
-    public const string Welcome = "当前场景是五子棋。两位棋手在 15×15 个交点上对弈，黑先白后，每回合在一个空点落一子。左上角为 (1,1)，向右 x 增大，向下 y 增大。横、竖或斜线连续五枚及以上同色棋子即胜，无禁手。最后一手先判胜，满盘无人获胜则和棋。";
+    public const string Welcome = "当前场景是五子棋。两位棋手在 15×15 个交点上对弈，黑先白后，每回合在一个空点落一子。左上角为 (1,1)，向右 x 增大，向下 y 增大。横、竖或斜线连续五枚及以上同色棋子即胜，无禁手。最后一手先判胜，满盘无人获胜则和棋。对局中棋手可主动投降，对方获胜。";
 
     private static string Color(string? color) => color == "black" ? "黑" : "白";
 
     public static string Describe(Game game, string side, SceneDeliveryPurpose purpose)
     {
+        if (game.Resigned != null)
+            return $"终局：{Color(game.Resigned)}方投降，{Color(game.Result)}方胜，你{(side == game.Result ? "获胜" : "落败")}。";
         var last = game.Moves.LastOrDefault();
         var message = new StringBuilder();
         if (last == null)

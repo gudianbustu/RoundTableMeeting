@@ -17,6 +17,9 @@ public sealed record GameSnapshot(Guid SceneGeneration, string Phase, Players Pl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MoveAction? Action { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Resigned { get; init; }
+
     public static GameSnapshot From(Game game, Guid generation)
     {
         var last = game.Moves.LastOrDefault();
@@ -37,6 +40,6 @@ public sealed record GameSnapshot(Guid SceneGeneration, string Phase, Players Pl
         return new(generation, game.Phase, new(game.Black, game.White), game.Turn, game.Revision,
             game.Result, last == null ? null : new(game.Moves.Count,last.Color,last.X,last.Y),
             game.Moves.ToArray(), new(Coordinates("black"), Coordinates("white")), new(columns,rows),
-            game.Lines.ToArray());
+            game.Lines.ToArray()) { Resigned = game.Resigned };
     }
 }

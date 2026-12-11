@@ -10,6 +10,11 @@ public sealed class GomokuScene : ISceneExtension
     [
         new("gomoku_read", "按需核对当前棋局、双方、棋步和版本。", JsonSerializer.SerializeToElement(new
         { type="object", properties=new {}, additionalProperties=false })),
+        new("gomoku_resign", "执棋者本人投降，立即结束当前对局，对手获胜。", JsonSerializer.SerializeToElement(new
+        {
+            type="object", properties=new { expectedRevision=new { type="integer", minimum=0 } },
+            required=new[] { "expectedRevision" }, additionalProperties=false
+        })),
         new("gomoku_move", "按当前版本落一子。左上为 (1,1)，向右 x 增大，向下 y 增大。", JsonSerializer.SerializeToElement(new
         {
             type="object", properties=new {
@@ -28,6 +33,7 @@ public sealed class GomokuScene : ISceneExtension
         "gomoku_unseat" => LeaveSeat(context, input),
         "gomoku_start" => Start(context),
         "gomoku_reset" => Reset(context, Number(input,"expectedRevision")),
+        "gomoku_resign" => Resign(context, Number(input,"expectedRevision")),
         "gomoku_move" => store.Move(context, Id(input,"operationId"), Number(input,"expectedRevision"), Number(input,"x"), Number(input,"y")),
         _ => throw new ArgumentException("未知五子棋动作。")
     }, context.Generation);
@@ -99,6 +105,23 @@ public sealed class GomokuScene : ISceneExtension
         return true;
     }, context.Agents);
 
+    private Game Resign(SceneContext context, int revision) => store.Change(context.Room, context.Generation, (game, db, tx) =>
+    {
+        if (game.Phase != "playing" || game.Revision != revision)
+            throw new ArgumentException("只能在当前对局中投降，请刷新棋局。");
+        if (game.Black?.ParticipantId == context.Actor) game.Resigned = "black";
+        else if (game.White?.ParticipantId == context.Actor) game.Resigned = "white";
+        else throw new ArgumentException("只有本局棋手可以投降。");
+        game.Result = game.Resigned == "black" ? "white" : "black";
+        game.Phase = "finished";
+        game.Turn = null;
+        using var clear = GameStore.Command(db, tx,
+            "DELETE FROM game_events WHERE room=$r AND generation=$g AND actionable=1",
+            ("$r",context.Room), ("$g",context.Generation));
+        clear.ExecuteNonQuery();
+        return true;
+    }, context.Agents);
+
     private Game Reset(SceneContext context, int revision) => store.Change(context.Room, context.Generation, (game, db, tx) =>
     {
         MembersForSetup(context);
@@ -110,7 +133,7 @@ public sealed class GomokuScene : ISceneExtension
         clear.ExecuteNonQuery();
         game.Phase = "setup";
         game.Black = game.White = null;
-        game.Turn = game.Result = null;
+        game.Turn = game.Result = game.Resigned = null;
         game.Moves.Clear();
         game.Lines.Clear();
         return true;

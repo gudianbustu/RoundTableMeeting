@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 安装与发现 | 默认会议和计数器各自提供 `extension.json`。宿主启动时由 `SceneCatalog` 读取安装目录的清单并加载扩展。 | 源码规划在 `extensions/gomoku/`，按计数器的构建方式将清单、客户端入口 `client/index.js` 和服务端入口 `server/Gomoku.Extension.dll` 放在同一安装包。 |
 | WebUI | 计数器导出 `mount(root, client)`，通过场景 SDK 获取成员、调用动作，卸载时清理订阅和定时器。 | 一个挂载入口按棋局阶段展示开局或下棋 UI。用 `client.room('members')` 和 `onMembersChanged` 更新选人名单，用 `client.action` 读取和操作棋局。 |
-| 服务端与 MCP | 扩展实现 `ISceneExtension`。Web 请求经 `SceneRuntime.Invoke` 调用扩展；AI 用 `scene_tools(room)` 取得当前代次和工具定义，再用 `scene_call(room, sceneGeneration, name, input)` 调用同一扩展。 | `GomokuScene.Invoke` 分发场景动作。只向 MCP 的 `Tools` 声明读棋局和落子两个动作。服务端以宿主核实的 `SceneContext.Room / Generation / Actor` 确定房间、代次和操作人。 |
+| 服务端与 MCP | 扩展实现 `ISceneExtension`。Web 请求经 `SceneRuntime.Invoke` 调用扩展；AI 用 `scene_tools(room)` 取得当前代次和工具定义，再用 `scene_call(room, sceneGeneration, name, input)` 调用同一扩展。 | `GomokuScene.Invoke` 分发场景动作。向 MCP 声明读棋局、落子和投降动作。服务端以宿主核实的 `SceneContext.Room / Generation / Actor` 确定房间、代次和操作人。 |
 | 状态与通知 | 计数器使用扩展自己的 SQLite 库，借助 `Pending()` 和 `Acknowledge(eventId)` 向宿主交接定向事件。 | 扩展库保存棋局、棋步和待投递的 AI 回合提醒。宿主继续负责成员身份和事件投递。 |
 
 接入依据：[计数器清单](../../../extensions/test/extension.json)、[客户端入口](../../../extensions/test/client/src/index.ts)、[服务端入口](../../../extensions/test/server/Test.Extension/CounterScene.cs)、[宿主场景运行时](../../../Server/RoundTableMeeting/Scenes/SceneRuntime.cs)、[MCP 工具入口](../../../Server/RoundTableMeeting/AgentCollaboration/MultiMeetingTools.cs)。
@@ -46,6 +46,7 @@ WebUI 挂载时读取快照，写操作成功时立即采用返回的快照。�
 | `gomoku_start` | 空对象 | 任意在会人类可开始，两席必须已占且成员仍在会。并发开始只发生一次状态转换，后到的开始请求返回当前快照。 |
 | `gomoku_reset` | `expectedRevision` | 在会人类可从胜局或和局返回开局。核对终局版本，清空双方棋位、棋步、胜线与结果，其他客户端通过快照同步。 |
 | `gomoku_unseat` | `participantId, expectedRevision` | 开始前，本人可离开棋位，任意在会人类可移出已入座 AI。按当前版本释放目标棋位并递增版本。 |
+| `gomoku_resign` | `expectedRevision` | 任一在局棋手可投降。按版本原子终局，记录投降方 `resigned`、对手胜和终局通知，棋步不变。 |
 | `gomoku_move` | `operationId, expectedRevision, x, y` | 仅当前执棋者可落子。操作人取自上下文，执色取自棋位。WebUI 与 MCP 使用同一动作名和输入结构。 |
 
 开局期间若已占位成员离会，处理成员变化时释放其棋位并更新版本，其他人可重新入场。开始后棋位始终绑定原参会者；暂时断线保留棋局及当前轮次。

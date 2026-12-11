@@ -12,6 +12,7 @@ public sealed class Game
     public Seat? White { get; set; }
     public string? Turn { get; set; }
     public string? Result { get; set; }
+    public string? Resigned { get; set; }
     public int Revision { get; set; }
     public List<Stone> Moves { get; set; } = [];
     public List<Line> Lines { get; set; } = [];

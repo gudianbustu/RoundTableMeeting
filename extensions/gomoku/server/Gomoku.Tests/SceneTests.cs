@@ -82,6 +82,26 @@ public sealed class SceneTests : IDisposable
     }
 
     [Fact]
+    public void WhiteCanResignBeforeFirstMove()
+    {
+        var state = Start();
+        var input = new { expectedRevision = state.Revision };
+        Assert.Throws<ArgumentException>(() => Act(viewer,"gomoku_resign",input));
+        Assert.Throws<ArgumentException>(() => Act(bot,"gomoku_resign",new {expectedRevision = state.Revision-1}));
+        var end = Act(bot,"gomoku_resign",input);
+        Assert.Equal("finished",end.Phase);
+        Assert.Equal("black",end.Result);
+        Assert.Equal("white",Read().Resigned);
+        Assert.Null(end.Turn);
+        Assert.Empty(end.Moves);
+        Assert.Empty(end.Lines);
+        Assert.Contains("白方投降",Assert.Single(scene.Pending()).Guide);
+        Assert.Throws<ArgumentException>(() => Act(human,"gomoku_resign",input));
+        Act(viewer,"gomoku_reset",new { expectedRevision = end.Revision });
+        Assert.Null(Read().Resigned);
+    }
+
+    [Fact]
     public void FullBoardDrawDeliversOnlyResultOnFinalMove()
     {
         var state = Start();
