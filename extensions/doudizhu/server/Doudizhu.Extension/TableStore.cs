@@ -79,6 +79,7 @@ internal sealed class TableStore
                 Enqueue(db, tx, ctx.Room, ctx.Generation, id, epoch, table, false, active, started);
         }
         tx.Commit();
+        ctx.MarkStateChanged();
         return result;
     }
     private static void Enqueue(SqliteConnection db, SqliteTransaction tx, Guid room, Guid generation, Guid id,

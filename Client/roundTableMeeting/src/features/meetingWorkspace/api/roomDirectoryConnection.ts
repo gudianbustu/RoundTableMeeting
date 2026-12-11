@@ -37,6 +37,7 @@ export function connectRoomDirectory(onNotification?: (notice: DesktopNotice) =>
     if (!stopped && !retry) retry = setTimeout(() => { retry = undefined; start() }, 5000)
   }
   const start = () => { if (!stopped) void hub.start().then(ready, schedule) }
+  hub.on('roomSceneChanged', (room: string) => { if (!stopped) window.dispatchEvent(new CustomEvent('roundtable:room-scene-changed', {detail: room})) })
   hub.on('memberTasksChanged', () => { if (!stopped) window.dispatchEvent(new Event('roundtable:member-tasks-changed')) })
   hub.on('sceneReminder', event => { if (!stopped) onReminder?.(event) })
   hub.on('desktopNotification', notice => { if (!stopped) onNotification?.(notice) })

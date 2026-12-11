@@ -49,17 +49,22 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
             }).ToArray();
     }
 
-    public object Invoke(SceneContext context, string action, JsonElement input) => GameSnapshot.From(action switch
+    public object Invoke(SceneContext context, string action, JsonElement input)
     {
-        "gomoku_read" => store.Read(context.Room, context.Generation),
-        "gomoku_seat" => SeatPlayer(context, input),
-        "gomoku_unseat" => LeaveSeat(context, input),
-        "gomoku_start" => Start(context),
-        "gomoku_reset" => Reset(context, Number(input,"expectedRevision")),
-        "gomoku_resign" => Resign(context, Number(input,"expectedRevision")),
-        "gomoku_move" => store.Move(context, Id(input,"operationId"), Number(input,"expectedRevision"), Number(input,"x"), Number(input,"y")),
-        _ => throw new ArgumentException("未知五子棋动作。")
-    }, context.Generation);
+        if (action == "gomoku_read") return GameSnapshot.From(store.Read(context.Room, context.Generation), context.Generation);
+        var game = action switch
+        {
+            "gomoku_seat" => SeatPlayer(context, input),
+            "gomoku_unseat" => LeaveSeat(context, input),
+            "gomoku_start" => Start(context),
+            "gomoku_reset" => Reset(context, Number(input,"expectedRevision")),
+            "gomoku_resign" => Resign(context, Number(input,"expectedRevision")),
+            "gomoku_move" => store.Move(context, Id(input,"operationId"), Number(input,"expectedRevision"), Number(input,"x"), Number(input,"y")),
+            _ => throw new ArgumentException("未知五子棋动作。")
+        };
+        context.MarkStateChanged();
+        return GameSnapshot.From(game, context.Generation);
+    }
 
     private static Guid Id(JsonElement input, string name) =>
         input.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String &&

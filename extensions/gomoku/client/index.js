@@ -222,12 +222,17 @@ export function mount(root, client) {
     state = snapshot
     if (changed) { render(); memberSidebar.update() }
   }
+  let pendingRead = false
   async function read() {
-    if (!active || reading) return
+    if (!active) return
+    if (reading) { pendingRead = true; return }
     reading = true
     try { accept(await client.action('gomoku_read')) }
     catch (e) { if (active) error.textContent = String(e.message ?? e) }
-    finally { reading = false }
+    finally {
+      reading = false
+      if (pendingRead) { pendingRead = false; void read() }
+    }
   }
   async function write(action, input) {
     if (busy || !active) return
@@ -560,9 +565,9 @@ export function mount(root, client) {
     unreadBadge.textContent = count ? String(count) : ''
     chat.setAttribute('aria-description', count ? count + ' 条公屏消息未读' : '没有未读消息')
   }, message => { error.textContent = message })
-  const unsubscribe = client.onMembersChanged(roster)
+  const unsubscribe = client.onMembersChanged(() => { void roster(); void read() })
   void roster()
+  const stopEvents = client.onEvent(event => { if (event.name === 'state.changed') void read() })
   void read()
-  const timer = setInterval(read,2000)
-  return () => { active = false; stopUnread(); clearInterval(timer); stopReplay(); memberSidebar.dispose(); unsubscribe(); unsubscribeAppearance() }
+  return () => { active = false; stopUnread(); stopEvents(); stopReplay(); memberSidebar.dispose(); unsubscribe(); unsubscribeAppearance() }
 }

@@ -153,13 +153,13 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
       if (closed || hub.state !== 'Disconnected') return Promise.resolve()
       clearTimeout(retry)
       publish('connecting')
-      starting = hub.start().then(ready).catch(reason => { schedule(); throw reason })
+      starting = hub.start().catch(reason => { schedule(); throw reason })
         .finally(() => { starting = undefined })
       return starting
     }
     reconnect.current = start
     hub.onreconnecting(() => publish('reconnecting'))
-    hub.onreconnected(ready)
+    hub.on('sceneReady', ready)
     hub.on('membersChanged', membersChanged)
     hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
@@ -416,19 +416,25 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
       try {
         const next = await (await request(base, { signal: abort.signal })).json()
         if (!abort.signal.aborted && seq === version.current) { setStatus(next); setError('') }
-      } catch (e) { if (!abort.signal.aborted) setError(String(e)) }
+      } catch (e) { if (!abort.signal.aborted && seq === version.current) setError(String(e)) }
     }
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === meeting.meetingId) void refresh()
+    }
+    window.addEventListener('roundtable:room-scene-changed', changed)
+    window.addEventListener('roundtable:directory-connected', refresh)
     void refresh()
-    const timer = setInterval(refresh, 2000)
-    return () => { abort.abort(); clearInterval(timer) }
-  }, [base])
+    return () => {
+      abort.abort()
+      window.removeEventListener('roundtable:room-scene-changed', changed)
+      window.removeEventListener('roundtable:directory-connected', refresh)
+    }
+  }, [base, meeting.meetingId])
   const select = async (id: string) => {
     setSaving(true)
     try {
       await request(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
-      ++version.current
-      setStatus(await (await request(base)).json())
-      setError('')
+      window.dispatchEvent(new CustomEvent('roundtable:room-scene-changed', {detail: meeting.meetingId}))
     } catch (e) { setError(String(e)) }
     finally { setSaving(false) }
   }

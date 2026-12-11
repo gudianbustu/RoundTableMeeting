@@ -26,6 +26,7 @@ internal sealed class SceneWebHub : Hub
         }
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(room, generation, user));
         await base.OnConnectedAsync();
+        await Clients.Caller.SendAsync("sceneReady");
     }
 
     internal static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";

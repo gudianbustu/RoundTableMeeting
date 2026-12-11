@@ -81,7 +81,7 @@ export function mount(root, client) {
   })
   applyAppearance(client.appearance)
   const stopStyle = client.onAppearanceChanged(a => { applyAppearance(a); sidebar.update() })
-  const stopRoster = client.onMembersChanged(roster)
+  const stopRoster = client.onMembersChanged(() => { void roster(); void read() })
   const stopUnread = observePublicUnread(client,n => { chat.textContent = n ? '对话 · ' + n : '对话' },showError)
 
   function accept(next) {
@@ -92,12 +92,17 @@ export function mount(root, client) {
     render()
     sidebar.update()
   }
+  let pendingRead = false
   async function read() {
-    if (reading || !active) return
+    if (!active) return
+    if (reading) { pendingRead = true; return }
     reading = true
     try { accept(await client.action('doudizhu_read')) }
     catch (e) { showError(e) }
-    finally { reading = false }
+    finally {
+      reading = false
+      if (pendingRead) { pendingRead = false; void read() }
+    }
   }
   async function write(name, fields = {}) {
     if (busy) return
@@ -203,11 +208,11 @@ export function mount(root, client) {
     desk.replaceChildren(meta,opponents,center,footer,hand)
   }
   void roster()
+  const stopEvents = client.onEvent(event => { if (event.name === 'state.changed') void read() })
   void read()
-  const timer = setInterval(read,2000)
   return () => {
     active = false
-    clearInterval(timer)
+    stopEvents()
     stopStyle(); stopUnread(); stopRoster(); sidebar.dispose()
   }
 }

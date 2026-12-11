@@ -10,7 +10,6 @@ internal sealed class SceneRoomChanges(SceneCatalog catalog, SceneRosterNotifica
     /// <inheritdoc/>
     public void Changed(string kind, Guid room, Guid? member, string? extensionId, Guid generation,long? agentEpoch)
     {
-        if (kind is "memberJoined" or "memberLeft") _ = roster.PublishAsync(room);
         var notice=new Scene.Sdk.SceneNotice(kind,room,generation,member);
         if (member is Guid recipient && agentEpoch is long epoch)
             notice=notice with { Agents = new Dictionary<Guid,long> { [recipient]=epoch } };
@@ -20,5 +19,6 @@ internal sealed class SceneRoomChanges(SceneCatalog catalog, SceneRosterNotifica
             foreach (var entry in catalog.Entries.Values) catalog.Notify(entry,notice);
         }
         else if (extensionId!=null && catalog.Entries.TryGetValue(extensionId,out var entry)) catalog.Notify(entry,notice);
+        if (kind is "memberJoined" or "memberLeft") _ = roster.PublishAsync(room);
     }
 }

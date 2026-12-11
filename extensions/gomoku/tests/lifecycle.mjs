@@ -4,14 +4,34 @@ const source=await bundleClient()
 import { test } from 'node:test'
 import { chromium } from '../../../Client/roundTableMeeting/node_modules/@playwright/test/index.mjs'
 
-test('unmount cancels polling and ignores a late read after the new scene mounts',async () => {
+async function installSceneClient(page) {
+  await page.evaluate(() => {
+    window.loadScene = async url => {
+      const scene = await import(url)
+      return { mount(root, client) {
+        const events = new Set()
+        window.stateChanged = () => events.forEach(listener => listener({name:'state.changed'}))
+        return scene.mount(root, {
+          ...client,
+          onEvent(listener) { events.add(listener); return () => events.delete(listener) },
+          onConnectionStateChanged: () => () => {},
+          localStore: { subscribe: () => () => {}, getItem: async () => null, compareExchange: async () => true },
+          action: (name, input) => name === 'chat_historyPage' ? Promise.resolve({items:[]}) : client.action(name, input),
+        })
+      } }
+    }
+  })
+}
+
+test('unmount removes subscriptions and ignores a late read after the new scene mounts',async () => {
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
+    await installSceneClient(page)
     await page.clock.install()
     await page.setContent('<main id="scene"></main>')
     await page.evaluate(async url => {
-      const {mount} = await import(url)
+      const {mount} = await window.loadScene(url)
       const root = document.getElementById('scene')
       const state = {phase:'setup',players:{black:null,white:null},moves:[],lines:[],revision:0}
       window.probe = {reads:0,closed:0}
@@ -44,9 +64,10 @@ test('host palette applies on mount and live updates both setup and board',async
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
+    await installSceneClient(page)
     await page.clock.install()
     await page.evaluate(async url => {
-      const {mount} = await import(url)
+      const {mount} = await window.loadScene(url)
       const state = {phase:'setup',players:{black:null,white:null},moves:[],lines:[],revision:0}
       const dark = {mode:'dark',colors:{page:'#112233',surface:'#223344',subtle:'#334455',text:'#ffffff'}}
       window.unmount = mount(document.body,{
@@ -59,7 +80,7 @@ test('host palette applies on mount and live updates both setup and board',async
     const color = selector => page.locator(selector).first().evaluate(el=>getComputedStyle(el).backgroundColor)
     assert.equal(await color('.gomoku'),'rgb(17, 34, 51)')
     assert.equal(await color('.seat'),'rgb(34, 51, 68)')
-    await page.evaluate(()=>window.play())
+    await page.evaluate(()=>{window.play(); window.stateChanged()})
     await page.clock.runFor(2000)
     assert.equal(await color('.board'),'rgb(237, 207, 151)')
     await page.evaluate(()=>window.theme({mode:'light',colors:{page:'#eeeedd',subtle:'#ddddcc'}}))
@@ -74,9 +95,10 @@ test('local replay stays paused across new moves and live updates preserve exist
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({viewport:{width:390,height:780},reducedMotion:'reduce'})
+    await installSceneClient(page)
     await page.clock.install()
     await page.evaluate(async url => {
-      const {mount} = await import(url)
+      const {mount} = await window.loadScene(url)
       const state = {phase:'playing',revision:4,players:{black:{participantId:'me',displayName:'甲'},
         white:{participantId:'you',displayName:'乙'}},moves:[{x:8,y:8,color:'black'}],turn:'white',lines:[]}
       mount(document.body,{appearance:{mode:'dark',colors:{}},onAppearanceChanged:()=>()=>{},
@@ -85,7 +107,7 @@ test('local replay stays paused across new moves and live updates preserve exist
       window.advance = () => { state.moves.push({x:9,y:8,color:'white'}); state.turn='black'; state.revision++ }
     },'data:text/javascript;base64,'+source.toString('base64'))
     await page.getByRole('button',{name:'暂停'}).click()
-    await page.evaluate(()=>window.advance())
+    await page.evaluate(()=>{window.advance(); window.stateChanged()})
     await page.clock.runFor(2000)
     assert.equal(await page.locator('.piece').count(),1)
     assert.equal(await page.locator('.point:enabled').count(),0)
@@ -110,9 +132,10 @@ test('win sequence follows the last move, persists across renders and replays on
   const browser=await chromium.launch()
   try {
     const page=await browser.newPage({reducedMotion:'no-preference'})
+    await installSceneClient(page)
     await page.clock.install()
     await page.evaluate(async url=>{
-      const {mount}=await import(url)
+      const {mount}=await window.loadScene(url)
       const moves=[[8,8],[9,8],[9,7],[10,7],[10,6],[11,6],[11,5],[12,5]].map(([x,y],i)=>({x,y,color:i%2?'white':'black'}))
       const state={phase:'playing',players:{black:{participantId:'a',displayName:'甲'},white:{participantId:'b',displayName:'乙'}},turn:'black',moves,lines:[],revision:10}
       mount(document.body,{appearance:{mode:'dark',colors:{}},context:{participantId:'viewer',members:[]},
@@ -123,7 +146,7 @@ test('win sequence follows the last move, persists across renders and replays on
       }
     },'data:text/javascript;base64,'+source.toString('base64'))
     await page.locator('.board').waitFor()
-    await page.evaluate(()=>window.finish())
+    await page.evaluate(()=>{window.finish(); window.stateChanged()})
     await page.clock.runFor(2000)
     const line=page.locator('.win-line')
     assert.equal(await page.locator('.celebrate .point.win').count(),5)
@@ -145,9 +168,10 @@ test('cards open around the board and only the live agent gets animated thinking
   const browser=await chromium.launch()
   try {
     const page=await browser.newPage({viewport:{width:1280,height:760},reducedMotion:'no-preference'})
+    await installSceneClient(page)
     await page.clock.install()
     await page.evaluate(async url=>{
-      const {mount}=await import(url)
+      const {mount}=await window.loadScene(url)
       const members=[{participantId:'a',displayName:'甲',type:'agent'},{participantId:'b',displayName:'乙',type:'human'}]
       const state={phase:'setup',players:{black:members[0],white:members[1]},moves:[],lines:[],revision:0}
       mount(document.body,{appearance:{mode:'dark',colors:{}},context:{participantId:'b',members},
@@ -176,7 +200,7 @@ test('cards open around the board and only the live agent gets animated thinking
     assert.equal(pos.height,board.height)
     assert.equal(await card.locator('.thinking').textContent(),'轮到落子 · 思考中')
     assert.equal(await card.locator('.thinking').evaluate(el=>getComputedStyle(el,'::after').animationName),'thinking-dots')
-    await page.evaluate(()=>window.move())
+    await page.evaluate(()=>{window.move(); window.stateChanged()})
     await page.clock.runFor(2000)
     assert.match(await card.locator('.history').innerText(),/H8/)
     assert.equal(await page.locator('.player.white .badge').textContent(),'轮到落子')

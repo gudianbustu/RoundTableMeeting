@@ -8,6 +8,12 @@ namespace RoundTableMeeting.Scene.Sdk;
 /// <param name="IsCreator">当前操作者是否为房间创建者，由宿主核实。</param>
 public sealed record SceneContext(Guid Room, Guid Generation, Guid Actor, IReadOnlyDictionary<Guid, long> Agents, bool IsCreator)
 {
+    /// <summary>本次动作是否已写入需要页面重新读取的状态。</summary>
+    public bool StateChanged { get; private set; }
+
+    /// <summary>扩展在成功写入后调用，由宿主通知页面。</summary>
+    public void MarkStateChanged() => StateChanged = true;
+
     /// <summary>在当前同步动作内按需读取本场成员资料，包含已离场成员。</summary>
     public required Func<IReadOnlyList<SceneMember>> GetMembers { get; init; }
 }

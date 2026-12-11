@@ -220,26 +220,23 @@ try {
     for (let n=0;n<(whiteWins?10:9);n++) {
       const i = n%2, x = whiteWins && i===0 && n===8 ? 8 : Math.floor(n/2)+1, y = i+1
       if (mode==='human-human' && n===0) {
-        // Deliver an older poll only after the same page has confirmed a newer write.
+        // Delay the invalidation read and return the snapshot from before the move.
         await expect(black.getByRole('button',{name:'1,1 空',exact:true})).toBeEnabled()
-        let received, release, delivered
-        const captured = new Promise(resolve=>{received=resolve})
+        const beforeMove = await read()
+        let release, delivered
         const resume = new Promise(resolve=>{release=resolve})
         const finished = new Promise(resolve=>{delivered=resolve})
         const pattern = '**/gomoku_read'
         await pages[0].route(pattern,async route=>{
-          const response = await route.fetch()
-          received()
           await resume
-          await route.fulfill({response})
+          await route.fulfill({json:beforeMove})
           delivered()
         },{times:1})
-        await Promise.race([captured,delay(6000).then(()=>{throw Error('Expected board poll')})])
         try {
           await black.getByRole('button',{name:'1,1 空',exact:true}).click()
           await expect(black.locator('.point.black')).toHaveCount(1)
         } finally { release() }
-        await finished
+        await Promise.race([finished,delay(6000).then(()=>{throw Error('Expected board change event')})])
         await expect(black.locator('.heading')).toContainText('轮到白方')
       } else if (mode.split('-')[i] === 'agent') await agents[mode==='agent-agent'?i:0].move(x,y,played)
       else await (i===0?black:white).getByRole('button',{name:x+','+y+' 空',exact:true}).click()

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.SignalR;
+using RoundTableMeeting.RealtimeChat;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.Domain.Enums;
@@ -13,7 +15,10 @@ namespace RoundTableMeeting.Scenes;
 /// <param name="avatars">按房间分配的头像和颜色。</param>
 /// <param name="activities">Agent 活动发布。</param>
 /// <param name="catalog">可用场景目录。</param>
-internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities, IAvatarRepository avatars) : Abstraction.Services.IInitialRoomSceneService
+/// <param name="directory">房间目录连接。</param>
+/// <param name="hub">当前场景页面连接。</param>
+internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities, IAvatarRepository avatars,
+    IHubContext<RoomDirectoryHub> directory, IHubContext<SceneWebHub> hub) : Abstraction.Services.IInitialRoomSceneService
 {
     /// <inheritdoc/>
     public bool TryAssign(Guid roomId, string sceneId)
@@ -60,7 +65,15 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         await tx.CommitAsync(ct);
         if (previous != null && catalog.Entries.TryGetValue(previous,out var old)) catalog.Notify(old,new("exit",room,oldGeneration,null));
         if (id != null) catalog.Notify(catalog.Entries[id],new("enter",room,state.Generation,null) { Agents=agents });
+        var users = await MemberAccounts(room);
+        await directory.Clients.Groups(users.Select(RoomDirectoryHub.AccountGroup).ToArray()).SendAsync("roomSceneChanged", room);
     }
+
+    private Task<Guid[]> MemberAccounts(Guid room) => db.MeetingParticipants
+        .Where(m => m.MeetingId == room && m.ParticipantType == ParticipantType.Human && m.UserId.HasValue
+            && m.MembershipState == MeetingMembershipState.Joined)
+        .Select(m => m.UserId!.Value).Distinct().ToArrayAsync();
+
     internal IReadOnlyList<SceneTool> RoomTools => catalog.Chat.Tools
         .Where(t => t.Name is not ("reply" or "skip")).Select(t => t with { Name = "chat_" + t.Name }).ToArray();
 
@@ -109,6 +122,12 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         }
         else result = extension.Invoke(context, action, input);
         await tx.CommitAsync(ct);
+        if (context.StateChanged)
+        {
+            var users = await MemberAccounts(room);
+            var groups = users.Select(user => SceneWebHub.Group(room, generation, user)).ToArray();
+            await hub.Clients.Groups(groups).SendAsync("sceneEvent", new { id = Guid.NewGuid(), name = "state.changed", payload = new { } });
+        }
         return result;
     }
     private async Task<(ISceneExtension, SceneContext, long)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct, bool readChat = false)
