@@ -1,10 +1,20 @@
-import { useEffect, useState } from 'react'
-import { AvatarImage } from '@/features/avatars/AvatarImage'
+import { memberList } from './member-list.mjs'
+import { createElement, useEffect, useState } from 'react'
+import { AvatarImage } from './AvatarImage'
 import { Avatar, Button, Collapse, Empty, Tag, Tooltip, Typography } from 'antd'
 import { EditOutlined, LogoutOutlined, UserDeleteOutlined, MessageOutlined, UserAddOutlined } from '@ant-design/icons'
 import './ParticipantList.css'
-import type { AgentActivity } from '../types/realtimeChat'
-import type { Participant } from '../types/meetingWorkspace'
+import type { RoomMember } from '@roundtable/scene-sdk'
+
+type Participant = Pick<RoomMember,'participantId' | 'displayName' | 'type' | 'isCreator'> &
+  Partial<RoomMember> & { isCurrentUser: boolean }
+type AgentActivity = {
+  scope?: 'public' | 'private'
+  peerParticipantId?: string
+  activityText?: string
+  expiresAt?: Date
+  state: string
+}
 
 type ResolvedAgentStatus = {
   kind: 'standby' | 'awaiting_wakeup' | 'processing' | 'working'
@@ -40,11 +50,11 @@ function resolveOnlineAgentStatus(
 
 function AgentModeTag({ member, onAction }: { member: Participant; onAction?: (member: Participant, action: string) => void }) {
   const wake = member.pluginMode === 'wake'
-  const offline = !member.pluginOnline
   const mode = wake ? '来信唤醒' : '持续参会'
   const label = member.agentRequest === 'leave' ? '等待退会' : member.agentRequest ? '切换中' : mode
   if (!member.pluginMode && !member.agentRequest) return null
   const appearance = `participant-mode-tag${wake ? ' is-wake' : ''}`
+  const offline = !member.pluginOnline
   if (!onAction || !member.switchTo || member.agentRequest || offline) {
     return <Tag className={appearance} title={offline && member.pluginMode ? '插件离线' : undefined}>{label}{offline && member.pluginMode && !member.agentRequest ? ' · 离线' : ''}</Tag>
   }
@@ -54,7 +64,7 @@ function AgentModeTag({ member, onAction }: { member: Participant; onAction?: (m
 }
 
 /** 展示成员及其在线状态，并按传入的操作入口提供提及、私聊等成员操作。 */
-export function ParticipantList({ compact = false, onAgentAction, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {}, agentActivities = {} }: { onAgentAction?: (member: Participant, action: string) => void; compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
+export function ParticipantList({ compact = false, badge, onLeaveMeeting, onAgentAction, onRemove, onEditNickname, onInvite, onMention, onPrivateChat, participants, presence = {}, agentActivities = {} }: { badge?: (member: Participant) => string; onLeaveMeeting?: () => void; onAgentAction?: (member: Participant, action: string) => void; compact?: boolean; onRemove?: (participant: Participant) => void; onEditNickname?: () => void; onInvite?: () => void; onMention?: (participant: Participant) => void; onPrivateChat?: (participant: Participant) => void; participants: Participant[]; presence?: Record<string, 'online' | 'offline'>; agentActivities?: Record<string, AgentActivity> }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     let earliest: number | undefined
@@ -74,8 +84,6 @@ export function ParticipantList({ compact = false, onAgentAction, onRemove, onEd
     return () => window.clearTimeout(timer)
   }, [agentActivities, participants, presence, now])
   const members = participants.filter(p => p.membershipState !== 'left')
-  const online = members.filter(p => presence[p.participantId] === 'online')
-  const offline = members.filter(p => presence[p.participantId] !== 'online')
   const currentUserId = members.find(p => p.isCurrentUser)?.participantId
   const renderSubtitle = (participant: Participant) => {
     const isOnline = presence[participant.participantId] === 'online'
@@ -96,11 +104,15 @@ export function ParticipantList({ compact = false, onAgentAction, onRemove, onEd
       <Typography.Text type="secondary">{participant.type === 'agent' ? 'AI Agent' : '人类参与者'}</Typography.Text>
     </div>
   }
-  const rows = (items: Participant[]) => <div className="participant-list-items">{items.map(participant => <div key={participant.participantId} className="participant-list-item">
-    {participant.avatarUrl && participant.avatarColorSlot !== undefined
+  return memberList(createElement,{members:participants,compact,onLeaveMeeting,
+    isOnline:(p:Participant)=>presence[p.participantId]==='online',
+    heading:<div className="participant-list-heading"><Typography.Title level={4}>参与者</Typography.Title>{onInvite && <Button type="text" aria-label="邀请入会" title="邀请入会" icon={<UserAddOutlined />} onClick={onInvite}/>}</div>,
+    empty:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无参与者"/>,
+    renderOffline:(label:string,rows:React.ReactNode)=><Collapse ghost size="small" items={[{key:'offline',label,children:rows}]}/>,
+    renderAvatar:(participant:Participant)=>participant.avatarUrl && participant.avatarColorSlot !== undefined
       ? <span className="rt-member-avatar"><AvatarImage src={participant.avatarUrl} colorSlot={participant.avatarColorSlot} fallback={Array.from(participant.displayName)[0]} /></span>
-      : <Avatar size={compact ? 28 : 32} src={participant.avatarUrl}>{Array.from(participant.displayName)[0]}</Avatar>}
-    <div className="participant-list-item-content">
+      : <Avatar size={compact ? 28 : 32} src={participant.avatarUrl}>{Array.from(participant.displayName)[0]}</Avatar>,
+    renderIdentity:(participant:Participant)=><>
       <div className="participant-list-item-name">
         <span className="participant-name-stack">
           <Typography.Text strong ellipsis={{ tooltip: participant.displayName }}>{participant.displayName}</Typography.Text>
@@ -110,10 +122,11 @@ export function ParticipantList({ compact = false, onAgentAction, onRemove, onEd
         {participant.type === 'agent' && <AgentModeTag member={participant} onAction={onAgentAction} />}
         {participant.isCurrentUser && <Tag className="participant-role-tag">我</Tag>}
         {participant.isCreator && <Tag className="participant-role-tag" color="gold">创建者</Tag>}
+        {badge && <Tag className="participant-role-tag participant-badge">{badge(participant)}</Tag>}
       </div>
       {renderSubtitle(participant)}
-    </div>
-    <div className="participant-list-item-actions">
+    </>,
+    renderActions:(participant:Participant)=><>
       {participant.canLeave && onAgentAction && <Button type="text" size="small" aria-label={`要求 ${participant.displayName} 退会`}
         icon={<LogoutOutlined />} title="要求退会" onClick={() => onAgentAction(participant,'leave')}>{compact ? null : '要求退会'}</Button>}
       {participant.canReplace && onAgentAction && <Button type="text" size="small" aria-label={`顶替 ${participant.displayName}`}
@@ -123,12 +136,6 @@ export function ParticipantList({ compact = false, onAgentAction, onRemove, onEd
       {participant.isCurrentUser && onEditNickname && <Tooltip placement="topRight" title="修改会议昵称"><Button type="text" aria-label="修改会议昵称" size="small" icon={<EditOutlined />} onClick={onEditNickname}>{compact ? null : '改昵称'}</Button></Tooltip>}
       {onMention && <Tooltip placement="topRight" title={`提及 ${participant.displayName}`}><Button type="text" size="small" aria-label={`提及 ${participant.displayName}`} icon={<span className="participant-mention-icon" aria-hidden="true">@</span>} onClick={() => onMention(participant)}>{compact ? null : '提及'}</Button></Tooltip>}
       {!participant.isCurrentUser && onPrivateChat && <Tooltip placement="topRight" title={`私聊 ${participant.displayName}`}><Button type="text" size="small" aria-label={`私聊 ${participant.displayName}`} icon={<MessageOutlined />} onClick={() => onPrivateChat(participant)}>{compact ? null : '私聊'}</Button></Tooltip>}
-    </div>
-  </div>)}</div>
-  return <section className={compact ? 'participant-list participant-list-compact' : 'participant-list'}><div className="participant-list-heading"><Typography.Title level={4}>参与者</Typography.Title>{onInvite && <Button type="text" aria-label="邀请入会" title="邀请入会" icon={<UserAddOutlined />} onClick={onInvite} />}</div>
-    {members.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无参与者" /> : <>
-      <Typography.Text type="secondary" className="participant-group-label">在线 · {online.length}</Typography.Text>{rows(online)}
-      {offline.length > 0 && <Collapse ghost size="small" items={[{ key: 'offline', label: `离线 · ${offline.length}`, children: rows(offline) }]} />}
-    </>}
-  </section>
+    </>
+  })
 }

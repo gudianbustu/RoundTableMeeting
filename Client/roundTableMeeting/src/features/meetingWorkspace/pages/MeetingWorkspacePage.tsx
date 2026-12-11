@@ -108,7 +108,7 @@ export function MeetingWorkspacePage() {
       {listError}
       {workspace.error && <FeedbackNotice type="error" title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} />}
       {workspace.detailLoading ? <Typography.Text>正在加载会议...</Typography.Text> : workspace.details ? <>
-        {!historical && <RoomSceneWorkspace key={workspace.details.meetingId} meeting={workspace.details} selectorSlot={sceneSelectorSlot} />}
+        {!historical && <RoomSceneWorkspace key={workspace.details.meetingId} meeting={workspace.details} onLeaveMeeting={() => setLeaveOpen(true)} selectorSlot={sceneSelectorSlot} />}
         {historical && <header className="workspace-history-header">
           <Button type="link" onClick={() => navigate('/')}>‹ 我的会议</Button>
           <div className="workspace-history-heading"><h1>{workspace.details.name}</h1><span>已退出</span>

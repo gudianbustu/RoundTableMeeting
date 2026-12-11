@@ -1,7 +1,7 @@
+import { meetingTheme } from '../../../../Client/roundtable-scene-ui/meetingTheme'
 import { FeedbackNotice } from '@/FeedbackNotice'
 import './workspace-base.css'
-import { MeetingSidePanel } from './features/meetingWorkspace/components/MeetingSidePanel'
-import type { SceneAppearance } from '@roundtable/scene-sdk'
+import { MeetingSidePanel } from '../../../../Client/roundtable-scene-ui/MeetingSidePanel'
 import { useSyncExternalStore, useLayoutEffect, useCallback, type CSSProperties } from 'react'
 import { PendingMessage } from './features/meetingWorkspace/components/PendingMessage'
 import type { ChatScrollPosition, FailedSubmission } from './features/meetingWorkspace/types/realtimeChat'
@@ -9,7 +9,7 @@ import { MeetingDocumentReader, type ReaderTarget } from './features/meetingWork
 import { useConversationUnread } from './features/meetingWorkspace/chat/useConversationUnread'
 import { ChatConnectionStatus } from './features/meetingWorkspace/components/ChatConnectionStatus'
 import type { SceneConnectionState } from '@roundtable/scene-sdk'
-import { CloseOutlined } from '@ant-design/icons'
+import { CloseOutlined, FolderOpenOutlined, PictureOutlined, SettingOutlined } from '@ant-design/icons'
 import { replyMentionName } from './features/meetingWorkspace/chat/mentionCandidates'
 import { AgentActivityBar } from './features/meetingWorkspace/components/AgentActivityBar'
 import type { SceneAgentActivity } from '@roundtable/scene-sdk'
@@ -19,8 +19,8 @@ import { MentionNotificationSettings } from './features/meetingWorkspace/compone
 import { MeetingClient } from './sceneClient'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Button, Tag, ConfigProvider, Tabs, theme } from 'antd'
-import { ParticipantList } from './features/meetingWorkspace/components/ParticipantList'
+import { Button, Tag, ConfigProvider, Tabs } from 'antd'
+import { RoomMembers } from '../../../../Client/roundtable-scene-ui/RoomMembers'
 import type { MessageComposerHandle } from './features/meetingWorkspace/components/MessageComposer'
 import type { RoomMember, SceneClient } from '@roundtable/scene-sdk'
 import { MeetingAttachmentPanel } from './features/meetingWorkspace/components/MeetingAttachmentPanel'
@@ -213,15 +213,6 @@ function PublicDiscussion({client, initial, sessionKey}: {client: SceneClient; i
         scope:peer ? 'private' : 'public', peerParticipantId:peer ? participantId : undefined,
         revision:a.version, changedAt:new Date() }
     }
-  }
-
-  async function memberAction(id: string, action: string) {
-    try {
-      if (action === 'renameSelf') await client.room('renameSelf')
-      else if (action === 'next' || action === 'wake' || action === 'replace' || action === 'leave' || action === 'remove')
-        await client.room(action,{participantId:id})
-      setRoster((await client.room('members')).members)
-    } catch (error) { reportError(String(error)) }
   }
 
   function metadata(row: Omit<WireMessage,'content'>): MessageMetadata {
@@ -441,7 +432,11 @@ function PublicDiscussion({client, initial, sessionKey}: {client: SceneClient; i
       onFiles={selected => upload.current?.addFiles(selected)} composerRef={composer} disabled={peerLeft} placeholder={peerLeft ? "对方已离场" : peer ? `发给${peerName}…` : "发到公开讨论…"} value={draft} send={status}
       participants={participants}
       onChange={setDraft} onSend={candidates => send(undefined, candidates)}/>
-  </div><MeetingSidePanel open={panelOpen} onClosed={panelClosed} reader={!!shownReader} tab={shownTab}
+  </div><MeetingSidePanel store={client.localStore} extraTabs={[
+      {id:'files',label:'文件',icon:<FolderOpenOutlined/>},
+      {id:'images',label:'图片',icon:<PictureOutlined/>},
+      {id:'info',label:'设置',icon:<SettingOutlined/>},
+    ]} open={panelOpen} onClosed={panelClosed} reader={!!shownReader} tab={shownTab}
     online={participants.filter(m => m.online).length} total={participants.length} onTab={setPanel}
     onClose={() => {setReader(undefined); setPanel(undefined)}}>
     {shownReader ? <MeetingDocumentReader client={client} target={shownReader} expanded={expanded}
@@ -454,27 +449,8 @@ function PublicDiscussion({client, initial, sessionKey}: {client: SceneClient; i
     : shownTab === 'files' || shownTab === 'images' ? <MeetingAttachmentPanel key={draftKey} kind={shownTab}
       meetingId={meetingId} scope={peer ? 'private' : 'public'} onOpenMarkdownFile={openMarkdown}
       peerParticipantId={peer} onLocate={locate} onClose={() => setPanel(undefined)}/>
-    : <ParticipantList compact
-        participants={roster.map(m => ({...m,isCurrentUser:m.participantId === participantId}))}
-        presence={Object.fromEntries(roster.map(m => [m.participantId,m.online ? 'online' : 'offline']))}
-        agentActivities={processing} onEditNickname={() => void memberAction(participantId,'renameSelf')}
-        onAgentAction={(m,a) => void memberAction(m.participantId,a)} onRemove={m => void memberAction(m.participantId,'remove')}
-        onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName)}/>}</MeetingSidePanel></section></AnnotationDraftContext.Provider>
-}
-
-function meetingTheme({colors: c, mode}: SceneAppearance) {
-  return {
-    algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
-    token: {
-      colorPrimary: c.primary, colorPrimaryHover: c.hover, colorInfo: c.accent, colorLink: c.accent,
-      colorText: c.text, colorTextSecondary: c.secondary, colorTextPlaceholder: c.muted,
-      colorBgBase: c.surface, colorBgContainer: c.surface, colorBgElevated: c.surface, colorBgLayout: c.page,
-      colorFillAlter: c.subtle, colorBorder: c.border, colorBorderSecondary: c.border,
-      colorSuccess: c.success, colorWarning: c.warning, colorError: c.danger,
-      colorTextLightSolid: mode === 'dark' ? c.page : '#ffffff', borderRadius: 8,
-      fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
-    },
-  }
+    : <RoomMembers client={client} members={roster} refresh={async () => setRoster((await client.room('members')).members)} onError={reportError}
+        agentActivities={processing} onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName)}/>}</MeetingSidePanel></section></AnnotationDraftContext.Provider>
 }
 
 function MeetingWorkspace({client}: {client: SceneClient}) {

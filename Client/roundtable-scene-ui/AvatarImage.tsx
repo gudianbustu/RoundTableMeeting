@@ -1,6 +1,6 @@
 import { avatarBackgroundColor } from '@roundtable/scene-sdk'
 import { useState, type ReactNode } from 'react'
-import './avatars.css'
+import './AvatarImage.css'
 
 const pageVersion = Math.random().toString(36).slice(2)
 

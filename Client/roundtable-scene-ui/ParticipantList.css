@@ -1,3 +1,17 @@
+.participant-list { padding: 0; }
+.participant-list > .ant-typography { margin: 0 0 12px; }
+.participant-list-items { display: grid; gap: 8px; }
+.participant-list-item { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--rt-border); background: transparent; color: inherit; font: inherit; text-align: left; border-radius: 4px; cursor: pointer; }
+.participant-list-item > .ant-avatar { flex-shrink: 0; }
+.participant-list-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.participant-list-item:not(:disabled):hover { background: var(--rt-subtle); }
+.participant-list-item:focus-visible { outline: 2px solid var(--rt-primary); outline-offset: -2px; }
+.participant-list-item:disabled { cursor: default; }
+.participant-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+.participant-list-heading > h4.ant-typography { margin: 0; }
+.participant-list-item-actions { display: flex; align-items: center; flex-shrink: 0; gap: 2px; margin-left: auto; }
+.participant-list-item-actions:empty { display: none; }
+.participant-mention-icon { font-size: 17px; line-height: 1; }
 .participant-list { container-type: inline-size; }
 .participant-list .participant-list-item { cursor: default; }
 .participant-list .participant-list-item-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -187,3 +201,19 @@ button.participant-mode-tag:is(:hover,:focus-visible) { border-color: currentCol
   padding-block: 0;
   margin-block: 0;
 }
+
+.participant-badge { border-radius: 4px; background: var(--rt-subtle); padding: 1px 5px; color: var(--rt-secondary); font-size: 11px; }
+.workspace-right-panel-view:has(> .participant-list .member-leave-meeting),
+.workspace-right-panel-view > .participant-list:has(.member-leave-meeting) {
+  height: 100%;
+}
+.workspace-right-panel-view > .participant-list:has(.member-leave-meeting) {
+  display: flex;
+  flex-direction: column;
+}
+.workspace-right-panel-view .participant-groups:has(+ .member-leave-meeting) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.member-leave-meeting { flex: none; align-self: center; margin: 12px 6px; border: 0; background: transparent; color: var(--rt-danger); font: inherit; font-size: 13px; cursor: pointer; }

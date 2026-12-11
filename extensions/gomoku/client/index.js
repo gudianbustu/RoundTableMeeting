@@ -1,3 +1,5 @@
+import { mountMemberSidebar } from '../../../Client/roundtable-scene-ui/mountMemberSidebar'
+
 const style = `
   * { box-sizing:border-box }
   .gomoku { font:16px/1.5 system-ui,sans-serif; color:var(--text); background:var(--page); min-height:100vh; padding:clamp(14px,3vw,36px); }
@@ -139,10 +141,13 @@ export function mount(root, client) {
   const shell = element('main', undefined, 'gomoku')
   function applyAppearance({mode, colors}) {
     shell.style.colorScheme = mode
-    for (const [name,value] of Object.entries(colors)) shell.style.setProperty('--' + name,value)
+    for (const [name,value] of Object.entries(colors)) {
+      shell.style.setProperty('--' + name,value)
+      document.documentElement.style.setProperty('--rt-' + name,value)
+    }
   }
   applyAppearance(client.appearance)
-  const unsubscribeAppearance = client.onAppearanceChanged(applyAppearance)
+  const unsubscribeAppearance = client.onAppearanceChanged(appearance => { applyAppearance(appearance); memberSidebar.update() })
   const game = element('section', undefined, 'game')
   const heading = element('header', undefined, 'heading')
   const phase = element('span', '', 'phase')
@@ -165,7 +170,7 @@ export function mount(root, client) {
     const changed = !state || snapshot.revision !== state.revision
     if (state && snapshot.moves.length < state.moves.length) { if (arena) arena.displayed=null; cursor=null; stopReplay() }
     state = snapshot
-    if (changed) render()
+    if (changed) { render(); memberSidebar.update() }
   }
   async function read() {
     if (!active || reading) return
@@ -464,16 +469,23 @@ export function mount(root, client) {
       updateArena()
     }
   }
+  const memberSidebar = mountMemberSidebar(shell, client, {
+    members: () => members,
+    badge: member => state?.players.black?.participantId === member.participantId ? '黑方'
+      : state?.players.white?.participantId === member.participantId ? '白方' : '观战',
+    refresh: roster,
+    onError: message => { error.textContent = message },
+  })
   async function roster() {
     const request = ++rosterRequest
     try {
       const result = await client.room('members')
-      if (active && request === rosterRequest) { members = result.members; if (state) render() }
+      if (active && request === rosterRequest) { members = result.members; if (state) render(); memberSidebar.update() }
     } catch (e) { if (active) error.textContent = String(e.message ?? e) }
   }
   const unsubscribe = client.onMembersChanged(roster)
   void roster()
   void read()
   const timer = setInterval(read,2000)
-  return () => { active = false; clearInterval(timer); stopReplay(); unsubscribe(); unsubscribeAppearance() }
+  return () => { active = false; clearInterval(timer); stopReplay(); memberSidebar.dispose(); unsubscribe(); unsubscribeAppearance() }
 }

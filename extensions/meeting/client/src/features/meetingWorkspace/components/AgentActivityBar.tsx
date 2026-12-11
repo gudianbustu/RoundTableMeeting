@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Avatar, Popover } from 'antd'
-import { AvatarImage } from '@/features/avatars/AvatarImage'
+import { AvatarImage } from '../../../../../../../Client/roundtable-scene-ui/AvatarImage'
 import type { Participant } from '../types/meetingWorkspace'
 import type { AgentActivity, PresenceState } from '../types/realtimeChat'
 import './AgentActivityBar.css'

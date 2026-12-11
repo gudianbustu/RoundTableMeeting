@@ -16,5 +16,5 @@ if ($Test) {
 }
 dotnet publish (Join-Path $PSScriptRoot 'server/Gomoku.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
 $ui = New-Item -ItemType Directory -Force (Join-Path $Destination 'client')
-Copy-Item (Join-Path $PSScriptRoot 'client/index.js') $ui -Force
+node (Join-Path $PSScriptRoot 'build-client.mjs') (Join-Path $ui 'index.js')
 Copy-Item (Join-Path $PSScriptRoot 'extension.json') $Destination -Force

@@ -17,7 +17,7 @@ export default defineConfig({
     }
   }],
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  resolve: { dedupe: ['react','react-dom','antd','@ant-design/icons','@roundtable/scene-sdk'], alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: { lib: { entry: 'src/index.tsx', formats: ['es'], fileName: () => 'index.js' },
     rolldownOptions: { output: { codeSplitting: false } } }
 })

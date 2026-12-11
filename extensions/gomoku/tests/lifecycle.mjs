@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { bundleClient } from '../build-client.mjs'
+const source=await bundleClient()
 import { test } from 'node:test'
 import { chromium } from '../../../Client/roundTableMeeting/node_modules/@playwright/test/index.mjs'
 
@@ -9,7 +10,6 @@ test('unmount cancels polling and ignores a late read after the new scene mounts
     const page = await browser.newPage()
     await page.clock.install()
     await page.setContent('<main id="scene"></main>')
-    const source = await readFile(new URL('../client/index.js',import.meta.url))
     await page.evaluate(async url => {
       const {mount} = await import(url)
       const root = document.getElementById('scene')
@@ -20,7 +20,7 @@ test('unmount cancels polling and ignores a late read after the new scene mounts
         onAppearanceChanged:()=>()=>{},
         context:{participantId:'me',members:[]},
         room:async()=>({members:[]}),
-        onMembersChanged:()=>()=>{window.probe.closed++},
+        onHeaderClick:()=>()=>{},onMembersChanged:()=>()=>{window.probe.closed++},
         action:()=>{
           window.probe.reads++
           return new Promise(done=>{window.lateRead=()=>done({...state,revision:9,players:{...state.players,black:{displayName:'旧局成员'}}})})
@@ -45,7 +45,6 @@ test('host palette applies on mount and live updates both setup and board',async
   try {
     const page = await browser.newPage()
     await page.clock.install()
-    const source = await readFile(new URL('../client/index.js',import.meta.url))
     await page.evaluate(async url => {
       const {mount} = await import(url)
       const state = {phase:'setup',players:{black:null,white:null},moves:[],lines:[],revision:0}
@@ -53,7 +52,7 @@ test('host palette applies on mount and live updates both setup and board',async
       window.unmount = mount(document.body,{
         appearance:dark,onAppearanceChanged:listener=>{window.theme=listener;return ()=>{window.theme=null}},
         room:async()=>({members:[]}),context:{participantId:'me',members:[]},
-        onMembersChanged:()=>()=>{},action:async()=>structuredClone(state)
+        onHeaderClick:()=>()=>{},onMembersChanged:()=>()=>{},action:async()=>structuredClone(state)
       })
       window.play = ()=>Object.assign(state,{phase:'playing',turn:'black',players:{black:{participantId:'me'},white:{participantId:'you'}},revision:1})
     },'data:text/javascript;base64,'+source.toString('base64'))
@@ -76,14 +75,13 @@ test('local replay stays paused across new moves and live updates preserve exist
   try {
     const page = await browser.newPage({viewport:{width:390,height:780},reducedMotion:'reduce'})
     await page.clock.install()
-    const source = await readFile(new URL('../client/index.js',import.meta.url))
     await page.evaluate(async url => {
       const {mount} = await import(url)
       const state = {phase:'playing',revision:4,players:{black:{participantId:'me',displayName:'甲'},
         white:{participantId:'you',displayName:'乙'}},moves:[{x:8,y:8,color:'black'}],turn:'white',lines:[]}
       mount(document.body,{appearance:{mode:'dark',colors:{}},onAppearanceChanged:()=>()=>{},
         room:async()=>({members:[]}),context:{participantId:'me',members:[]},
-        onMembersChanged:()=>()=>{},action:async()=>structuredClone(state)})
+        onHeaderClick:()=>()=>{},onMembersChanged:()=>()=>{},action:async()=>structuredClone(state)})
       window.advance = () => { state.moves.push({x:9,y:8,color:'white'}); state.turn='black'; state.revision++ }
     },'data:text/javascript;base64,'+source.toString('base64'))
     await page.getByRole('button',{name:'暂停'}).click()
@@ -113,13 +111,12 @@ test('win sequence follows the last move, persists across renders and replays on
   try {
     const page=await browser.newPage({reducedMotion:'no-preference'})
     await page.clock.install()
-    const source=await readFile(new URL('../client/index.js',import.meta.url))
     await page.evaluate(async url=>{
       const {mount}=await import(url)
       const moves=[[8,8],[9,8],[9,7],[10,7],[10,6],[11,6],[11,5],[12,5]].map(([x,y],i)=>({x,y,color:i%2?'white':'black'}))
       const state={phase:'playing',players:{black:{participantId:'a',displayName:'甲'},white:{participantId:'b',displayName:'乙'}},turn:'black',moves,lines:[],revision:10}
       mount(document.body,{appearance:{mode:'dark',colors:{}},context:{participantId:'viewer',members:[]},
-        onAppearanceChanged:()=>()=>{},onMembersChanged:()=>()=>{},room:async()=>({members:[]}),action:async()=>structuredClone(state)})
+        onAppearanceChanged:()=>()=>{},onHeaderClick:()=>()=>{},onMembersChanged:()=>()=>{},room:async()=>({members:[]}),action:async()=>structuredClone(state)})
       window.finish=()=>{
         state.moves.push({x:12,y:4,color:'black'})
         Object.assign(state,{phase:'finished',result:'black',turn:null,revision:11,lines:[{start:{x:8,y:8},end:{x:12,y:4}}]})
@@ -149,13 +146,12 @@ test('cards open around the board and only the live agent gets animated thinking
   try {
     const page=await browser.newPage({viewport:{width:1280,height:760},reducedMotion:'no-preference'})
     await page.clock.install()
-    const source=await readFile(new URL('../client/index.js',import.meta.url))
     await page.evaluate(async url=>{
       const {mount}=await import(url)
       const members=[{participantId:'a',displayName:'甲',type:'agent'},{participantId:'b',displayName:'乙',type:'human'}]
       const state={phase:'setup',players:{black:members[0],white:members[1]},moves:[],lines:[],revision:0}
       mount(document.body,{appearance:{mode:'dark',colors:{}},context:{participantId:'b',members},
-        onAppearanceChanged:()=>()=>{},onMembersChanged:()=>()=>{},room:async()=>({members}),
+        onAppearanceChanged:()=>()=>{},onHeaderClick:()=>()=>{},onMembersChanged:()=>()=>{},room:async()=>({members}),
         action:async name=>{
           if (name==='gomoku_start') Object.assign(state,{phase:'playing',turn:'black',revision:1})
           return structuredClone(state)

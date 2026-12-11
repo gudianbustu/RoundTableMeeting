@@ -170,6 +170,23 @@ try {
       if (mode.split('-')[i] === 'human') await card.getByText('自己入场').click()
       else await card.getByRole('combobox').selectOption(agents[mode==='agent-agent'?i:0].participantId)
     }
+    const toggle=pages[2].locator('.workspace-members-toggle')
+    const list=observer.getByRole('complementary',{name:'成员'})
+    await toggle.click()
+    await expect(list).toBeVisible()
+    await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^黑方$/})).toHaveCount(1)
+    await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^白方$/})).toHaveCount(1)
+    await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^观战$/})).not.toHaveCount(0)
+    await expect(list.getByRole('tab')).toHaveCount(0)
+    await expect(list.getByText('我',{exact:true})).toBeVisible()
+    await expect(list.getByText('创建者',{exact:true})).toBeVisible()
+    await list.getByRole('button',{name:'退出会议',exact:true}).click()
+    const leaveDialog=pages[2].getByRole('dialog',{name:'退出会议'})
+    await expect(leaveDialog).toBeVisible()
+    await leaveDialog.getByRole('button',{name:/取\s*消/}).click()
+    await expect(leaveDialog).toBeHidden()
+    await toggle.click()
+    await expect(list).toHaveCount(0)
     if (mode === 'human-agent') {
       await expect(black.getByRole('button',{name:'开始对局'})).toBeEnabled()
       await expect(observer.getByRole('button',{name:'开始对局'})).toBeEnabled()
@@ -241,6 +258,13 @@ try {
       assert.equal(setup.phase,'setup')
       assert.equal(setup.revision,final.revision+1)
       assert.deepEqual(setup.moves,[])
+    }
+    if (mode === 'human-human') {
+      await toggle.click()
+      await list.getByRole('button',{name:'退出会议',exact:true}).click()
+      await leaveDialog.getByRole('button',{name:'确认退出'}).click()
+      await expect(list).toHaveCount(0)
+      assert.equal((await api(viewer,'/api/meetings/'+room)).membershipState,'left')
     }
     console.log(mode+' passed')
     await Promise.all(pages.map(p=>p.close()))

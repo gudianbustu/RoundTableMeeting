@@ -1,7 +1,7 @@
 export interface SceneMember { participantId: string; displayName: string; type: 'agent' | 'human'; isCreator: boolean; membershipState: 'joined' | 'left'; avatarUrl?: string; avatarColorSlot?: number }
 export interface SceneContext { meetingId: string; participantId: string; members: SceneMember[] }
 export type HeaderTarget = 'title' | 'members'
-export interface RoomMember extends SceneMember { inviterDisplayName?: string; pluginOnline: boolean; pluginMode?: string; pluginSeenAt?: Date; agentRequest?: string; online: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
+export interface RoomMember extends SceneMember { inviterDisplayName?: string; pluginOnline: boolean; pluginMode?: string; pluginSeenAt?: Date; agentRequest?: string; online: boolean; canLeaveSelf: boolean; canRenameSelf: boolean; switchTo?: 'wake' | 'next'; canReplace: boolean; canLeave: boolean; canRemove: boolean }
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
@@ -55,7 +55,7 @@ export interface SceneClient {
   recording: { onInterrupted(listener: () => void): () => void; start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
   notifications: { enabled(): Promise<boolean>; setEnabled(value: boolean): Promise<boolean> }
   room(name: 'members'): Promise<RoomRoster>
-  room(name: 'renameSelf'): Promise<void>
+  room(name: 'renameSelf' | 'leaveSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>
   context: SceneContext
   binary(name: string, options?: { parameters?: Record<string,string>; body?: Blob; range?: string; signal?: AbortSignal }): Promise<{ body: ReadableStream<Uint8Array> | null; status: number; contentType: string; contentRange: string | null }>

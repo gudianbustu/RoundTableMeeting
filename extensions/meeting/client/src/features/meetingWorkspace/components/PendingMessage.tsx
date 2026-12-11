@@ -1,4 +1,4 @@
-import { AvatarImage } from '@/features/avatars/AvatarImage'
+import { AvatarImage } from '../../../../../../../Client/roundtable-scene-ui/AvatarImage'
 import { MessageBody } from './MessageBody'
 import { useState } from 'react'
 import { Button, Popover, Tag, Typography } from 'antd'

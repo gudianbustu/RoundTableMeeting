@@ -1,4 +1,3 @@
-.rt-avatar-image { display: block; min-width: 0; min-height: 0; contain: size; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .rt-avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 8px; padding: 3px; }
 .rt-avatar-cell { position: relative; min-width: 0; width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: var(--rt-subtle); }
 label.rt-avatar-cell { cursor: pointer; }
@@ -22,8 +21,6 @@ label.rt-avatar-cell { cursor: pointer; }
 .rt-avatar-scroll section + section { margin-top: 10px; }
 .rt-avatar-scroll h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
 
-.rt-meeting-avatar { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; padding: 2px; border-radius: 50%; position: relative; }
-.rt-member-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; }
 .chat-author-avatar:has(.rt-meeting-avatar) { border-radius: 50%; background: transparent; }
 
 .authenticated-shell:has(.rt-avatar-library) { padding: 0; }
@@ -64,8 +61,7 @@ label.rt-avatar-cell { cursor: pointer; }
   .library-avatars { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); }
   .library-heading .ant-btn { flex-shrink: 0; }
 }
-.account-avatar, .workspace-member-faces i,
-.rt-meeting-avatar {
+.account-avatar, .workspace-member-faces i {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
 }

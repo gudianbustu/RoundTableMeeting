@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ParticipantList } from './ParticipantList'
+import { ParticipantList } from '../../../../../../../Client/roundtable-scene-ui/ParticipantList'
 const agent = { participantId: 'worker', displayName: 'Worker', type: 'agent' as const, isCurrentUser: false, isCreator: false }
 afterEach(cleanup)
 it('uses presence for online grouping without exposing retired task activity', () => {

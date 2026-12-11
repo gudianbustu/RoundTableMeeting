@@ -30,7 +30,7 @@ async function request(url: string, options?: RequestInit) {
 
 const sessionValues = new Map<string, string>()
 
-function SceneFrame({ base, id, generation, context, frameRef }: { frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; context: SceneContext }) {
+function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }: { onLeaveMeeting: () => void; frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; context: SceneContext }) {
   const { palette, mode, colors } = useAppearance()
   const [visible, setVisible] = useState(false)
   const navigate = useNavigate()
@@ -269,6 +269,7 @@ function SceneFrame({ base, id, generation, context, frameRef }: { frameRef: Ref
                 participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, membershipState: m.membershipState ?? 'joined', online: m.membershipState !== 'left' && online.members.includes(m.participantId),
                 inviterDisplayName: m.inviterDisplayName, pluginOnline: m.membershipState !== 'left' && online.plugins.includes(m.participantId), pluginMode: m.pluginMode, pluginSeenAt: m.pluginSeenAt, agentRequest: m.agentRequest,
                 avatarUrl: m.avatarUrl, avatarColorSlot: m.avatarColorSlot,
+                canLeaveSelf: m.isCurrentUser && details.canLeave === true,
                 canRenameSelf: m.membershipState !== 'left' && m.isCurrentUser && m.type === 'human',
                 switchTo: m.membershipState !== 'left' && m.canManageAgent && !m.agentRequest && online.plugins.includes(m.participantId)
                   ? (m.pluginMode === 'wake' ? 'next' : m.pluginMode === 'next' ? 'wake' : undefined) : undefined,
@@ -284,6 +285,10 @@ function SceneFrame({ base, id, generation, context, frameRef }: { frameRef: Ref
               const prompt = buildAgentInvitePrompt(new URL('mcp',details.publicSiteUrl ?? location.origin).href,ticket,language)
               modal.info({ title: '顶替离线 Agent', content: <textarea aria-label="顶替提示词" readOnly value={prompt} style={{width:'100%'}} rows={5}/>,
                 okText: '复制顶替提示词', onOk: () => copyText(prompt) })
+            } else if (data.name === 'leaveSelf') {
+              const details = await getMeetingDetails(room)
+              if (!details.canLeave || port.current !== channel.port1 || !frameRef.current) throw Error('当前无法退出会议。')
+              onLeaveMeeting()
             } else if (data.name === 'renameSelf') {
               const details = await getMeetingDetails(room)
               if (!details.currentParticipant) throw Error('当前成员不存在。')
@@ -341,7 +346,7 @@ function SceneFrame({ base, id, generation, context, frameRef }: { frameRef: Ref
     }} /></>
 }
 
-export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: MeetingDetails; selectorSlot: HTMLElement | null }) {
+export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { onLeaveMeeting: () => void; meeting: MeetingDetails; selectorSlot: HTMLElement | null }) {
   const base = `/api/rooms/${meeting.meetingId}/scene`
   const [status, setStatus] = useState<Status>()
   const [error, setError] = useState('')
@@ -398,6 +403,6 @@ export function RoomSceneWorkspace({ meeting, selectorSlot }: { meeting: Meeting
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
       className="workspace-scene-selector" onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
     {error && <FeedbackNotice type="error" title={error} />}
-    {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} base={base} id={displayed.id} generation={displayed.generation} context={context} />}
+    {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} onLeaveMeeting={onLeaveMeeting} base={base} id={displayed.id} generation={displayed.generation} context={context} />}
   </>
 }

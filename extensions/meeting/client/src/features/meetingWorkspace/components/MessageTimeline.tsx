@@ -1,4 +1,4 @@
-import { AvatarImage } from '@/features/avatars/AvatarImage'
+import { AvatarImage } from '../../../../../../../Client/roundtable-scene-ui/AvatarImage'
 import { ReadingPane } from './ReadingPane'
 import './WorkspaceMessages.css'
 import { RobotOutlined, InfoCircleOutlined, DownOutlined, UpOutlined, ReadOutlined, ExpandOutlined } from '@ant-design/icons'
