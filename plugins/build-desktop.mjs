@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const output=join(root,'.local','desktop-plugins');
+const output=process.env.ROUNDTABLE_PLUGIN_OUTPUT || join(root,'.local','desktop-plugins');
 const codex=join(root,'plugins','Codex','roundtable-meeting');
 async function write(path,data) { await writeFile(path,data.replace(/\r?\n/g,'\r\n')); }
 for(const target of ['DSH','ZCode','Antigravity']) {

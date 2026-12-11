@@ -49,8 +49,8 @@ describe('PluginsPage', () => {
     const commands = {
       Codex: 'codex plugin add roundtable-meeting@roundtable-market',
       ZCode: 'roundtable-meeting@roundtable-desktop',
-      'DeepSeek Harness': '.local/desktop-plugins/DSH/roundtable-meeting',
-      Orca: 'orca plugin install .local/desktop-plugins/Orca/roundtable-meeting',
+      'DeepSeek Harness': 'local-dsh-roundtable-meeting-0.1.7.tgz',
+      Orca: 'orca plugin install ./roundtable-orca/node_modules/roundtable-orca',
     }
     for (const [host, command] of Object.entries(commands)) {
       fireEvent.click(within(guidePicker).getByRole('button', { name: new RegExp(host) }))

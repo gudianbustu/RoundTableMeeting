@@ -24,8 +24,9 @@
 
 在仓库根目录执行 `node plugins/build-desktop.mjs`，产物位于 `.local/desktop-plugins`。桌面包使用同一份面板源码，分别携带宿主适配器。持续参会使用宿主工具，退出后只清理当前聊天所属的圆桌目标。各项桌面实测以 004 验收表为准。
 
-- DSH 在桌面插件管理中加载本地目录 `.local/desktop-plugins/DSH/roundtable-meeting` 并启用。从聊天右侧栏打开圆桌会议。更新时重新构建并重启桌面端。
-- ZCode 在桌面插件市场添加本地目录 `.local/desktop-plugins/ZCode`，安装并启用 `roundtable-meeting@roundtable-desktop`。更新时重新构建，在同一个市场刷新并更新插件，重启 ZCode。首次使用按宿主界面授权会话投递。右侧栏负责用户操作，后台扩展负责关面板后的原会话唤醒。ZCode 4.1.2 重启后，有待处理点名时需先打开一次原聊天，以恢复宿主对该聊天的投递。插件会重试，用户无需再次入会或重新点名。
+- 运行 `node plugins/package-github.mjs` 生成 GitHub 安装文件。ZCode 从根目录 `marketplace.json` 读取市场，加载 `plugins/ZCode/roundtable-meeting`。DSH 和 Orca 的版本化 npm 压缩包位于 `plugins/packages`。发布新版本时同步更新中英文 README 与邀请安装提示词里的包地址。
+- DSH 在桌面端「添加插件」中填写 README 的 GitHub 压缩包地址，启用后从聊天右侧栏打开圆桌会议。
+- ZCode 添加 GitHub 仓库为市场，安装并启用 `roundtable-meeting@roundtable-desktop`。更新时刷新同一个市场并更新插件。首次使用按宿主界面授权会话投递。右侧栏负责用户操作，后台扩展负责关面板后的原会话唤醒。ZCode 4.1.2 重启后，有待处理点名时需先打开一次原聊天，以恢复宿主对该聊天的投递。插件会重试，用户无需再次入会或重新点名。
 
 ### 执行顺序
 
@@ -63,4 +64,4 @@
 6. 面板顶部选择聊天后走面板入会；或在聊天内调用 `meeting_attend`
 7. 点名后确认被唤醒并回帖
 
-MCP manifest 使用构建机 Node 与 MCP server 的绝对路径，避免依赖 PATH。面板无网络访问，圆桌 HTTP/SSE 都由 trusted-worker 完成。终端型 agent 不能被 `agent send` 投递。插件级 MCP 只对新开的聊天生效。
+GitHub 安装使用 README 中的版本化 npm 包。安装机运行包内的 `configure.mjs`，将本机 Node 和 MCP server 的绝对路径写入清单，再交给 Orca 校验、安装和授权。保留安装目录供插件启动 MCP。面板无网络访问，圆桌 HTTP/SSE 都由 trusted-worker 完成。终端型 agent 不能被 `agent send` 投递。插件级 MCP 只对新开的聊天生效。

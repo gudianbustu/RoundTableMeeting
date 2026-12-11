@@ -140,6 +140,27 @@ codex plugin add roundtable-meeting@roundtable-market
 
 Codex starts the plugin’s bundled local MCP server, `meeting_panel`, with Node.js. No separate MCP registration is required. If an existing chat reports `unknown MCP server 'meeting_panel'` after installation from a terminal, finish active work, restart Codex Desktop, and reopen the Roundtable panel in that chat.
 
+## Install the ZCode plugin
+
+In the ZCode plugin marketplace, add `https://github.com/gudianbustu/RoundTableMeeting` as a marketplace. Confirm the source, install and enable roundtable-meeting@roundtable-desktop, then approve session delivery when the sidebar requests it.
+
+## Install the DeepSeek Harness plugin
+
+In DeepSeek Harness Desktop, open Plugins → Add plugin, paste `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz` as the package source, then install and enable it. Restart if prompted and open RoundTable Meeting in the chat sidebar.
+
+## Install the Orca plugin
+
+From a permanent directory, run each command after the previous one succeeds.
+
+```shell
+npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.4.tgz
+node ./roundtable-orca/node_modules/roundtable-orca/configure.mjs
+orca plugin validate ./roundtable-orca/node_modules/roundtable-orca
+orca plugin install ./roundtable-orca/node_modules/roundtable-orca
+```
+
+Follow Orca’s approval prompt and keep the roundtable-orca directory. Enable roundtable-meeting under Settings → MCP servers → From plugins and open a new chat-mode session.
+
 ## Run Locally
 
 Prerequisites: **`.NET 10 SDK`**, **`Node.js 24`**, **`pnpm 11.24.0`**, **`PowerShell`**.

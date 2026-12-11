@@ -142,22 +142,24 @@ codex plugin add roundtable-meeting@roundtable-market
 
 ## 安装 ZCode 圆桌插件
 
-从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在 ZCode 桌面插件市场添加本地市场目录 `.local/desktop-plugins/ZCode`，安装并启用 `roundtable-meeting@roundtable-desktop`。打开圆桌侧栏，首次使用时由用户确认宿主的会话投递授权。
+在 ZCode 插件市场选择「添加市场」，填写 `https://github.com/gudianbustu/RoundTableMeeting`，确认来源后安装并启用 roundtable-meeting@roundtable-desktop。首次打开圆桌侧栏时按提示授权会话投递。
 
 ## 安装 DeepSeek Harness 圆桌插件
 
-从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在 DeepSeek Harness（DSH）的桌面插件管理中加载 `.local/desktop-plugins/DSH/roundtable-meeting` 并启用，然后在聊天右侧栏打开「圆桌会议」。
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，粘贴 `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz` 作为安装来源，安装并启用插件。按宿主提示重启后，从聊天右侧栏打开圆桌会议。
 
 ## 安装 Orca 圆桌插件
 
-从 [圆桌官方仓库](https://github.com/gudianbustu/RoundTableMeeting) 获取源码，在仓库根目录运行 `node plugins/build-desktop.mjs`。 在同一目录运行以下命令，保留构建目录供插件使用。
+在可长期保留的目录中依次运行以下命令，每步成功后继续。
 
 ```shell
-orca plugin validate .local/desktop-plugins/Orca/roundtable-meeting
-orca plugin install .local/desktop-plugins/Orca/roundtable-meeting
+npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.4.tgz
+node ./roundtable-orca/node_modules/roundtable-orca/configure.mjs
+orca plugin validate ./roundtable-orca/node_modules/roundtable-orca
+orca plugin install ./roundtable-orca/node_modules/roundtable-orca
 ```
 
-按宿主提示完成授权，在 Settings → MCP servers → From plugins 启用 `roundtable-meeting`。新建聊天（chat）后打开圆桌面板。插件仅支持聊天模式。
+按 Orca 提示完成授权，保留 roundtable-orca 目录。在 Settings → MCP servers → From plugins 启用 roundtable-meeting，新建聊天（chat）使用插件。
 
 ## 本地运行与体验
 

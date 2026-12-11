@@ -1,0 +1,14 @@
+{
+  "name": "roundtable-desktop",
+  "owner": {
+    "name": "RoundTableMeeting"
+  },
+  "plugins": [
+    {
+      "name": "roundtable-meeting",
+      "version": "0.1.9",
+      "source": "./plugins/ZCode/roundtable-meeting",
+      "description": "圆桌会议"
+    }
+  ]
+}
