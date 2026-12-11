@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Configuration = 'Debug', [string]$Destination, [string]$SdkPackages, [switch]$Test)
+param([string]$Configuration = 'Debug', [string]$Destination, [string]$SdkPackages, [switch]$Test, [string]$Platform = 'all')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -14,7 +14,11 @@ $restore = Join-Path $SdkPackages "restore/$hash"
 if ($Test) {
     dotnet test (Join-Path $PSScriptRoot 'server/Doudizhu.Tests') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages"
 }
-dotnet publish (Join-Path $PSScriptRoot 'server/Doudizhu.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
+$runtimeArguments = @()
+if ($Platform -ne 'all') {
+    $runtimeArguments = @('--runtime', $Platform, '--self-contained', 'false')
+}
+dotnet publish (Join-Path $PSScriptRoot 'server/Doudizhu.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server') @runtimeArguments
 $chat = Join-Path $repo 'sdk/client/room-chat'
 Push-Location $chat
 try { pnpm install --frozen-lockfile } finally { Pop-Location }

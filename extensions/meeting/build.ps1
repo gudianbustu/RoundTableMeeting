@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Destination,
     [string]$Configuration = 'Debug',
-    [string]$SdkPackages = (Join-Path $PSScriptRoot '../../.local/scene-packages')
+    [string]$SdkPackages = (Join-Path $PSScriptRoot '../../.local/scene-packages'),
+    [string]$Platform = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +19,11 @@ try {
 
 $sdkHash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.0.1.nupkg')).Hash
 $restore = Join-Path $SdkPackages "restore/$sdkHash"
-dotnet publish (Join-Path $PSScriptRoot 'server/Meeting.Scene.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
+$runtimeArguments = @()
+if ($Platform -ne 'all') {
+    $runtimeArguments = @('--runtime', $Platform, '--self-contained', 'false')
+}
+dotnet publish (Join-Path $PSScriptRoot 'server/Meeting.Scene.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server') @runtimeArguments
 $assets = New-Item -ItemType Directory -Force (Join-Path $Destination 'client')
 Copy-Item (Join-Path $client 'dist/index.js') $assets -Force
 Copy-Item (Join-Path $client 'dist/assets') $assets -Recurse -Force
