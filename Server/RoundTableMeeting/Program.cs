@@ -105,6 +105,7 @@ try
     app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<SceneScriptResponse>() is not null,
         branch => branch.UseResponseCompression());
     app.UseDefaultFiles();
+    app.UseMiddleware<PrecompressedAssetMiddleware>();
     app.UseStaticFiles();
     app.UseMiddleware<SensitiveResponseHeadersMiddleware>();
     app.UseMiddleware<OriginValidationMiddleware>();
