@@ -52,6 +52,8 @@ public sealed class AgentActivityTracker
     private readonly Dictionary<(Guid MeetingId, Guid ParticipantId), Entry> entries = new();
     private readonly Dictionary<(Guid MeetingId, Guid ParticipantId), long> lastPublicRevisions = new();
     private readonly Dictionary<(Guid MeetingId, Guid ParticipantId), Dictionary<Guid, long>> lastPrivatePeerRevisions = new();
+    internal event Action? DeadlineChanged;
+    internal DateTimeOffset? NextExpiry { get { lock (sync) return entries.Values.Min(e => e.ExpiresAtUtc); } }
     private readonly object sync = new();
     private readonly HashSet<(Guid MeetingId, Guid ParticipantId)> suppressedTerminationOffline = new();
     private long revisionSequence;
@@ -246,6 +248,7 @@ public sealed class AgentActivityTracker
                 entry.ActivityText = NormalizeActivityNote(activityNote, defaultText);
                 entry.ChangedAt = now;
                 entry.ExpiresAtUtc = now + DefaultWorkingTtl;
+                DeadlineChanged?.Invoke();
                 entry.Revision = NextRevision();
                 if (preservePrivate && entry.PeerParticipantId is Guid peerId)
                 {

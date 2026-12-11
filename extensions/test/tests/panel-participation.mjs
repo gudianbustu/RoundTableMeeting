@@ -31,10 +31,13 @@ async function exercise(mode) {
   assert.ok(scenes.items.some(scene=>scene.id==='test'))
   const {meetingId}=await panel('create',{name:'Panel '+mode,requestId:randomUUID(),sceneId:'test'})
   const request=await panel('join',{meetingId,identity:view.identity})
+  const beforeJoin = await panel('overview')
+  const joinedSignal = workspaceAction(thread, 'wait_state', {version:beforeJoin.changeVersion, watchId:randomUUID()}, AbortSignal.timeout(12000))
   const joined=await panel('confirm_join',request)
+  assert.notEqual((await joinedSignal).version, beforeJoin.changeVersion)
   assert.equal(joined.state,'joined')
   assert.equal(joined.mode,mode)
-  assert.match(joined.guide,/meeting_panel\.scene_tools.*meeting_panel\.scene_call/)
+  assert.match(joined.guide,/meeting_panel\.scene_tools.*\bscene_call\b/)
   const replay=await panel('confirm_join',request)
   assert.equal(replay.room,joined.room)
   assert.equal(replay.participantId,joined.participantId)
@@ -49,7 +52,7 @@ async function exercise(mode) {
   const welcome=await receive()
   assert.equal(welcome.purpose,'Notification')
   assert.equal(welcome.room,joined.room)
-  assert.match(welcome.afterHandling,/meeting_panel\.scene_tools.*meeting_panel\.scene_call/)
+  assert.match(welcome.afterHandling,/meeting_panel\.scene_tools.*\bscene_call\b/)
   const rename = {room:welcome.room,displayName:'小圆桌'}
   await assert.rejects(act(randomUUID(),'rename_self',rename),/当前聊天没有此会议绑定/)
   assert.deepEqual(await act(thread,'rename_self',rename),{status:'renamed'})
@@ -75,7 +78,11 @@ async function exercise(mode) {
   assert.equal(result.value,5)
   await owner(route+'/increment',{operationId:randomUUID(),recipient:joined.participantId})
   assert.equal((await nextEvent()).purpose,'Notification')
+  const beforeLeave = await panel('overview')
+  const leftSignal = workspaceAction(thread, 'wait_state', {version:beforeLeave.changeVersion, watchId:randomUUID()}, AbortSignal.timeout(12000))
   await panel('leave',{bindingId:joined.room})
+  await leftSignal
+  assert.ok(!(await panel('overview')).meeting)
 }
 try {
   await exercise('wake')

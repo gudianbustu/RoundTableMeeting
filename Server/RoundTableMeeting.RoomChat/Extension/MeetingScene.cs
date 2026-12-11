@@ -9,8 +9,11 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace RoundTableMeeting.RoomChat.Extension;
 
-public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource, ISceneBinaryExtension
+public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource, ISceneBinaryExtension, ISceneOutboxNotifications
 {
+    /// <inheritdoc/>
+    public event Action? OutboxChanged;
+
     private MeetingDatabase database = null!;
     public IReadOnlyList<SceneTool> Tools { get; } = [new("reply", "回复发给自己的会议点名待办。",
         JsonSerializer.SerializeToElement(new { type = "object", properties = new {
@@ -327,6 +330,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             db.SaveChanges();
             transaction.Commit();
             uncommittedFile = null;
+            OutboxChanged?.Invoke();
             foreach (var piece in pieces) files.Delete(context.Room, piece.StorageKey);
         }
         finally
@@ -402,7 +406,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         db.Set<MeetingDiscussionChange>().Where(c => c.MeetingId == room).OrderByDescending(c => c.Sequence)
             .Select(c => c.FreeDiscussion).FirstOrDefault();
 
-    private static object Discussion(MeetingSceneDbContext db, SceneContext context, string action, JsonElement input)
+    private object Discussion(MeetingSceneDbContext db, SceneContext context, string action, JsonElement input)
     {
         if (action == "discussion") return new { mode = FreeDiscussion(db, context.Room) ? "free" : "directed" };
         if (!context.IsCreator) throw new ArgumentException("只有房主可以切换讨论模式。");
@@ -421,6 +425,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             db.SaveChanges();
         }
         tx.Commit();
+        OutboxChanged?.Invoke();
         return new { mode };
     }
 
@@ -482,6 +487,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             foreach (var (recipient, epoch) in notice.Agents)
                 welcomeDb.Add(new MeetingWelcome { Room = notice.Room, Generation = notice.Generation, Recipient = recipient, Epoch = epoch });
             welcomeDb.SaveChanges();
+            OutboxChanged?.Invoke();
             return;
         }
         if (notice.Kind != "roomDeleted") return;

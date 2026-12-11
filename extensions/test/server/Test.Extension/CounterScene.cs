@@ -5,8 +5,11 @@ using System.Text.Json;
 
 namespace Test.Extension;
 
-public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
+public sealed class CounterScene : ISceneExtension, ISceneWebEventSource, ISceneOutboxNotifications
 {
+    /// <inheritdoc/>
+    public event Action? OutboxChanged;
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SceneWebEvent> reminders = new();
     private CounterStore store = null!;
     public IReadOnlyList<SceneTool> Tools { get; } = [new("test_read","读取当前房间的计数",JsonSerializer.SerializeToElement(new { type="object", properties=new {}, additionalProperties=false })),
@@ -19,6 +22,7 @@ public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
         {
             var eventId = Guid.NewGuid();
             reminders[eventId] = SceneReminder.Create(eventId, context.Room, context.Generation, [context.Actor], "test.reminder", JsonSerializer.SerializeToElement(new { }));
+            OutboxChanged?.Invoke();
             return new { eventId };
         }
         if (action == "test_read") return new { value=store.Read(context.Room) };
@@ -26,6 +30,8 @@ public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
         {
             if (!context.Agents.TryGetValue(context.Actor,out var epoch)) throw new ArgumentException("需要收件 Agent 执行。");
             store.Apply(ReadId(input,"taskId"),context.Room,context.Generation,context.Actor,epoch);
+            context.MarkStateChanged();
+            OutboxChanged?.Invoke();
             return new { value=store.Read(context.Room) };
         }
         if (action is "add" or "assign")
@@ -37,13 +43,18 @@ public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
             long epoch = 0;
             if (action == "assign" && !context.Agents.TryGetValue(member,out epoch)) throw new ArgumentException("请选择在会 Agent。");
             store.AddOrAssign(operationId,context.Room,context.Generation,context.Actor,member,epoch,amount);
+            context.MarkStateChanged();
+            OutboxChanged?.Invoke();
             return new { value=store.Read(context.Room) };
         }
         if (action != "increment" || input.ValueKind != JsonValueKind.Object ||
             !input.TryGetProperty("operationId", out var operation) || operation.ValueKind != JsonValueKind.String || !operation.TryGetGuid(out var id) ||
             !input.TryGetProperty("recipient", out var target) || target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out var recipient))
             throw new ArgumentException("计数器动作或参数无效。");
-        return new { value=new CounterActions(store).Increment(id,context.Room,context.Generation,context.Actor,recipient,context.Agents) };
+        var valueAfter = new CounterActions(store).Increment(id,context.Room,context.Generation,context.Actor,recipient,context.Agents);
+        context.MarkStateChanged();
+        OutboxChanged?.Invoke();
+        return new { value=valueAfter };
     }
     private static Guid ReadId(JsonElement input, string key)
     {
@@ -54,7 +65,7 @@ public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
 
     public void Notify(SceneNotice notice)
     {
-        if (notice.Kind is "enter" or "memberJoined") store.Welcome(notice.Room,notice.Generation,notice.Agents);
+        if (notice.Kind is "enter" or "memberJoined") { store.Welcome(notice.Room,notice.Generation,notice.Agents); OutboxChanged?.Invoke(); }
         if (notice.Kind == "roomDeleted") store.Delete(notice.Room);
     }
     public IReadOnlyList<SceneDelivery> Pending() => store.Pending().Select(e =>

@@ -1,15 +1,40 @@
 import { panelWorkspace } from './workspace.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { host } from './host.mjs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
+import { EventEmitter, once } from 'node:events';
 
 const directory = host.directory;
 mkdirSync(directory, { recursive: true, mode: 0o700 });
+// The panel, MCP and wake worker can be separate processes sharing this directory.
+const marker = join(directory,'participation.changed');
+closeSync(openSync(marker,'a',0o600));
+const events = new EventEmitter();
+events.setMaxListeners(0);
+let stopped=false, scheduleTimer, renewalTimer, scheduledAt=Infinity;
+const panelWaits=new Map();
+const revision=()=>readFileSync(marker,'utf8');
+let lastRevision=revision();
+function publishRevision(value){
+  if(stopped || value===lastRevision)return;
+  lastRevision=value;
+  events.emit('changed');
+  scheduleAt(Date.now());
+}
+function changed(){
+  if(stopped)return;
+  const value=randomUUID();
+  writeFileSync(marker,value);
+  publishRevision(value);
+}
+const watcher=watch(marker,()=>{
+  const value=revision();
+  if(value)publishRevision(value);
+});
 const db = new DatabaseSync(join(directory, 'bindings.sqlite'));
 db.exec(`PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS bindings (
@@ -38,7 +63,7 @@ function registerOperation(bindingId, kind, ttl) {
   db.prepare('INSERT INTO binding_operations VALUES(?,?,?,?)').run(id,bindingId,kind,Date.now()+ttl);
   return id;
 }
-const finishOperation = id => db.prepare('DELETE FROM binding_operations WHERE id=?').run(id);
+function finishOperation(id){ db.prepare('DELETE FROM binding_operations WHERE id=?').run(id); changed(); }
 
 // A separate generation per next-mode interval also distinguishes a later rejoin.
 db.exec(`CREATE TABLE IF NOT EXISTS participation_goals(
@@ -50,9 +75,9 @@ function beginGoal(row) {
   db.prepare("INSERT OR IGNORE INTO participation_goals(token,binding,thread,phase) SELECT ?,id,thread,'prepare' FROM bindings WHERE id=?")
     .run(randomUUID(),row.id);
 }
-function retireGoal(id) {
+function retireGoal(id, notifyAt = 0) {
   db.prepare("DELETE FROM participation_goals WHERE binding=? AND phase='preserved'").run(id);
-  db.prepare("UPDATE participation_goals SET phase='closing',notify_at=0 WHERE binding=? AND phase IN ('prepare','owned')").run(id);
+  db.prepare("UPDATE participation_goals SET phase='closing',notify_at=? WHERE binding=? AND phase IN ('prepare','owned')").run(notifyAt,id);
 }
 function goalStep(thread, bindingId=null) {
   if (host.goals === false) return null;
@@ -102,6 +127,7 @@ function removeBinding(row) {
     db.exec('COMMIT');
   } catch(error){db.exec('ROLLBACK');throw error;}
   workers.get(row.id)?.abort();
+  changed();
 }
 async function request(row, operation, data = {}, signal = AbortSignal.timeout(30000)) {
   const response = await fetch(row.site + '/api/agent/plugin/' + operation, {
@@ -158,6 +184,7 @@ export async function attend(thread, link, mode = defaultMode()) {
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
+  changed();
   schedule();
   return admissionResult(thread, row.id);
 }
@@ -218,10 +245,11 @@ async function nextForChat(thread, signal) {
     const latest=db.prepare("SELECT token FROM participation_goals WHERE binding=? AND phase<>'closing'").get(row.id);
     if(latest && latest.token!==generation)return goalStep(thread) || {state:'mode_changed',guide:'模式已再次切换，调用 meeting_next() 获取当前状态。'};
     modes.run(row.id,'wake');
-    retireGoal(row.id);
+    retireGoal(row.id,Date.now()+5000);
+    changed();
     return goalStep(thread) || result;
   }
-  if(acceptedControl)modes.run(row.id,'next');
+  if(acceptedControl){modes.run(row.id,'next');changed();}
   if(result.state==='leave_requested')return leaveInstruction(row,result);
   if (result.state==='event') db.prepare('INSERT OR REPLACE INTO delivered VALUES(?,?)').run(row.id,result.eventId);
   return {...result,room:row.id,bindingId:row.id,afterHandling:result.sceneData ? '处理后调用 meeting_next() 继续等待。' : [host.sceneRoomGuide,'通知读完、任务执行成功后，调用 meeting_next() 确认上一条事件并继续等待，直到退会或切换模式。'].filter(Boolean).join(' ')};
@@ -231,14 +259,12 @@ async function waitForDelivery(row, eventId, callerSignal) {
   const id=registerOperation(row.id,'next',15000);
   const cancel=new AbortController();
   const signal=callerSignal ? AbortSignal.any([callerSignal,cancel.signal]) : cancel.signal;
-  let renewed=Date.now();
-  const watch=setInterval(()=>{
-    if(!binding(row.id))cancel.abort();
-    else if(Date.now()-renewed>=5000){
-      renewed=Date.now();
-      db.prepare('UPDATE binding_operations SET expires=? WHERE id=?').run(renewed+15000,id);
-    }
-  },100);
+  const checkBinding=()=>{ if (!binding(row.id)) cancel.abort(); };
+  events.on('changed',checkBinding);
+  checkBinding();
+  const renewal=setInterval(()=>{
+    db.prepare('UPDATE binding_operations SET expires=? WHERE id=?').run(Date.now()+15000,id);
+  },5000);
   try {
     let result, failure;
     try {
@@ -249,8 +275,14 @@ async function waitForDelivery(row, eventId, callerSignal) {
     }
     callerSignal?.throwIfAborted();
     // An in-flight delivery or a broken stream can precede the panel's leave receipt.
-    while(binding(row.id) && db.prepare("SELECT 1 FROM binding_operations WHERE binding=? AND kind='leave' AND expires>?").get(row.id,Date.now()))
-      await delay(50,undefined,{signal:callerSignal});
+    while(binding(row.id)){
+      const leave=db.prepare("SELECT MAX(expires) AS deadline FROM binding_operations WHERE binding=? AND kind='leave' AND expires>?").get(row.id,Date.now());
+      if(!leave.deadline)break;
+      const deadline=AbortSignal.timeout(Math.max(0,leave.deadline-Date.now()));
+      const signal=callerSignal ? AbortSignal.any([callerSignal,deadline]) : deadline;
+      try { await once(events,'changed',{signal}); }
+      catch(error){ if(!deadline.aborted || callerSignal?.aborted)throw error; }
+    }
     if(binding(row.id)){
       if(failure)throw failure;
       return result;
@@ -261,7 +293,8 @@ async function waitForDelivery(row, eventId, callerSignal) {
       ? '本场已退会。'+closing.guide+' 完成后结束本轮。'
       : '本场已退会，结束本轮。'};
   } finally {
-    clearInterval(watch);
+    clearInterval(renewal);
+    events.off('changed',checkBinding);
     finishOperation(id);
   }
 }
@@ -313,7 +346,10 @@ async function listen(row, controller) {
       const current = binding(row.id);
       if (current?.owner !== owner || controller.signal.aborted) return;
       if (event.state === 'mode') {
-        db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,event.mode);
+        if(db.prepare('SELECT mode FROM binding_modes WHERE binding=?').get(row.id)?.mode!==event.mode){
+          db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,event.mode);
+          changed();
+        }
         continue;
       }
       if (event.state === 'control') {
@@ -326,7 +362,8 @@ async function listen(row, controller) {
           if(status.mode==='wake'){
             db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,'wake');
             db.prepare("DELETE FROM notices WHERE binding=? AND kind='next'").run(row.id);
-            retireGoal(row.id);
+            retireGoal(row.id,Date.now()+5000);
+            changed();
           }
         } else if (event.purpose === 'next' && current.accepted !== event.eventId) {
           db.prepare('INSERT OR IGNORE INTO notices VALUES(?,?,?)').run(row.id,event.eventId,'next');
@@ -351,8 +388,19 @@ async function listen(row, controller) {
   }
 }
 
+function scheduleAt(at){
+  if(stopped || host.listen===false || at>=scheduledAt)return;
+  clearTimeout(scheduleTimer);
+  scheduledAt=at;
+  scheduleTimer=setTimeout(()=>{scheduledAt=Infinity;schedule();},Math.max(0,at-Date.now()));
+}
+function renewOwned(){
+  if(stopped || !workers.size){renewalTimer=undefined;return;}
+  db.prepare('UPDATE bindings SET lease=? WHERE owner=?').run(Date.now()+45000,owner);
+  renewalTimer=setTimeout(renewOwned,5000);
+}
 function schedule() {
-  if(host.listen === false)return;
+  if(stopped || host.listen === false)return;
   db.prepare('DELETE FROM binding_operations WHERE expires<=?').run(Date.now());
   for(const goal of db.prepare("SELECT token,thread,binding FROM participation_goals WHERE phase='closing' AND notify_at<=?").all(Date.now())){
     const closing=goalStep(goal.thread,goal.binding);
@@ -361,30 +409,68 @@ function schedule() {
       AND (EXISTS (SELECT 1 FROM bindings WHERE id=participation_goals.binding)
         OR NOT EXISTS (SELECT 1 FROM binding_operations WHERE binding=participation_goals.binding AND kind='next' AND expires>?))`)
       .run(Date.now()+45000,goal.token,Date.now(),Date.now());
+    if(claim.changes)scheduleAt(Date.now()+45000);
     if(claim.changes)host.deliver(goal.thread,'圆桌参会已变更，请调用 meeting_goal_status，按当前指引处理本聊天的目标。')
       .then(()=>db.prepare('UPDATE participation_goals SET notify_at=? WHERE token=?').run(Number.MAX_SAFE_INTEGER,goal.token))
       .catch(()=>console.error('圆桌目标收尾通知投递失败，将重试'));
   }
-  for (const row of db.prepare('SELECT * FROM bindings WHERE room IS NOT NULL').all()) {
+  const rows=db.prepare('SELECT * FROM bindings WHERE room IS NOT NULL').all();
+  const assigned=new Set(rows.filter(row=>row.owner===owner).map(row=>row.id));
+  for(const [id,worker] of workers)if(!assigned.has(id))worker.abort();
+  for (const row of rows) {
     const now = Date.now();
+    if(workers.has(row.id) && row.owner===owner)continue;
     const claim = db.prepare('UPDATE bindings SET owner=?,lease=? WHERE id=? AND (owner=? OR lease<? OR owner IS NULL)')
       .run(owner,now+45000,row.id,owner,now);
-    if (!claim.changes) {workers.get(row.id)?.abort(); continue;}
+    if (!claim.changes) {workers.get(row.id)?.abort(); scheduleAt(row.lease+1); continue;}
     if (workers.has(row.id)) continue;
     const controller = new AbortController();
     workers.set(row.id,controller);
     listen(row,controller).catch(error=>{
       if (error.status===410 && binding(row.id)?.owner===owner) removeBinding(row);
       else if (!controller.signal.aborted) console.error('圆桌事件订阅暂时不可用，将重新连接');
-    }).finally(()=>{controller.abort();workers.delete(row.id);});
+    }).finally(()=>{controller.abort();workers.delete(row.id);scheduleAt(Date.now()+5000);});
   }
-}
-const timer=setInterval(schedule,5000);
-schedule();
-export function shutdown(){
-  clearInterval(timer);
-  for(const controller of workers.values()) controller.abort();
-  db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner);
+  if(workers.size && !renewalTimer)renewalTimer=setTimeout(renewOwned,5000);
+  const closing=db.prepare("SELECT MIN(notify_at) AS due FROM participation_goals WHERE phase='closing' AND notify_at>? AND notify_at<?").get(Date.now(),Number.MAX_SAFE_INTEGER);
+  if(closing.due)scheduleAt(closing.due);
+  const op=db.prepare("SELECT MIN(expires) AS due FROM binding_operations").get();
+  if(op.due)scheduleAt(op.due);
 }
 
-export const workspaceAction=panelWorkspace(db,{attend,act,overview,defaultMode,admissionResult,stableChatId:host.stableChatId,canStartConversation:host.canStartConversation});
+schedule();
+export function shutdown(){
+  stopped=true;
+  clearTimeout(scheduleTimer);
+  clearTimeout(renewalTimer);
+  watcher.close();
+  for(const pending of panelWaits.values())pending.abort();
+  events.emit('changed');
+  for(const controller of workers.values()) controller.abort();
+  if(db.prepare('UPDATE bindings SET owner=NULL,lease=0 WHERE owner=?').run(owner).changes)writeFileSync(marker,randomUUID());
+}
+
+const workspace=panelWorkspace(db,{attend,act,overview,defaultMode,admissionResult,stableChatId:host.stableChatId,canStartConversation:host.canStartConversation});
+
+export async function workspaceAction(thread,op,data={},signal){
+  const key=(data.draftId || thread)+'/'+data.watchId;
+  if(op==='stop_wait'){
+    panelWaits.get(key)?.abort();
+    return {};
+  }
+  if(op==='wait_state'){
+    const controller=new AbortController();
+    panelWaits.get(key)?.abort();
+    panelWaits.set(key,controller);
+    try{
+      const value=revision();
+      if(value!==data.version)return {version:value};
+      await once(events,'changed',{signal:signal?AbortSignal.any([controller.signal,signal]):controller.signal});
+      return {version:revision()};
+    }finally{if(panelWaits.get(key)===controller)panelWaits.delete(key);}
+  }
+  const version=revision();
+  const result=await workspace(thread,op,data);
+  if(op==='confirm_join')changed();
+  return op==='overview'?{...result,changeVersion:version}:result;
+}

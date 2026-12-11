@@ -29,11 +29,32 @@ public sealed partial class PublicAvatarLibrary(IOptions<SqliteDatabaseOptions> 
         try
         {
             // Hosts sharing the same data directory must serialize catalogue and reference changes.
-            var timer = Stopwatch.StartNew();
-            while (handle is null)
+            var path = Path.Combine(Root, ".lock");
+            FileStream OpenLock() => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            try { handle = OpenLock(); }
+            catch (IOException)
             {
-                try { handle = File.Open(Path.Combine(Root, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-                catch (IOException) when (timer.Elapsed < TimeSpan.FromSeconds(10)) { await Task.Delay(40, ct); }
+                var timer = Stopwatch.StartNew();
+                using var watcher = new FileSystemWatcher(Root, ".lock") { NotifyFilter = NotifyFilters.FileName };
+                var released = new ChangeSignal();
+                watcher.Deleted += (_, _) => released.Notify();
+                watcher.Error += (_, _) => released.Notify();
+                watcher.EnableRaisingEvents = true;
+                // Recheck after subscribing so a release during watcher setup cannot be missed.
+                while (handle is null)
+                {
+                    var next = released.Next;
+                    try { handle = OpenLock(); }
+                    catch (IOException) when (timer.Elapsed < TimeSpan.FromSeconds(10))
+                    {
+                        var remaining = TimeSpan.FromSeconds(10) - timer.Elapsed;
+                        if (remaining > TimeSpan.Zero)
+                        {
+                            try { await next.WaitAsync(remaining, ct); }
+                            catch (TimeoutException) { }
+                        }
+                    }
+                }
             }
             FinishRename();
             return new Lease(gate, handle);

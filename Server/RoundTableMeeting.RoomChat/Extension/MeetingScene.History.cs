@@ -8,7 +8,7 @@ namespace RoundTableMeeting.RoomChat.Extension;
 
 public sealed partial class MeetingScene
 {
-    private static int MarkConversationRead(MeetingSceneDbContext db, SceneContext context, JsonElement input)
+    private int MarkConversationRead(MeetingSceneDbContext db, SceneContext context, JsonElement input)
     {
         var id = ReadHistoryId(input, "messageId") ?? throw new ArgumentException("缺少已读消息。");
         if (context.Agents.ContainsKey(context.Actor)) throw new ArgumentException("仅限网页成员标记已读。");
@@ -31,6 +31,7 @@ public sealed partial class MeetingScene
                 MessageId = task.MessageId, MemberTaskId = task.MemberTaskId, TaskCompleted = true });
         db.SaveChanges();
         tx.Commit();
+        if (pending.Count > 0) OutboxChanged?.Invoke();
         return pending.Count;
     }
 

@@ -45,7 +45,9 @@ export async function apply(ctx) {
         await host.deliver(sessionId,prompt);
         result={};
       } else {
-        result=await workspaceAction(sessionId,op==='state'?'overview':op,data);
+        const abort=new AbortController();
+        res.once('close',()=>abort.abort());
+        result=await workspaceAction(sessionId,op==='state'?'overview':op,data,abort.signal);
       }
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
     } catch(error) {

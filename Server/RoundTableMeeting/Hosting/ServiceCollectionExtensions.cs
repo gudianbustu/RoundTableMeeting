@@ -58,6 +58,7 @@ public static class ServiceCollectionExtensions
 		builder.Services.AddScoped<MeetingAgentContext>();
         builder.Services.AddScoped<CurrentMcpSessionService>();
         builder.Services.AddScoped<MeetingNicknameService>();
+        builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.CommittedNotifications>();
         builder.Services.AddHostedService<AgentConnectionStartupReconciler>();
         var publicUrl = builder.Configuration["Federation:PublicSiteUrl"];
         builder.Services.AddSingleton(new RoundTableMeeting.Abstraction.Contracts.Meetings.MeetingSiteAddress(

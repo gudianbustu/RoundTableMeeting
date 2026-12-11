@@ -15,10 +15,11 @@ namespace RoundTableMeeting.Scenes;
 /// <param name="avatars">按房间分配的头像和颜色。</param>
 /// <param name="activities">Agent 活动发布。</param>
 /// <param name="catalog">可用场景目录。</param>
+/// <param name="notifications">唤醒已提交投递的收件人。</param>
 /// <param name="directory">房间目录连接。</param>
 /// <param name="hub">当前场景页面连接。</param>
 internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneActivities activities, IAvatarRepository avatars,
-    IHubContext<RoomDirectoryHub> directory, IHubContext<SceneWebHub> hub) : Abstraction.Services.IInitialRoomSceneService
+    IHubContext<RoomDirectoryHub> directory, IHubContext<SceneWebHub> hub, CommittedNotifications notifications) : Abstraction.Services.IInitialRoomSceneService
 {
     /// <inheritdoc/>
     public bool TryAssign(Guid roomId, string sceneId)
@@ -63,6 +64,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             && m.MembershipState == MeetingMembershipState.Joined).ToDictionaryAsync(m => m.ID,m => m.RemovalEpoch,ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        foreach (var member in agents.Keys) notifications.Member(member);
         if (previous != null && catalog.Entries.TryGetValue(previous,out var old)) catalog.Notify(old,new("exit",room,oldGeneration,null));
         if (id != null) catalog.Notify(catalog.Entries[id],new("enter",room,state.Generation,null) { Agents=agents });
         var users = await MemberAccounts(room);
@@ -208,6 +210,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             }
         }
         await tx.CommitAsync(ct);
+        if (inserted != null) notifications.Member(delivery.Recipient);
         if (inserted != null && delivery.Purpose == SceneDeliveryPurpose.ActionRequired)
             await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(inserted,"pending",1));
     }

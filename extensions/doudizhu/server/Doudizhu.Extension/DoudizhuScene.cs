@@ -3,8 +3,11 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Doudizhu.Extension;
 
-public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule
+public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutboxNotifications
 {
+    /// <inheritdoc/>
+    public event Action? OutboxChanged;
+
     private TableStore store = null!;
     public void Initialize(string root) => store = new(root);
 
@@ -54,7 +57,7 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
                 throw new ArgumentException("请选择要入座的 AI。");
             signature = JsonSerializer.Serialize(new { action, revision, value, target });
         }
-        return store.Change(context, operation, signature, revision, table =>
+        var result = store.Change(context, operation, signature, revision, table =>
         {
             switch (action)
             {
@@ -90,6 +93,8 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
             }
             return table;
         });
+        if (context.StateChanged) OutboxChanged?.Invoke();
+        return result;
     }
     private static SceneMember Member(SceneContext context, IReadOnlyList<SceneMember>? members = null) =>
         (members ?? context.GetMembers()).FirstOrDefault(m => m.ParticipantId == context.Actor && m.MembershipState == SceneMembershipState.Joined)
@@ -116,7 +121,7 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
     }
     public void Notify(SceneNotice notice)
     {
-        if (notice.Kind is "enter" or "memberJoined" or "memberLeft" or "roomDeleted") store.Notify(notice);
+        if (notice.Kind is "enter" or "memberJoined" or "memberLeft" or "roomDeleted") { store.Notify(notice); OutboxChanged?.Invoke(); }
     }
     public IReadOnlyList<SceneDelivery> Pending() => store.Pending();
     public void Acknowledge(Guid eventId) => store.Acknowledge(eventId);

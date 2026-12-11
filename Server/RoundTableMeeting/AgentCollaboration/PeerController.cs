@@ -39,6 +39,7 @@ public sealed class PeerController : ControllerBase
                 "scene_tools" => await room.Scene(Guid.Empty, null, default, ct),
                 "scene_call" when command.SceneAction is { Name: not null } action => await room.Scene(action.SceneGeneration, action.Name, action.Input, ct),
                 "acknowledge_event" when command.EventId is Guid eventId => await room.CompleteDelivery(eventId, ct),
+                "wait" => await room.WaitForMessage(listenMode, HttpContext.RequestServices.GetRequiredService<TimeProvider>(), ct),
                 "poll" => await room.Poll(ct, listenMode),
                 "rename_self" when command.DisplayName is not null => await room.RenameSelf(command.DisplayName, ct),
                 "list_participants" => await room.ListParticipants(ct),

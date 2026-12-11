@@ -11,6 +11,7 @@ namespace RoundTableMeeting.Scenes;
 internal sealed class HarnessPresence(TimeProvider clock, SceneRosterNotifications roster) : BackgroundService
 {
     private readonly Dictionary<(Guid Room, Guid Member), DateTimeOffset> deadlines = new();
+    private readonly RoundTableMeeting.Domain.Repositories.ChangeSignal changed = new();
     private readonly object gate = new();
 
     internal bool Observe(Guid room, Guid member, DateTimeOffset seen)
@@ -22,7 +23,7 @@ internal sealed class HarnessPresence(TimeProvider clock, SceneRosterNotificatio
             if (deadline <= now) return false;
             var key = (room, member);
             deadlines.TryGetValue(key, out var previous);
-            if (deadline > previous) deadlines[key] = deadline;
+            if (deadline > previous) { deadlines[key] = deadline; changed.Notify(); }
             return true;
         }
     }
@@ -43,18 +44,21 @@ internal sealed class HarnessPresence(TimeProvider clock, SceneRosterNotificatio
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        while (!stoppingToken.IsCancellationRequested)
         {
+            var next = changed.Next;
+            DateTimeOffset? due;
             Guid[] rooms;
             lock (gate)
             {
                 var now = clock.GetUtcNow();
                 var expired = deadlines.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray();
                 foreach (var key in expired) deadlines.Remove(key);
+                due = deadlines.Values.Select(d => (DateTimeOffset?)d).Min();
                 rooms = expired.Select(key => key.Room).Distinct().ToArray();
             }
             foreach (var room in rooms) await roster.PublishAsync(room);
+            await RoundTableMeeting.Domain.Repositories.ChangeSignal.WaitUntilAsync(next, due, clock, stoppingToken);
         }
     }
 }

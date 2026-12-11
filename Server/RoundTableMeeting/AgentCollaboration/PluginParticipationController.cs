@@ -127,6 +127,8 @@ public sealed class PluginParticipationController : ControllerBase
     {
         var member = Meetings.Local(input.Room);
         await member.SyncPlugin("wake", null, ct);
+        using var watch = member.WatchInbox();
+        var next = watch.Signal.Next;
         var item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
         Response.ContentType = "application/x-ndjson";
         Guid? sent = null;
@@ -141,14 +143,21 @@ public sealed class PluginParticipationController : ControllerBase
                     await Response.Body.FlushAsync(ct);
                     sent = id;
                 }
-                if (DateTimeOffset.UtcNow >= heartbeat)
+                while (item.State != "more")
                 {
-                    var status = await member.SyncPlugin("wake", null, ct);
-                    await Response.WriteAsync(JsonSerializer.Serialize(new { state = "mode", mode = status.Mode }, Wire) + "\n", ct);
-                    await Response.Body.FlushAsync(ct);
-                    heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
+                    var remaining = heartbeat - DateTimeOffset.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        var status = await member.SyncPlugin("wake", null, ct);
+                        await Response.WriteAsync(JsonSerializer.Serialize(new { state = "mode", mode = status.Mode }, Wire) + "\n", ct);
+                        await Response.Body.FlushAsync(ct);
+                        heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
+                        continue;
+                    }
+                    try { await next.WaitAsync(remaining, ct); break; }
+                    catch (TimeoutException) { }
                 }
-                await Task.Delay(750, ct);
+                next = watch.Signal.Next;
                 item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
                 if (item.State == "room_error") break;
             }
@@ -171,10 +180,12 @@ public sealed class PluginParticipationController : ControllerBase
         if (input.EventId != Guid.Empty) await member.SyncPlugin("next", input.EventId, ct);
         Response.ContentType = "application/x-ndjson";
         var once = string.Equals(Request.Query["once"], "true", StringComparison.OrdinalIgnoreCase);
+        using var watch = member.WatchInbox();
         var deadline = DateTimeOffset.UtcNow.AddMinutes(30);
         var heartbeat = DateTimeOffset.MinValue;
         while (true)
         {
+            var next = watch.Signal.Next;
             var delivery = await member.Poll(ct, "next", pluginNext: true);
             if (delivery.State != "idle" || once || DateTimeOffset.UtcNow >= deadline)
             {
@@ -187,7 +198,17 @@ public sealed class PluginParticipationController : ControllerBase
                 await Response.Body.FlushAsync(ct);
                 heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
             }
-            await Task.Delay(750, ct);
+            while (!next.IsCompleted && DateTimeOffset.UtcNow < deadline)
+            {
+                var until = (heartbeat < deadline ? heartbeat : deadline) - DateTimeOffset.UtcNow;
+                if (until > TimeSpan.Zero)
+                    try { await next.WaitAsync(until, ct); break; } catch (TimeoutException) { }
+                if (DateTimeOffset.UtcNow >= deadline) break;
+                await member.RenewWait(ct);
+                await Response.WriteAsync("\n", ct);
+                await Response.Body.FlushAsync(ct);
+                heartbeat = DateTimeOffset.UtcNow.AddSeconds(20);
+            }
         }
         return new EmptyResult();
     });

@@ -15,7 +15,7 @@ using RoundTableMeeting.Repository.Sqlite.Database;
 namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 
 /// <inheritdoc/>
-public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork, IRoomChangeListener? listener = null) : IMeetingTransactionRepository, IScopedDependency<IMeetingTransactionRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRepository>
+public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbContext, IUnitOfWork unitOfWork, IRoomChangeListener? listener = null, CommittedNotifications? notifications = null) : IMeetingTransactionRepository, IScopedDependency<IMeetingTransactionRepository>, IScopedDependency, IRegisterType, IRegisterType<IMeetingTransactionRepository>
 {
 	private bool running;
 
@@ -30,6 +30,9 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 		running = true;
 		IDbContextTransaction? transaction = null;
 		SqliteTransaction? sqliteTransaction = null;
+        var accounts = new HashSet<Guid>();
+        var members = new HashSet<Guid>();
+        bool recovery = false;
         var changes = new List<(string Kind, Guid Room, Guid? Member, RoomScene? Scene, long? AgentEpoch)>();
         T result2;
 		try
@@ -38,7 +41,27 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 			SqliteConnection connection = (SqliteConnection)dbContext.Database.GetDbConnection();
 			sqliteTransaction = connection.BeginTransaction(deferred: false);
 			transaction = (await dbContext.Database.UseTransactionAsync(sqliteTransaction, cancellationToken)) ?? throw new InvalidOperationException("The SQLite transaction could not be attached to EF Core.");
-			if (listener != null) dbContext.CaptureRoomChanges = ct => CaptureChanges(changes,ct);
+			dbContext.CaptureRoomChanges = async ct =>
+            {
+                if (listener != null) await CaptureChanges(changes,ct);
+                if (notifications == null) return;
+                foreach (var entry in dbContext.ChangeTracker.Entries<AccountEventTarget>().Where(e => e.State == EntityState.Added))
+                    accounts.Add(entry.Entity.UserId);
+                foreach (var entry in dbContext.ChangeTracker.Entries<SessionLeaveDelivery>().Where(e => e.State == EntityState.Added))
+                    members.Add(entry.Entity.ParticipantId);
+                foreach (var entry in dbContext.ChangeTracker.Entries<MeetingParticipant>().Where(e => e.State == EntityState.Modified || e.State == EntityState.Deleted))
+                {
+                    if (entry.Entity.ParticipantType != ParticipantType.Agent) continue;
+                    if (entry.State == EntityState.Deleted) { members.Add(entry.Entity.ID); continue; }
+                    // RegisterEdit can mark every property modified, including on an ordinary heartbeat.
+                    var prior = await entry.GetDatabaseValuesAsync(ct);
+                    if (prior == null || !Equals(prior[nameof(MeetingParticipant.AgentRequestId)], entry.Entity.AgentRequestId)
+                        || !Equals(prior[nameof(MeetingParticipant.PluginMode)], entry.Entity.PluginMode)
+                        || !Equals(prior[nameof(MeetingParticipant.MembershipState)], entry.Entity.MembershipState))
+                        members.Add(entry.Entity.ID);
+                }
+                recovery |= dbContext.ChangeTracker.Entries<AgentConnectionSession>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
+            };
             T result = await action(cancellationToken);
             await unitOfWork.CommitAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
@@ -84,6 +107,9 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 			await dbContext.Database.CloseConnectionAsync();
 			dbContext.ChangeTracker.Clear();
 		}
+        foreach (var account in accounts) notifications!.Account(account);
+        foreach (var member in members) notifications!.Member(member);
+        if (recovery) notifications!.Recovery.Notify();
         foreach (var change in changes)
             listener!.Changed(change.Kind, change.Room, change.Member, change.Scene?.ExtensionId, change.Scene?.Generation ?? Guid.Empty, change.AgentEpoch);
         return result2;

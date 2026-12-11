@@ -289,6 +289,7 @@ public sealed class SimpleMeetingTools
                 {
                     await services.GetRequiredService<Scenes.SceneActivities>().Transition(connection.MeetingId,
                         connection.ParticipantId,state.RemovalEpoch,eventId,true,token);
+                    services.GetRequiredService<CommittedNotifications>().Member(connection.ParticipantId);
                     return true;
                 }, ct);
         }, ct);
@@ -383,21 +384,51 @@ public sealed class SimpleMeetingTools
             return Task.FromResult(true);
         }, ct);
 
-    internal static async Task<Delivery> WaitForMessage(Func<CancellationToken, Task<Delivery>> poll, TimeProvider clock, CancellationToken ct)
+    internal sealed class InboxWatch(CommittedNotifications notifications, Guid? member) : IDisposable
+    {
+        internal ChangeSignal Signal { get; } = new();
+        internal void Start() => notifications.MemberChanged += Changed;
+        private void Changed(Guid id) { if (!member.HasValue || member == id) Signal.Notify(); }
+        /// <inheritdoc/>
+        public void Dispose() => notifications.MemberChanged -= Changed;
+    }
+
+    internal InboxWatch WatchInbox()
+    {
+        using var scope = scopes.CreateScope();
+        var watch = new InboxWatch(scope.ServiceProvider.GetRequiredService<CommittedNotifications>(), roomParticipantId);
+        watch.Start();
+        return watch;
+    }
+
+    internal Task<bool> RenewWait(CancellationToken ct) => Locked(async (state, services) =>
+    {
+        RequireActive(state);
+        await Connect(state, services, ct, resumeOnly: true);
+        return true;
+    }, ct);
+
+    internal async Task<Delivery> WaitForMessage(string? listenMode, TimeProvider clock, CancellationToken ct)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(30), clock);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        using var watch = WatchInbox();
         try
         {
             while (true)
             {
-                budget.Token.ThrowIfCancellationRequested();
-                var result = await poll(budget.Token);
-                if (result.State is "event" or "room_error" or "leave_requested") return result;
-                if (result.State == "idle") await Task.Delay(750, budget.Token);
+                var next = watch.Signal.Next;
+                var result = await Poll(budget.Token, listenMode);
+                if (result.State == "more") continue;
+                if (result.State != "idle") return result;
+                while (!next.IsCompleted)
+                {
+                    try { await next.WaitAsync(TimeSpan.FromMinutes(1), clock, budget.Token); }
+                    catch (TimeoutException) { await RenewWait(budget.Token); }
+                }
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
         {
             return new Delivery("idle");
         }

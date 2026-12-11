@@ -33,7 +33,7 @@ export const mount: SceneModule['mount'] = (root, client) => {
   function run(task: () => Promise<void>) {
     if (busy) return
     busy = true
-    void task().catch(reportError).finally(() => { busy = false })
+    void task().catch(reportError).finally(() => { busy = false; if (dirty) void refresh() })
   }
   async function add(input: HTMLInputElement, member?: RoomMember) {
     if (!input.reportValidity() || !Number.isInteger(input.valueAsNumber)) { input.focus(); return }
@@ -192,20 +192,25 @@ export const mount: SceneModule['mount'] = (root, client) => {
       systemButton.disabled = false
     }
   }
-  let polling = false
+  let reading = false
+  let dirty = false
   const refresh = async () => {
-    if (currentView !== 'counter' || polling || busy) return
-    polling = true
+    if (!active || currentView !== 'counter') return
+    dirty = true
+    if (reading || busy) return
+    reading = true
+    dirty = false
     try {
       const result = await client.action<{value:number}>('test_read')
       if (active && !busy) output.value = String(result.value)
     } catch (e) { if (active) void reportError(e) }
-    finally { polling = false }
+    finally { reading = false; if (dirty) void refresh() }
   }
   const refreshMembers = () => { void roster().catch(error => { if (active) void reportError(error) }) }
   const unsubscribeMembers = client.onMembersChanged(refreshMembers)
   refreshMembers()
+  const stopEvents = client.onEvent(e => { if (e.name === 'state.changed') void refresh() })
+  const stopConnection = client.onConnectionStateChanged(state => { if (state === 'connected') void refresh() })
   void refresh()
-  const timer = setInterval(refresh,2000)
-  return () => { active=false; clearInterval(timer); unsubscribe(); unsubscribeAppearance(); unsubscribeMembers() }
+  return () => { active=false; stopEvents(); stopConnection(); unsubscribe(); unsubscribeAppearance(); unsubscribeMembers() }
 }

@@ -11,6 +11,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="time">提供当前时间的时钟。</param>
 /// <param name="registry">Agent连接登记表。</param>
 /// <param name="logger">用于记录该组件运行情况的日志服务。</param>
+/// <param name="notifications">连接变更信号。</param>
 /// <param name="activityTracker">纯内存 Agent 活动状态跟踪器。</param>
 public sealed class AgentConnectionStartupReconciler(
     IServiceScopeFactory scopes,
@@ -18,6 +19,7 @@ public sealed class AgentConnectionStartupReconciler(
     TimeProvider time,
     IAgentConnectionRegistry registry,
     ILogger<AgentConnectionStartupReconciler> logger,
+    CommittedNotifications notifications,
     AgentActivityTracker? activityTracker = null) : BackgroundService
 {
     /// <inheritdoc/>
@@ -30,24 +32,35 @@ public sealed class AgentConnectionStartupReconciler(
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.RecoveryScanIntervalSeconds));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        var signal = notifications.Recovery;
+        if (activityTracker != null) activityTracker.DeadlineChanged += signal.Notify;
+        try
         {
-            try { await ReconcileAsync(stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-            catch (Exception exception)
+            while (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogError("Agent connection reconciliation failed. ExceptionType: {ExceptionType}", exception.GetType().Name);
+                var change = signal.Next;
+                DateTimeOffset? due;
+                try { due = await ScanAsync(stoppingToken); }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "Agent connection reconciliation failed");
+                    due = time.GetUtcNow().AddSeconds(options.RecoveryScanIntervalSeconds);
+                }
+                await ChangeSignal.WaitUntilAsync(change, due, time, stoppingToken);
             }
         }
+        finally { if (activityTracker != null) activityTracker.DeadlineChanged -= signal.Notify; }
     }
 
     /// <summary>扫描连接并收敛过期或失去传输绑定的状态。</summary>
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
-    public async Task ReconcileAsync(CancellationToken cancellationToken = default)
+    public Task ReconcileAsync(CancellationToken cancellationToken = default) => ScanAsync(cancellationToken);
+
+    private async Task<DateTimeOffset?> ScanAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IAgentRecoveryRepository>();
+        DateTimeOffset? nextExpiry = null;
         Guid? afterId = null;
         while (true)
         {
@@ -57,7 +70,11 @@ public sealed class AgentConnectionStartupReconciler(
             {
                 if (connection.Transport != RoundTableMeeting.Domain.Entities.AgentConnectionSession.ParticipantSequenceTransport) continue;
                 if (connection.LeaseExpiresAtUtc > time.GetUtcNow() &&
-                    registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)) continue;
+                    registry.IsRegistered(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding))
+                {
+                    if (nextExpiry == null || connection.LeaseExpiresAtUtc < nextExpiry) nextExpiry = connection.LeaseExpiresAtUtc;
+                    continue;
+                }
                 await using var itemScope = scopes.CreateAsyncScope();
                 await itemScope.ServiceProvider.GetRequiredService<CurrentMcpSessionService>().ReconcileConnectionAsync(
                     new AgentConnectionRegistration(connection.MeetingId, connection.ParticipantId, connection.ID, connection.McpTransportBinding)
@@ -67,5 +84,7 @@ public sealed class AgentConnectionStartupReconciler(
         }
         if (activityTracker is not null)
             await activityTracker.ExpireAsync(cancellationToken);
+        var activityExpiry = activityTracker?.NextExpiry;
+        return nextExpiry == null || activityExpiry < nextExpiry ? activityExpiry : nextExpiry;
     }
 }

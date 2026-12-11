@@ -32,31 +32,34 @@ public sealed class MeetingDeletionRecoveryService(
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                await RecoverAsync(stoppingToken);
-                await signal.WaitAsync(TimeSpan.FromSeconds(30), stoppingToken);
+                var complete = await RecoverAsync(stoppingToken);
+                await signal.WaitAsync(complete ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(30), stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    private async Task RecoverAsync(CancellationToken cancellationToken)
+    private async Task<bool> RecoverAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var scanScope = scopeFactory.CreateAsyncScope();
             var repository = scanScope.ServiceProvider.GetRequiredService<IMeetingRepository>();
             var meetingIds = (await repository.ListDeletingAsync(cancellationToken)).Select(meeting => meeting.ID).ToArray();
-            foreach (var meetingId in meetingIds) await RecoverMeetingAsync(meetingId, cancellationToken);
+            bool complete = true;
+            foreach (var meetingId in meetingIds) complete &= await RecoverMeetingAsync(meetingId, cancellationToken);
+            return complete;
 
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
             logger.LogError(exception, "Meeting deletion recovery scan failed. ExceptionType: {ExceptionType}", exception.GetType().Name);
+            return false;
         }
     }
 
-    private async Task RecoverMeetingAsync(Guid meetingId, CancellationToken cancellationToken)
+    private async Task<bool> RecoverMeetingAsync(Guid meetingId, CancellationToken cancellationToken)
     {
         try
         {
@@ -93,10 +96,12 @@ public sealed class MeetingDeletionRecoveryService(
             if (removed is not null) scope.ServiceProvider.GetRequiredService<IEventBus>().Publish(removed);
             realtimeTermination.TerminateMeeting(meetingId);
             realtimeGate.Forget(meetingId);
+            return true;
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Meeting deletion recovery failed for {MeetingId}. ExceptionType: {ExceptionType}", meetingId, exception.GetType().Name);
+            return false;
         }
     }
 

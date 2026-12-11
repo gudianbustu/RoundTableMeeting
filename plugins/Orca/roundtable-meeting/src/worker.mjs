@@ -31,7 +31,7 @@ export default function activate(orca) {
     if (name === 'start_join') return startJoin(thread, input);
     return json(await workspaceAction(thread, name === 'state' ? 'overview' : name, input ?? {}));
   };
-  const names = ['state','set_default_mode','set_mode','save_site','select_site','remove_site','register','login','logout',
+  const names = ['state','wait_state','stop_wait','set_default_mode','set_mode','save_site','select_site','remove_site','register','login','logout',
     'avatars','avatar_preview','select_profile','move_profile','remove_profile','save_profile','preview_code',
     'join_account_by_code','move_meeting','meetings','scenes','create','join','leave'];
   for (const name of names) orca.panels.handle(name, input => run(name, input ?? {}));

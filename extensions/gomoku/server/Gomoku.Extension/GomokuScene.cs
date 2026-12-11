@@ -3,8 +3,11 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Gomoku.Extension;
 
-public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule
+public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutboxNotifications
 {
+    /// <inheritdoc/>
+    public event Action? OutboxChanged;
+
     private GameStore store = null!;
     public IReadOnlyList<SceneTool> Tools { get; } =
     [
@@ -63,6 +66,7 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
             _ => throw new ArgumentException("未知五子棋动作。")
         };
         context.MarkStateChanged();
+        OutboxChanged?.Invoke();
         return GameSnapshot.From(game, context.Generation);
     }
 
@@ -169,7 +173,7 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
 
     public void Notify(SceneNotice notice)
     {
-        if (notice.Kind is "enter" or "memberJoined") store.Welcome(notice);
+        if (notice.Kind is "enter" or "memberJoined") { store.Welcome(notice); OutboxChanged?.Invoke(); }
         if (notice.Kind == "roomDeleted") store.DeleteRoom(notice.Room);
         if (notice.Kind == "memberLeft" && notice.Member is Guid member)
             store.Change(notice.Room, notice.Generation, (game, _, _) =>

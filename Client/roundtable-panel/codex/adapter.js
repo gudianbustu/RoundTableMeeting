@@ -4,7 +4,7 @@ function send(packet){parent.postMessage({jsonrpc:'2.0',...packet},'*')}
 function rpc(method,params){
   const id=++seq;
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('宿主未响应'))},45000);
+    const timer=params?.arguments?.op==='wait_state'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('宿主未响应'))},45000);
     pending.set(id,{resolve,reject,timer});send({id,method,params});
   });
 }

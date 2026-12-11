@@ -46,7 +46,7 @@ async function dispatch(method, params, signal) {
       try {
         if (params.name === 'workspace') {
           if(args.op==='confirm_join')return failure('请从当前聊天确认入会');
-          const view = await workspaceAction(thread,args.op,args.data);
+          const view = await workspaceAction(thread,args.op,args.data,signal);
           if (host.canStartConversation && thread.startsWith('panel-draft:') && args.op === 'join') view.newConversation = true;
           return { content: [], _meta: { workspace:view } };
         }
@@ -81,7 +81,7 @@ for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity
   let req;
   try { req = JSON.parse(line); } catch { await handle(line); continue; }
   if (req.method === 'notifications/cancelled') waits.get(req.params?.requestId)?.abort();
-  if (req.method === 'tools/call' && req.params?.name === 'meeting_next') {
+  if (req.method === 'tools/call' && (req.params?.name === 'meeting_next' || req.params?.name === 'workspace' && req.params.arguments?.op === 'wait_state')) {
     const controller = new AbortController();
     waits.set(req.id,controller);
     void handle(line,controller.signal).finally(()=>waits.delete(req.id));

@@ -51,10 +51,14 @@ public sealed class RoomDirectoryHub(HumanAccountPresence presence, IEventBus bu
     /// <param name="generation">收到通知的连接代次。</param>
     /// <param name="eventId">已应用通知的标识。</param>
     /// <returns>是否成功确认。</returns>
-    public Task<bool> AcknowledgeAccount(Guid subscriptionId, string generation, Guid eventId)
-        => generation == Context.ConnectionId
-            ? bus.Accounts.AcknowledgeAsync(Page(subscriptionId), eventId, Context.ConnectionAborted)
-            : Task.FromResult(false);
+    public async Task<bool> AcknowledgeAccount(Guid subscriptionId, string generation, Guid eventId)
+    {
+        if (generation != Context.ConnectionId) return false;
+        var page = Page(subscriptionId);
+        var acknowledged = await bus.Accounts.AcknowledgeAsync(page, eventId, Context.ConnectionAborted);
+        if (acknowledged) dispatcher.Wake(page.UserId);
+        return acknowledged;
+    }
 
     private AccountPageBinding Page(Guid id)
     {

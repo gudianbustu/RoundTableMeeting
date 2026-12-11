@@ -178,7 +178,7 @@ export function mount(root,bridge){
         page='home';await draw();
       }
       (shadow.querySelector('.profile-dialog[open] [role=status]')||feedback).textContent=err.message;
-    }finally{busy=false;main.inert=false}
+    }finally{busy=false;main.inert=false;if(changedWhileBusy)void refresh()}
   }
   async function go(next,model){page=next;edit=model;await draw()}
   async function save(op,data,next='home'){await action(op,data);await go(next)}
@@ -440,14 +440,20 @@ export function mount(root,bridge){
       feedback.textContent='已发送入会请求，请在新对话中查看确认结果。';
       return;
     }
-    for(let attempt=0;attempt<60 && !disposed;attempt++){
-      // Codex assigns a new thread ID when the draft receives its first message.
-      const current=await action('state');
-      if(current.meetings?.some(m=>m.bindingId && m.meetingId===mid && m.site===site)){
-        feedback.textContent='';await go('home');return;
+    const until=AbortSignal.timeout(60000);
+    const finish=()=>{ void bridge.call('stop_wait',{watchId:joinWatch}).catch(()=>{}); };
+    until.addEventListener('abort',finish,{once:true});
+    try{
+      while(!disposed && !until.aborted){
+        const current=await action('state');
+        if(current.meetings?.some(m=>m.bindingId && m.meetingId===mid && m.site===site)){
+          feedback.textContent='';await go('home');return;
+        }
+        if(until.aborted || disposed)break;
+        await action('wait_state',{version:current.changeVersion,watchId:joinWatch});
       }
-      await new Promise(resolve=>setTimeout(resolve,1000));
-    }
+    }catch(error){if(!until.aborted && !disposed)throw error;}
+    finally{until.removeEventListener('abort',finish);}
     if(!disposed)throw Error('尚未收到服务端入会确认，请查看当前聊天。');
   }
   async function meetings(){
@@ -590,6 +596,7 @@ export function mount(root,bridge){
     const snapshot=await action('state');
     if(disposed)return;
     view=snapshot;
+    void watchHome(snapshot.changeVersion);
     main.replaceChildren();
     if(view.readOnly){
       main.append(el('h2','圆桌会议'),el('p','当前聊天 · '+view.thread),
@@ -603,27 +610,48 @@ export function mount(root,bridge){
     if(!site?.account)return login(site);
     return meetings();
   }
+  const homeWatch=crypto.randomUUID(),joinWatch=crypto.randomUUID();
+  let watching=false,changedWhileBusy=false;
+  async function watchHome(version){
+    if(watching || disposed || version===undefined)return;
+    watching=true;
+    try{
+      while(!disposed){
+        const next=await action('wait_state',{version,watchId:homeWatch});
+        if(disposed || next.version===undefined)break;
+        if(version!==next.version){
+          version=next.version;
+          changedWhileBusy=true;
+          await refresh();
+        }
+      }
+    }catch(error){if(!disposed)feedback.textContent=error.message;}
+    finally{watching=false;}
+  }
   let checkingState=false;
   const canRefresh=()=>!disposed && !busy && !document.hidden && page==='home' && view && !shadow.querySelector('dialog[open]');
   async function refresh(event){
     if(checkingState || !canRefresh())return;
+    if(!watching && view)void watchHome(view.changeVersion);
     checkingState=true;
+    changedWhileBusy=false;
     const previous=view;
     try{
       const updated=await action('state');
-      if(!canRefresh() || view!==previous)return;
+      if(!canRefresh()){changedWhileBusy=true;return;}
+      if(view!==previous)return;
       if(event?.type==='visibilitychange' || Boolean(updated.meeting)!==Boolean(previous.meeting) ||
          updated.meeting?.bindingId!==previous.meeting?.bindingId ||
          updated.meeting?.wake!==previous.meeting?.wake)await run(draw);
-    }catch{ /* 下次刷新重试。 */ }finally{checkingState=false}
+    }catch(error){if(!disposed)feedback.textContent=error.message;}finally{checkingState=false;if(changedWhileBusy && canRefresh())void refresh();}
   }
-  const timer=setInterval(refresh,5000);
+  shadow.addEventListener('close',()=>{if(changedWhileBusy)void refresh()},true);
   document.addEventListener('visibilitychange',refresh);
   main.append(button('重新读取状态',draw));
   run(draw);
   return ()=>{
     disposed=true;
-    clearInterval(timer);
+    for(const watchId of [homeWatch,joinWatch])void bridge.call('stop_wait',{watchId}).catch(()=>{});
     document.removeEventListener('visibilitychange',refresh);
     for(const dialog of shadow.querySelectorAll('dialog[open]'))dialog.close();
     host.remove();
@@ -636,7 +664,7 @@ function send(packet){parent.postMessage({jsonrpc:'2.0',...packet},'*')}
 function rpc(method,params){
   const id=++seq;
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('宿主未响应'))},45000);
+    const timer=params?.arguments?.op==='wait_state'?undefined:setTimeout(()=>{pending.delete(id);reject(Error('宿主未响应'))},45000);
     pending.set(id,{resolve,reject,timer});send({id,method,params});
   });
 }

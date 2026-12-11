@@ -8,6 +8,29 @@ namespace RoundTableMeeting.IntegrationTests;
 public sealed class PublicAvatarFolderTests
 {
     [Fact]
+    public async Task IndependentLibrariesWakeOnLockRelease()
+    {
+        var directory = Directory.CreateTempSubdirectory("rt-avatar-lock-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "Avatars"));
+            var options = Microsoft.Extensions.Options.Options.Create(
+                new RoundTableMeeting.Repository.Sqlite.Configuration.SqliteDatabaseOptions
+                { ConnectionString = $"Data Source={Path.Combine(directory.FullName, "test.db")}" });
+            var first = new RoundTableMeeting.Avatars.PublicAvatarLibrary(options);
+            var second = new RoundTableMeeting.Avatars.PublicAvatarLibrary(options);
+            Task<IDisposable> pending;
+            using (await first.AcquireAsync(TestContext.Current.CancellationToken))
+            {
+                pending = second.AcquireAsync(TestContext.Current.CancellationToken);
+                Assert.False(pending.IsCompleted);
+            }
+            using var lease = await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task UpgradeExportsPublicUploadsAndPreservesChoicesAfterRenameAndRemoval()
     {
         using var template = new TestApplicationFactory();

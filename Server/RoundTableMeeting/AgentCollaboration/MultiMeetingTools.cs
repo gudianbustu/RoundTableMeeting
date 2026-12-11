@@ -249,10 +249,10 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct, string? listenMode = null)
     {
         var binding = ReadBinding(room);
-        Func<CancellationToken, Task<SimpleMeetingTools.Delivery>> poll = binding.Remote is { } remote
-            ? token => peers.Call<SimpleMeetingTools.Delivery>(remote.Site, "poll", new(Room: remote.Handle, ListenMode: listenMode), token)
-            : token => Bind(binding.Member!).Poll(token, listenMode);
-        return wait ? SimpleMeetingTools.WaitForMessage(poll, clock, ct) : poll(ct);
+        if (binding.Remote is { } remote)
+            return peers.Call<SimpleMeetingTools.Delivery>(remote.Site, wait ? "wait" : "poll", new(Room: remote.Handle, ListenMode: listenMode), ct);
+        var member = Bind(binding.Member!);
+        return wait ? member.WaitForMessage(listenMode, clock, ct) : member.Poll(ct, listenMode);
     }
 
     internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct, string? listenMode = null)

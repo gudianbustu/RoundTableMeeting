@@ -46,7 +46,7 @@ public sealed class PeerTransport : IDisposable
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
             ConnectTimeout = TimeSpan.FromSeconds(4), PooledConnectionLifetime = TimeSpan.FromMinutes(2) };
         if (!trusted) handler.ConnectCallback = ConnectPublic;
-        return new(handler) { Timeout = TimeSpan.FromMinutes(3), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
+        return new(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024 * 1024 };
     }
 
     private static bool IsPublic(IPAddress ip)
@@ -96,7 +96,7 @@ public sealed class PeerTransport : IDisposable
     {
         var site = Normalize(destination);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(operation == "poll" ? 5 : 30));
+        timeout.CancelAfter(operation == "wait" ? TimeSpan.FromMinutes(30) + TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(operation == "poll" ? 5 : 30));
         try
         {
             using var res = await ForSite(site).PostAsJsonAsync(new Uri(site, "roundtable-peer/v1/" + operation), command, timeout.Token);

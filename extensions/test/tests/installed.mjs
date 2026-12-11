@@ -118,13 +118,14 @@ async function checkNative(roomId) {
   await call('acknowledge_event',{room,eventId:task.eventId})
   const largeGeneration=await select(roomId,'large')
   const large=await call('scene_tools',{room})
-  assert.equal(large.tools.length,200)
-  assert.ok(large.tools.every(op=>op.name.startsWith('catalog_')))
+  const chatTools = original.tools.map(tool => tool.name).filter(name => name.startsWith('chat_'))
+  const catalogTools = Array.from({length: 200}, (_, i) => 'catalog_' + (i + 1))
+  assert.deepEqual(large.tools.map(tool => tool.name).sort(), [...chatTools, ...catalogTools].sort())
   assert.ok(!initial.some(name=>name.startsWith('catalog_')))
   assert.deepEqual(await call('scene_call',{room,sceneGeneration:largeGeneration,name:'catalog_200',input:{}}),{action:'catalog_200'})
   await select(roomId,'test')
   const back=await call('scene_tools',{room})
-  assert.deepEqual(back.tools.map(op=>op.name).sort(),['test_apply','test_read'])
+  assert.deepEqual(back.tools.map(op=>op.name).sort(),[...chatTools, 'test_apply', 'test_read'].sort())
   const expired=await rpc('tools/call',{name:'scene_call',arguments:{room,sceneGeneration:original.sceneGeneration,name:'test_read',input:{}}})
   assert.ok(expired.isError)
   assert.match(expired.content[0].text,/scene_changed/)
@@ -182,6 +183,7 @@ async function startHarness(agent){
   await rpc('initialize',{protocolVersion:'2025-11-25'})
   const db=new DatabaseSync(join(home,'bindings.sqlite'))
   try {
+    db.exec('PRAGMA busy_timeout=5000')
     db.prepare('INSERT INTO bindings(id,thread,site,invitation,room,participant,owner,lease) VALUES(?,?,?,?,?,?,?,?)')
       .run(binding,thread,site,'test',agent.room,agent.participantId,'test',Date.now()+120000)
   } finally {db.close()}
@@ -266,8 +268,11 @@ try {
   await complete(bot,received)
   assert.equal((await api('/api/agent/plugin/next?once=true',{room:spectator.room})).state,'idle')
   const testDb=join(output,'extensions/test/test.db')
+  // Simulate a host crash after the core committed but before the extension received its receipt.
+  await stop()
   const ext=new DatabaseSync(testDb)
   try{ext.prepare('UPDATE increments SET confirmed=0 WHERE upper(id)=upper(?)').run(id)}finally{ext.close()}
+  await start()
   for(let i=0;i<40 && query(testDb,'SELECT confirmed FROM increments').confirmed===0;i++)await delay(100)
   assert.equal(query(testDb,'SELECT confirmed FROM increments').confirmed,1)
   assert.equal(query(database,"SELECT count(*) AS n FROM SessionInboxEntries WHERE upper(id)=upper('"+id+"')").n,1)
