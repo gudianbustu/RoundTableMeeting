@@ -12,8 +12,8 @@ it.each(['zh', 'en'] as const)('includes the same remote sources in both install
   const generic = genericPluginInstallPrompt(language)
   const sources = {
     ZCode: 'https://github.com/gudianbustu/RoundTableMeeting',
-    'DeepSeek Harness': '/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz',
-    Orca: '/plugins/packages/roundtable-orca-0.1.4.tgz',
+    'DeepSeek Harness': '/plugins/packages/local-dsh-roundtable-meeting-0.1.9.tgz',
+    Orca: '/plugins/packages/roundtable-orca-0.1.6.tgz',
   } as const
   for (const host of Object.keys(sources) as (keyof typeof sources)[]) {
     expect(buildPluginInstallPrompt(host, language)).toContain(sources[host])

@@ -49,6 +49,7 @@ dialog.profile-dialog{width:min(480px,calc(100% - 24px));max-width:none;height:m
 .profile-dialog[open]{display:flex;flex-direction:column}
 .profile-dialog>*{flex-shrink:0}
 .profile-dialog header{margin:0}
+.profile-dialog textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-secondary,GrayText);border-radius:8px;padding:6px 9px;resize:vertical}
 .profile-dialog .avatar-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .profile-dialog [role=status]:empty{display:none}
 .avatar-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(58px,100%),1fr));gap:6px;padding:3px}
@@ -309,6 +310,13 @@ export function mount(root,bridge){
     const preview=el('img',null,'avatar');preview.alt='';
     const name=el('input');name.value=edit.name||'';name.placeholder='名字';name.setAttribute('aria-label','Agent 名字');
     const identity=row(preview,name);identity.classList.add('profile-line');dialog.append(identity);name.focus();
+    let rolePrompt;
+    if(bridge.rolePrompts){
+      const label=el('label','角色提示词（可选）');
+      rolePrompt=el('textarea');rolePrompt.rows=2;rolePrompt.value=edit.rolePrompt||'';
+      rolePrompt.placeholder='描述这个身份在会议中的角色、语气或行为';
+      label.append(rolePrompt);dialog.append(label);
+    }
     if(!site?.account && !edit.id){dialog.append(el('p','请先登录本站以选择头像。'));return}
     message.textContent='正在加载头像…';
     const entries=site?.account?(await action('avatars')).items:[];
@@ -375,7 +383,9 @@ export function mount(root,bridge){
     search.oninput=renderChoices;renderChoices();
     const actions=el('footer',null,'profile-actions');
     dialog.append(actions);
-    actions.append(button('保存',()=>updateProfile('save_profile',{id:edit.id,name:name.value,avatar:selected}),'primary'));
+    actions.append(button('保存',()=>updateProfile('save_profile',{
+      id:edit.id,name:name.value,avatar:selected,...(rolePrompt && {rolePrompt:rolePrompt.value})
+    }),'primary'));
   }
   function login(site){
     header('圆桌会议',true);
@@ -402,9 +412,9 @@ export function mount(root,bridge){
   async function join(mid){
     const identity=activeProfile();if(!identity)throw Error('请先添加常用 Agent 身份');
     const site=view.site;
-    const {requestId,newConversation}=await action('join',{meetingId:mid,identity:identity.id});
+    const {requestId,newConversation,rolePrompt}=await action('join',{meetingId:mid,identity:identity.id});
     feedback.textContent='正在启动当前聊天，等待服务端确认入会…';
-    const delivery=await action('start_join',{requestId,newConversation});
+    const delivery=await action('start_join',{requestId,newConversation,...(rolePrompt && {rolePrompt})});
     if(delivery?.manualPrompt){
       const card=el('section',null,'join-assist'),details=el('details');
       const instruction=el('textarea');instruction.rows=4;

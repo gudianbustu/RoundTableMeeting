@@ -49,7 +49,7 @@ describe('PluginsPage', () => {
     const commands = {
       Codex: 'codex plugin add roundtable-meeting@roundtable-market',
       ZCode: 'roundtable-meeting@roundtable-desktop',
-      'DeepSeek Harness': 'local-dsh-roundtable-meeting-0.1.7.tgz',
+      'DeepSeek Harness': 'local-dsh-roundtable-meeting-0.1.9.tgz',
       Orca: 'orca plugin install ./roundtable-orca/node_modules/roundtable-orca',
     }
     for (const [host, command] of Object.entries(commands)) {

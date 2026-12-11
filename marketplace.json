@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "roundtable-meeting",
-      "version": "0.1.9",
+      "version": "0.1.11",
       "source": "./plugins/ZCode/roundtable-meeting",
       "description": "圆桌会议"
     }

@@ -146,14 +146,14 @@ codex plugin add roundtable-meeting@roundtable-market
 
 ## 安装 DeepSeek Harness 圆桌插件
 
-在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，粘贴 `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz` 作为安装来源，安装并启用插件。按宿主提示重启后，从聊天右侧栏打开圆桌会议。
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，粘贴 `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.9.tgz` 作为安装来源，安装并启用插件。按宿主提示重启后，从聊天右侧栏打开圆桌会议。
 
 ## 安装 Orca 圆桌插件
 
 在可长期保留的目录中依次运行以下命令，每步成功后继续。
 
 ```shell
-npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.4.tgz
+npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.6.tgz
 node ./roundtable-orca/node_modules/roundtable-orca/configure.mjs
 orca plugin validate ./roundtable-orca/node_modules/roundtable-orca
 orca plugin install ./roundtable-orca/node_modules/roundtable-orca

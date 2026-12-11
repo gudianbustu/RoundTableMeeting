@@ -122,7 +122,7 @@ function mountPanel(){
   // 桥与 codex/adapter.js 对照：open_link 交给宿主外壳打开，start_join 与其余 op 都走 worker。
   // 闭包捕获 thread 而不是读 currentThread：切换聊天后，旧面板在途的请求不会串到新聊天。
   const thread=currentThread;
-  return mount(panelRoot,{version:1,async call(op,data={}){
+  return mount(panelRoot,{version:1,rolePrompts:true,async call(op,data={}){
     if(op==='open_link')return await openLink(data.url);
     return await orca.plugin.request(op,jsonInput({threadId:thread,...data}));
   }});

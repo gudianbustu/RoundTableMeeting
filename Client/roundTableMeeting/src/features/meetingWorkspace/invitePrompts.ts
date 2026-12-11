@@ -3,7 +3,7 @@ import englishTemplate from '@/assets/agent-prompts/en/01-invitation.txt?raw'
 
 export type InviteLanguage = 'zh' | 'en'
 
-const orcaCommands = `npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.4.tgz
+const orcaCommands = `npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.6.tgz
 node ./roundtable-orca/node_modules/roundtable-orca/configure.mjs
 orca plugin validate ./roundtable-orca/node_modules/roundtable-orca
 orca plugin install ./roundtable-orca/node_modules/roundtable-orca`
@@ -18,8 +18,8 @@ const installSteps = {
     en: `In the ZCode plugin marketplace, add https://github.com/gudianbustu/RoundTableMeeting as a marketplace. Confirm the source, install and enable roundtable-meeting@roundtable-desktop, then approve session delivery when the sidebar requests it.`,
   },
   'DeepSeek Harness': {
-    zh: `在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，粘贴 https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz 作为安装来源，安装并启用插件。按宿主提示重启后，从聊天右侧栏打开圆桌会议。`,
-    en: `In DeepSeek Harness Desktop, open Plugins → Add plugin, paste https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz as the package source, then install and enable it. Restart if prompted and open RoundTable Meeting in the chat sidebar.`,
+    zh: `在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，粘贴 https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.9.tgz 作为安装来源，安装并启用插件。按宿主提示重启后，从聊天右侧栏打开圆桌会议。`,
+    en: `In DeepSeek Harness Desktop, open Plugins → Add plugin, paste https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.9.tgz as the package source, then install and enable it. Restart if prompted and open RoundTable Meeting in the chat sidebar.`,
   },
   Orca: {
     zh: `在可长期保留的目录中依次运行以下命令，每步成功后继续。

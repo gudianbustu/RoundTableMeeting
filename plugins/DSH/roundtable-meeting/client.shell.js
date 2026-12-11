@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
       const root=React.useRef(null);
       React.useEffect(()=>{
         if (!root.current || !sessionId) return;
-        return mount(root.current,{version:1,async call(op,data={}) {
+        return mount(root.current,{version:1,rolePrompts:true,async call(op,data={}) {
           if(op==='open_link') {
             const url=new URL(data.url);
             if (['http:','https:'].includes(url.protocol)) window.open(url.href,'_blank','noopener');

@@ -48,7 +48,7 @@ function workspace(op,a){
     }
     case 'save_profile':{
       const list=collection(profiles),p=list.find(x=>x.id===a.id)||{id:crypto.randomUUID()};
-      Object.assign(p,{name:a.name,avatar:a.avatar,image:a.avatar});if(!list.includes(p))list.push(p);defaults.set(site.url,p.id);break;
+      Object.assign(p,{name:a.name,avatar:a.avatar,image:a.avatar,rolePrompt:a.rolePrompt?.trim()||''});if(!list.includes(p))list.push(p);defaults.set(site.url,p.id);break;
     }
     case 'move_meeting':{
       const list=meetingList(),from=list.findIndex(m=>m.meetingId===a.id);
@@ -64,7 +64,9 @@ function workspace(op,a){
     case 'remove_profile':profiles.set(site.url,collection(profiles).filter(x=>x.id!==a.id));break;
     case 'select_profile':defaults.set(site.url,a.id);break;
     case 'create':{const id=crypto.randomUUID();meetingList().push({meetingId:id,name:a.name,sceneId:a.sceneId});return {meetingId:id}}
-    case 'join':join(a.meetingId,a.identity);break;
+    case 'join':
+      join(a.meetingId,a.identity);
+      return {requestId:crypto.randomUUID(),rolePrompt:collection(profiles).find(p=>p.id===a.identity).rolePrompt};
     case 'leave':meeting=null;break;
     default:throw Error('尚未模拟此操作');
   }

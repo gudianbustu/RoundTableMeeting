@@ -7,7 +7,7 @@ export async function renderCodexPanel() {
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>圆桌会议</title>
 <style>:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}body{margin:0}#panel{height:100dvh}</style>
-<div id="panel"></div>
+<div id="panel" data-role-prompts></div>
 <script type="module">
 ${panel}
 ${adapter}

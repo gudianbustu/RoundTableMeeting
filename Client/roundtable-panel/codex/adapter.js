@@ -27,13 +27,14 @@ async function tool(name,args){
 }
 const root=document.getElementById('panel');
 async function start(){
-  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.18'},appCapabilities:{},protocolVersion:'2026-01-26'});
+  const init=await rpc('ui/initialize',{appInfo:{name:'roundtable-meeting',version:'0.3.20'},appCapabilities:{},protocolVersion:'2026-01-26'});
   theme(init.hostContext);
   send({method:'ui/notifications/initialized',params:{}});
   const draftId=crypto.randomUUID();
-  const dispose=mount(root,{version:1,call(op,data){
+  const dispose=mount(root,{version:1,rolePrompts:true,call(op,data){
     if(op==='start_join'){
-      const prompt='请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。若为持续参会且没有现有目标，请先创建本次圆桌目标再开始监听。';
+      let prompt='请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。若为持续参会且没有现有目标，请先创建本次圆桌目标再开始监听。';
+      if(data.rolePrompt)prompt+='\n\n入会成功后，请在本场会议中使用以下身份设定：\n'+data.rolePrompt;
       return rpc('ui/message',{role:'user',content:[{type:'text',text:prompt}],
         ...(data.newConversation?{_meta:{'com.google.antigravity/message':{target:'new'}}}:{})
       }).then(result=>{

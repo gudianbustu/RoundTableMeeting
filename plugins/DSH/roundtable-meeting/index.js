@@ -40,7 +40,9 @@ export async function apply(ctx) {
       let result;
       if(op === 'start_join') {
         if(typeof data.requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(data.requestId)) throw Error('入会请求无效');
-        await host.deliver(sessionId,'请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。');
+        let prompt='请调用圆桌插件 meeting_confirm_join，requestId='+data.requestId+'。成功后按 guide 参会。';
+        if(data.rolePrompt)prompt+='\n\n入会成功后，请在本场会议中使用以下身份设定：\n'+data.rolePrompt;
+        await host.deliver(sessionId,prompt);
         result={};
       } else {
         result=await workspaceAction(sessionId,op==='state'?'overview':op,data);

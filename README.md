@@ -146,14 +146,14 @@ In the ZCode plugin marketplace, add `https://github.com/gudianbustu/RoundTableM
 
 ## Install the DeepSeek Harness plugin
 
-In DeepSeek Harness Desktop, open Plugins → Add plugin, paste `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.7.tgz` as the package source, then install and enable it. Restart if prompted and open RoundTable Meeting in the chat sidebar.
+In DeepSeek Harness Desktop, open Plugins → Add plugin, paste `https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/local-dsh-roundtable-meeting-0.1.9.tgz` as the package source, then install and enable it. Restart if prompted and open RoundTable Meeting in the chat sidebar.
 
 ## Install the Orca plugin
 
 From a permanent directory, run each command after the previous one succeeds.
 
 ```shell
-npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.4.tgz
+npm install --prefix ./roundtable-orca --ignore-scripts https://raw.githubusercontent.com/gudianbustu/RoundTableMeeting/master/plugins/packages/roundtable-orca-0.1.6.tgz
 node ./roundtable-orca/node_modules/roundtable-orca/configure.mjs
 orca plugin validate ./roundtable-orca/node_modules/roundtable-orca
 orca plugin install ./roundtable-orca/node_modules/roundtable-orca

@@ -7,9 +7,11 @@ function json(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function startJoin(thread, requestId) {
+async function startJoin(thread, {requestId,rolePrompt}) {
   if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)) throw Error('入会请求无效');
-  await host.deliver(thread, '请调用圆桌插件 meeting_confirm_join，requestId=' + requestId + '。成功后按 guide 参会。');
+  let prompt='请调用圆桌插件 meeting_confirm_join，requestId=' + requestId + '。成功后按 guide 参会。';
+  if(rolePrompt)prompt+='\n\n入会成功后，请在本场会议中使用以下身份设定：\n'+rolePrompt;
+  await host.deliver(thread,prompt);
   return {};
 }
 
@@ -26,7 +28,7 @@ export default function activate(orca) {
     if (name === 'workspace.readContext') return json(await orca.host.call('workspace.readContext', {}));
     const thread = input?.threadId ?? await focusedThread();
     if (typeof thread !== 'string' || !thread) throw Error('请先选择要绑定的聊天');
-    if (name === 'start_join') return startJoin(thread, input.requestId);
+    if (name === 'start_join') return startJoin(thread, input);
     return json(await workspaceAction(thread, name === 'state' ? 'overview' : name, input ?? {}));
   };
   const names = ['state','set_default_mode','set_mode','save_site','select_site','remove_site','register','login','logout',

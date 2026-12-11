@@ -9,6 +9,15 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
     CREATE TABLE IF NOT EXISTS join_requests(id TEXT PRIMARY KEY, draft TEXT NOT NULL, site TEXT NOT NULL, meeting TEXT NOT NULL,
       identity TEXT NOT NULL, link TEXT NOT NULL, details TEXT NOT NULL, expires INTEGER NOT NULL, binding TEXT);
     CREATE TABLE IF NOT EXISTS meeting_views(binding TEXT PRIMARY KEY,details TEXT);`);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if(!db.prepare('PRAGMA table_info(profiles)').all().some(column=>column.name==='rolePrompt'))
+      db.exec("ALTER TABLE profiles ADD COLUMN rolePrompt TEXT NOT NULL DEFAULT ''");
+    db.exec('COMMIT');
+  } catch(error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   if (db.prepare("INSERT OR IGNORE INTO preferences VALUES('','https://rtm.materalcmx.com:10028')").run().changes)
     db.prepare('INSERT OR IGNORE INTO sites(url,name) VALUES(?,?)').run('https://rtm.materalcmx.com:10028','圆桌会议');
   const selected=thread=>db.prepare('SELECT * FROM sites ORDER BY url=COALESCE((SELECT site FROM preferences WHERE thread=?),\'\') DESC,name LIMIT 1').get(thread);
@@ -19,7 +28,7 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
     const meetings=bindings.map(row=>({...JSON.parse(db.prepare('SELECT details FROM meeting_views WHERE binding=?').get(row.id)?.details || '{}'),
       bindingId:row.id,site:row.site,wake:row.mode!=='next',modeFixed:!row.mode}));
     return {defaultMode:defaultMode(),site:site?.url, sites:db.prepare('SELECT url,name,account FROM sites ORDER BY name').all(),
-      profiles:db.prepare('SELECT p.id,p.name,p.avatar,p.image '+profileOrder).all(site?.url||''),
+      profiles:db.prepare('SELECT p.id,p.name,p.avatar,p.image,p.rolePrompt '+profileOrder).all(site?.url||''),
       identity:site?.identity,meeting:meetings[0],meetings};
   }
   async function api(site,path,body) {
@@ -120,7 +129,11 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
         const entry=(await get('/api/avatars')).find(e=>e.id===a.avatar);
         if(!entry)throw Error('请选择站点中的头像');
         const id=a.id||randomUUID();
-        db.prepare('INSERT INTO profiles(site,id,name,avatar,image) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar,image=excluded.image').run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl));setProfile(id);break;
+        const rolePrompt=a.rolePrompt?.trim()??null;
+        db.prepare(`INSERT INTO profiles(site,id,name,avatar,image,rolePrompt) VALUES(?,?,?,?,?,COALESCE(?, ''))
+          ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar,image=excluded.image,
+          rolePrompt=COALESCE(?,profiles.rolePrompt)`).run(site.url,id,a.name.trim(),a.avatar,await icon(site,entry.imageUrl),rolePrompt,rolePrompt);
+        setProfile(id);break;
       }
       case 'preview_code': {
         const code=String(a.code ?? '').trim();
@@ -139,9 +152,9 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
       case 'join': {
         db.prepare('DELETE FROM join_requests WHERE expires<=?').run(Date.now());
         const existing=db.prepare('SELECT id FROM join_requests WHERE draft=? AND site=? AND meeting=? AND identity=? AND binding IS NULL').get(thread,site.url,a.meetingId,a.identity);
-        if(existing)return {requestId:existing.id};
         const person=profile(a.identity);
         if(!person)throw Error('请先选择身份');
+        if(existing)return {requestId:existing.id,rolePrompt:person.rolePrompt};
         const path='/api/meetings/'+encodeURIComponent(a.meetingId);
         const meeting=await get(path);
         const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
@@ -149,7 +162,7 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
         const id=randomUUID();
         const details={defaultMode:defaultMode(),meetingId:a.meetingId,title:meeting.name,name:person.name,image:person.image,siteName:site.name};
         db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(id,thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
-        return {requestId:id};
+        return {requestId:id,rolePrompt:person.rolePrompt};
       }
       case 'confirm_join': {
         const request=db.prepare('SELECT * FROM join_requests WHERE id=? AND expires>?').get(a.requestId,Date.now());
