@@ -2,12 +2,15 @@ import { FeedbackNotice } from '@/FeedbackNotice'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Space, Spin } from 'antd'
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import rendererAsset from 'pdfjs-dist/build/pdf.worker.min.mjs?scene-asset'
+import { withRenderer } from '@/withRenderer'
 
-GlobalWorkerOptions.workerSrc = workerUrl
+export default withRenderer<PreviewProps>(rendererAsset, PdfAttachmentPreview)
+
+type PreviewProps = { url: string; name: string }
 
 /** 按页加载和渲染 PDF 供翻阅，支持在文档加载失败后重试。 */
-export default function PdfAttachmentPreview({ url, name }: { url: string; name: string }) {
+function PdfAttachmentPreview({ url, name, rendererUrl }: PreviewProps & { rendererUrl: string }) {
   const container = useRef<HTMLDivElement>(null)
   const [document, setDocument] = useState<PDFDocumentProxy>()
   const [pageNumber, setPageNumber] = useState(1)
@@ -23,13 +26,14 @@ export default function PdfAttachmentPreview({ url, name }: { url: string; name:
   }
 
   useEffect(() => {
+    GlobalWorkerOptions.workerSrc = rendererUrl
     let disposed = false
     const task = getDocument({ url, withCredentials: true, cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' })
     void task.promise.then(value => { if (!disposed) setDocument(value) }).catch(() => {
       if (!disposed) { setError(true); setBusy(false) }
     })
     return () => { disposed = true; void task.destroy().catch(() => {}) }
-  }, [url, attempt])
+  }, [url, attempt, rendererUrl])
 
   useEffect(() => {
     if (!document || !container.current) return

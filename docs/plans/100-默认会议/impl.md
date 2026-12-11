@@ -22,7 +22,7 @@
 
 核心数据库从已发布的 `20261205041654_PurgeDeletedMeetingRecords` 通过一次 `ExtractDefaultMeeting` 迁移直接升级。迁移保留账号密码、房间、成员、会话控制待办和账号通知游标。旧会议正文、上传与附件记录、消息待办、网页投递和账号提醒一并清理，避免升级后领取到无法读取的消息。迁移移除旧消息、提及、回复任务及讨论表。已有房间登记默认会议场景。升级后原账号可用原密码登录并创建房间。
 
-默认会议安装包通过 `dotnet msbuild extensions/meeting/package.proj -restore` 独立组装。可用 `-p:ScenePackageDirectory=<绝对路径>` 指定目标目录。构建脚本在独立的中间目录按扩展锁文件安装前端依赖，从 `extensions/meeting/client/` 构建使用前端 SDK 的沙箱页面，写入包内的 `ui/`。清单位于包根目录，`server/` 包含工作进程、自身的运行时配置和依赖。开发启动脚本将该包安装到宿主输出目录。根目录发布脚本默认只打包宿主，显式传入 `-IncludeDefaultMeeting` 时才调用扩展的独立打包入口，并将产物安装到发布目录的 `extensions/meeting/`。
+默认会议由 `extensions/meeting/build.ps1 -Destination <安装目录>` 组装。安装目录包含清单、服务端扩展和 `client/index.js`。构建脚本将 Mermaid 渲染器与 PDF Worker 按内容哈希写入 `client/assets/`。浏览器每次进入房间都向宿主重新验证入口。宿主先检查房间访问权限，再按已打开脚本的 SHA-256 计算 ETag。内容相同返回 304，内容变化返回新脚本并协商传输压缩。聊天组件首次显示相应预览时，通过场景 SDK 的 `readAsset` 读取独立资源。同一场景内的预览共享加载结果。资源接口校验房间访问权限，并支持浏览器使用 ETag 重新验证缓存。
 
 默认会议通过前端 SDK 读取快照和提交动作，通过后端 SDK 接收宿主生命周期调用、注册业务入口和提交待办。
 

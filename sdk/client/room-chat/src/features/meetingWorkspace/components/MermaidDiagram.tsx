@@ -1,10 +1,15 @@
 import { FeedbackNotice } from '@/FeedbackNotice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Spin } from 'antd'
-import mermaidUrl from 'mermaid/dist/mermaid.min.js?url'
+import rendererAsset from 'mermaid/dist/mermaid.min.js?scene-asset'
+import { withRenderer } from '@/withRenderer'
+
 import ImageAttachmentPreview from './ImageAttachmentPreview'
 import './MermaidDiagram.css'
 import frameTemplate from './MermaidDiagramFrame.html?raw'
+
+type DiagramProps = { source: string; onImage?: (url: string) => void }
+export default withRenderer<DiagramProps>(rendererAsset, MermaidDiagram)
 
 const escapeText = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -22,15 +27,15 @@ function remember(source: string, blob: Blob) {
 }
 
 /** 将图表源码渲染为预览，可向上层返回图像地址；超过 50000 个代码单元的输入跳过渲染。 */
-export default function MermaidDiagram({ source, onImage }: { source: string; onImage?: (url: string) => void }) {
+function MermaidDiagram({ source, onImage, rendererUrl }: DiagramProps & { rendererUrl: string }) {
   const [cached] = useState(() => onImage ? thumbnails.get(source) : undefined)
   const markup = useMemo(() => {
     if (source.length > 50_000) return ''
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
     return frameTemplate.replaceAll('__NONCE__', nonce)
-      .replace('__RENDERER__', () => new URL(mermaidUrl, window.location.href).href)
+      .replace('__RENDERER__', () => rendererUrl)
       .replace('__SOURCE__', () => escapeText(source))
-  }, [source])
+  }, [source, rendererUrl])
   const frame = useRef<HTMLIFrameElement>(null)
   const reader = useRef<HTMLElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)

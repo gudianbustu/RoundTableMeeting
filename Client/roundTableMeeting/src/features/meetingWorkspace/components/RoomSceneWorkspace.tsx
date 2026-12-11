@@ -90,7 +90,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
   }, [palette, mode, colors])
   useEffect(() => {
     const abort = new AbortController()
-    void request(`${base}/${id}/client`, { signal: abort.signal }).then(r => r.text()).then(setSource)
+    void request(`${base}/${id}/client`, { signal: abort.signal, cache: 'no-cache' }).then(r => r.text()).then(setSource)
       .catch(e => { if (!abort.signal.aborted) setError(String(e)) })
     const click = (event: Event) => {
       const { meetingId, target } = (event as CustomEvent).detail
@@ -167,6 +167,14 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
       port.current = channel.port1
       channel.port1.onmessage = async ({ data }) => {
         if (data?.kind === 'sceneVisible') { setVisible(true); return }
+        if (data?.kind === 'readAsset') {
+          try {
+            if (typeof data.name !== 'string' || !/^[\w-][\w.-]*$/.test(data.name)) throw Error('无效的场景资源名。')
+            const response = await request(`${base}/${id}/assets/${encodeURIComponent(data.name)}`, { cache: 'default' })
+            channel.port1.postMessage({ id: data.id, value: await response.blob() })
+          } catch (error) { channel.port1.postMessage({ id: data.id, error: String(error) }) }
+          return
+        }
         if (data?.kind === 'openExternal') {
           try {
             if (typeof data.input !== 'string') throw Error('无效的链接地址。')

@@ -59,6 +59,8 @@ export interface SceneClient {
   room(name: 'renameSelf' | 'leaveSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>
   context: SceneContext
+  /** Read a packaged file from this scene's client/assets directory. */
+  readAsset(name: string): Promise<Blob>
   binary(name: string, options?: { parameters?: Record<string,string>; body?: Blob; range?: string; signal?: AbortSignal }): Promise<{ body: ReadableStream<Uint8Array> | null; status: number; contentType: string; contentRange: string | null }>
   action<T>(name: string, input?: unknown): Promise<T>
   onEvent(listener: (event: SceneWebEvent) => void): () => void

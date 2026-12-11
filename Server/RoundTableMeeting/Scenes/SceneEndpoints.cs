@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.Net.Http.Headers;
 using RoundTableMeeting.Authentication;
 
 namespace RoundTableMeeting.Scenes;
@@ -45,8 +47,9 @@ internal static class SceneEndpoints
             }
             catch (BadHttpRequestException ex) { return Results.Problem(ex.Message,statusCode:ex.StatusCode); }
         });
-        var routes=app.MapGroup("/api/rooms/{room:guid}/scene").RequireAuthorization()
-            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true),new NoStoreResponseAttribute());
+        var sceneRoutes = app.MapGroup("/api/rooms/{room:guid}/scene").RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true));
+        var routes = sceneRoutes.MapGroup("").WithMetadata(new NoStoreResponseAttribute());
         routes.MapGet("",(Guid room,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
             Run(()=>scenes.Status(room,User(http),ct)));
         routes.MapGet("/{generation:guid}/activities", (Guid room, Guid generation, HttpContext http, SceneActivities activities, CancellationToken ct) =>
@@ -79,12 +82,38 @@ internal static class SceneEndpoints
         }));
         routes.MapPut("",(Guid room,Selection body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
             Run(async()=>{ await scenes.Select(room,User(http),body.Id,ct); return new { }; }));
-        routes.MapGet("/{id}/client", async (Guid room,string id,HttpContext http,SceneCatalog catalog,SceneRuntime scenes,CancellationToken ct) =>
+        sceneRoutes.MapGet("/{id}/client", async (Guid room, string id, HttpContext http, SceneCatalog catalog, SceneRuntime scenes, CancellationToken ct) =>
         {
-            var access=await Run(()=>scenes.Status(room,User(http),ct));
-            return access is Microsoft.AspNetCore.Http.HttpResults.Ok<object> && catalog.Entries.TryGetValue(id,out var entry)
-                ? Results.File(entry.Client,"text/javascript") : Results.NotFound();
-        });
+            var access = await Run(() => scenes.Status(room, User(http), ct));
+            if (access is not Microsoft.AspNetCore.Http.HttpResults.Ok<object> || !catalog.Entries.TryGetValue(id, out var entry))
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.NotFound();
+            }
+
+            // Hash and serve the same open file even if the package is replaced during the request.
+            var script = new FileStream(entry.Client, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            http.Response.RegisterForDisposeAsync(script);
+            var digest = await SHA256.HashDataAsync(script, ct);
+            script.Position = 0;
+            var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(digest)}\"", isWeak: true);
+            http.Response.Headers.CacheControl = "private, no-cache, must-revalidate";
+            return Results.Stream(script, "text/javascript", entityTag: tag);
+        }).WithMetadata(new SceneScriptResponse());
+        sceneRoutes.MapGet("/{id}/assets/{name}", async (Guid room, string id, string name, HttpContext http, SceneCatalog catalog, SceneRuntime scenes, CancellationToken ct) =>
+        {
+            var access = await Run(() => scenes.Status(room, User(http), ct));
+            if (access is not Microsoft.AspNetCore.Http.HttpResults.Ok<object>) return access;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"\A[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\z") ||
+                !catalog.Entries.TryGetValue(id, out var entry)) return Results.NotFound();
+            var file = new FileInfo(Path.Combine(Path.GetDirectoryName(entry.Client)!, "assets", name));
+            if (!file.Exists) return Results.NotFound();
+            http.Response.Headers.CacheControl = "private, no-cache";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(file.FullName, "application/octet-stream", fileDownloadName: name, lastModified: file.LastWriteTimeUtc,
+                entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}\"", isWeak: true));
+        }).WithMetadata(new SceneScriptResponse());
         routes.MapMethods("/{id}/{generation:guid}/binary/{operation}", ["GET","POST"], Transfer);
         routes.MapPost("/{id}/{generation:guid}/{action}",(Guid room,string id,Guid generation,string action,
             JsonElement body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>

@@ -9,7 +9,7 @@ export const feedback = {
   notify: vi.fn(async () => {}),
   system: vi.fn(async () => true),
 }
-const client = {feedback} as unknown as SceneClient
+const client = {feedback, readAsset: async () => new Blob()} as unknown as SceneClient
 export function render(ui: ReactElement) {
   return renderComponent(ui, {wrapper: ({children}) => <MeetingClient.Provider value={client}>{children}</MeetingClient.Provider>})
 }

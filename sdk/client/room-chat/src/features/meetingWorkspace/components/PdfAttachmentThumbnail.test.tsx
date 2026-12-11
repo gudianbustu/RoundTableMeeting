@@ -1,4 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { render } from '@/feedbackTestTools'
 import { afterEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ getDocument: vi.fn() }))
 vi.mock('pdfjs-dist', () => ({ getDocument: mocks.getDocument, GlobalWorkerOptions: {} }))
@@ -16,7 +17,7 @@ it('renders only page one, labels the total, and releases the document after pai
 })
 it('keeps a fallback for malformed PDFs and still releases loading resources', async () => {
   const destroy = vi.fn(async () => {})
-  mocks.getDocument.mockReturnValue({ promise: Promise.reject(new Error('invalid')), destroy })
+  mocks.getDocument.mockImplementation(() => ({ promise: Promise.reject(new Error('invalid')), destroy }))
   render(<PdfAttachmentThumbnail url="/broken" name="broken.pdf" />)
   await screen.findByText('缩略预览暂不可用')
   expect(destroy).toHaveBeenCalledOnce()

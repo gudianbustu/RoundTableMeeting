@@ -26,6 +26,11 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    builder.Services.AddResponseCompression(options =>
+    {
+        options.EnableForHttps = true;
+        options.MimeTypes = ["text/javascript", "application/octet-stream"];
+    });
     builder.Host.UseSerilog((context, services, configuration) => configuration
         .ReadFrom.Configuration(context.Configuration)
         .ReadFrom.Services(services)
@@ -97,6 +102,8 @@ try
     });
     app.UseHttpsRedirection();
     app.UseRouting();
+    app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<SceneScriptResponse>() is not null,
+        branch => branch.UseResponseCompression());
     app.UseDefaultFiles();
     app.UseStaticFiles();
     app.UseMiddleware<SensitiveResponseHeadersMiddleware>();

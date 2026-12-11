@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { rendererAssets } from './renderer-assets.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
-  plugins: [react(), {
+  plugins: [react(), rendererAssets(), {
     name: 'scene-inline-styles',
     enforce: 'post',
     generateBundle(_, bundle) {

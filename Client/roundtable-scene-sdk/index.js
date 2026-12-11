@@ -103,6 +103,7 @@ export function connectScene(port, context, state = 'connecting', appearance) {
   }
   return {
     context,
+    readAsset: name => send('readAsset', name),
     get appearance() { return appearance },
     onAppearanceChanged(listener) {
       appearanceListeners.add(listener)
