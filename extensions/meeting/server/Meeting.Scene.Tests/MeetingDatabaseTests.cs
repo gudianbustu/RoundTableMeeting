@@ -1,5 +1,5 @@
-using Meeting.Scene.Domain.Entities;
-using Meeting.Scene.Repository.Sqlite.Database;
+using RoundTableMeeting.RoomChat.Domain.Entities;
+using RoundTableMeeting.RoomChat.Repository.Sqlite.Database;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Meeting.Scene.Extension;
+using RoundTableMeeting.RoomChat.Extension;
 using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Scene.Sdk;
 

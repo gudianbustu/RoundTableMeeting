@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../Meeting.Scene.Domain/Meeting.Scene.Domain.csproj" />
-    <ProjectReference Include="../Meeting.Scene.Abstraction/Meeting.Scene.Abstraction.csproj" />
-  </ItemGroup>
-</Project>

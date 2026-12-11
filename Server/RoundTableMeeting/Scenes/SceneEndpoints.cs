@@ -21,6 +21,30 @@ internal static class SceneEndpoints
                 ? Results.File(path, "text/plain") : Results.NotFound())
             .RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
+        var chat = app.MapGroup("/api/rooms/{room:guid}/chat").RequireAuthorization()
+            .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true), new NoStoreResponseAttribute());
+        chat.MapPost("/{action}", (Guid room, string action, JsonElement body, HttpContext http, SceneRuntime runtime, CancellationToken ct) =>
+            Run(async () =>
+            {
+                if (action is not ("send" or "historyPage" or "historyMessage" or "historyIndex" or "submissionResult"
+                    or "attachmentLimits" or "markConversationRead")) throw new BadHttpRequestException("未知聊天操作。",404);
+                var user = User(http);
+                var generation = await runtime.ChatGeneration(room,user,false,ct);
+                return await runtime.Invoke(room,user,false,null,generation,"chat_" + action,body,ct);
+            }));
+        chat.MapMethods("/binary/{operation}", ["GET","POST"], async (Guid room, string operation, HttpContext http,
+            SceneRuntime runtime, CancellationToken ct) =>
+        {
+            if (operation is not ("upload" or "download")) return Results.NotFound();
+            try
+            {
+                var user = User(http);
+                var generation = await runtime.ChatGeneration(room,user,false,ct);
+                var binary = BinaryRequest(http,http.Request.Query.ToDictionary(p => p.Key,p => p.Value.ToString()));
+                return BinaryResult(http, await runtime.Transfer(room,user,null,generation,"chat_" + operation,binary,ct));
+            }
+            catch (BadHttpRequestException ex) { return Results.Problem(ex.Message,statusCode:ex.StatusCode); }
+        });
         var routes=app.MapGroup("/api/rooms/{room:guid}/scene").RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet:true),new NoStoreResponseAttribute());
         routes.MapGet("",(Guid room,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>

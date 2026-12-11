@@ -20,3 +20,25 @@ export const sceneTools = [
     inputSchema:{type:'object', properties:{room, sceneGeneration:{type:'string',format:'uuid'}, name:{type:'string'}, input:{type:'object'}},
       required:['room','sceneGeneration','name','input'], additionalProperties:false}}
 ];
+
+const uuid = {type:'string', format:'uuid'};
+const sendProperties = {
+  room, clientSubmissionId:{...uuid, description:'本次发送的标识，重试同一消息时复用。'},
+  content:{type:'string'}, attachmentIds:{type:'array', items:uuid, uniqueItems:true},
+  replyToMessageId:uuid,
+  candidates:{type:'array', description:'个人点名的位置和长度按 UTF-16 计算。', items:{
+    type:'object', properties:{participantId:uuid, startOffset:{type:'integer',minimum:0}, length:{type:'integer',minimum:2}},
+    required:['participantId','startOffset','length'], additionalProperties:false
+  }}
+};
+const sendSchema = {type:'object', required:['room','clientSubmissionId','content'], additionalProperties:false};
+export const chatTools = [
+  {name:'chat_send_public_message', description:'向当前房间的公屏发送消息。',
+    inputSchema:{...sendSchema, properties:sendProperties}},
+  {name:'chat_send_private_message', description:'向一名在会成员发送私聊，用成员 ID 或唯一房间昵称指定对方。',
+    inputSchema:{...sendSchema, properties:{...sendProperties, recipientParticipantId:uuid, recipientDisplayName:{type:'string'}},
+      anyOf:[{required:['recipientParticipantId']},{required:['recipientDisplayName']}]}},
+  {name:'chat_history', description:'查看本成员可见的公屏和私聊历史。用 nextBeforeSequence 向前翻页。',
+    annotations:{readOnlyHint:true}, inputSchema:{type:'object', required:['room'], additionalProperties:false,
+      properties:{room,beforeSequence:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:10,default:5}}}}
+];

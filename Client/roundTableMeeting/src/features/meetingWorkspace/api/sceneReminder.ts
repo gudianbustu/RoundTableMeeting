@@ -63,6 +63,11 @@ function evaluateRule(source: string, event: ReminderEvent, signal: AbortSignal)
 }
 
 export async function handleSceneReminder(user: string, event: ReminderEvent, open: (path: string) => void, signal: AbortSignal) {
+  if (event.payload.type === 'room.chat.mentioned') {
+    if (signal.aborted || (location.pathname === '/meetings/' + event.room && document.visibilityState === 'visible' && document.hasFocus())) return
+    await displayDesktopNotice(user, {...event, extensionId:'room-chat', title:'圆桌会议', body:'有人在房间中提到了你。'}, open)
+    return
+  }
   if (!/^[a-z][a-z0-9-]*$/.test(event.extensionId) || !notificationPreference(user, event.extensionId)) return
   const response = await fetch('/api/scenes/' + event.extensionId + '/reminder', { signal })
   if (!response.ok) return

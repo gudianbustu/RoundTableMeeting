@@ -8,6 +8,7 @@ import { RoomMembers } from './RoomMembers'
 import { meetingTheme } from './meetingTheme'
 
 export function mountMemberSidebar(parent: HTMLElement, client: SceneClient, options: {
+  chat?: () => React.ReactNode
   members: () => RoomMember[]
   badge: (member: Pick<RoomMember,'participantId'>) => string
   refresh: () => Promise<void>
@@ -17,18 +18,20 @@ export function mountMemberSidebar(parent: HTMLElement, client: SceneClient, opt
   container.className = 'scoped-chat scene-member-overlay'
   parent.append(container)
   const root = createRoot(container)
+  let selected: 'members' | 'chat' = 'members'
   let open = false
   let mounted = false
+  const setPanelWidth = (width: number) => parent.style.setProperty('--scene-sidebar-width', width + 'px')
   function Panel() {
     const [shown, setShown] = useState(open)
     if (open && !shown) setShown(true)
     const members = options.members().filter(m => m.membershipState !== 'left')
     return <ConfigProvider theme={meetingTheme(client.appearance)}>
-      <MeetingSidePanel tab={open || shown ? 'members' : undefined} reader={false} store={client.localStore}
+      <MeetingSidePanel onWidthChange={setPanelWidth} extraTabs={options.chat ? [{id:'chat',label:'对话'}] : []} tab={open || shown ? selected : undefined} reader={false} store={client.localStore}
         open={open} online={members.filter(m => m.online).length} total={members.length}
-        onTab={() => {}} onClose={() => toggle(false)} onClosed={() => setShown(false)}>
-        {(open || shown) && <RoomMembers client={client} members={members} badge={options.badge}
-          refresh={options.refresh} onError={options.onError}/>}
+        onTab={tab => { selected = tab; update() }} onClose={() => toggle(false)} onClosed={() => setShown(false)}>
+        {(open || shown) && (selected === 'chat' ? options.chat?.() : <RoomMembers client={client} members={members} badge={options.badge}
+          refresh={options.refresh} onError={options.onError}/>)}
       </MeetingSidePanel>
     </ConfigProvider>
   }
@@ -43,6 +46,6 @@ export function mountMemberSidebar(parent: HTMLElement, client: SceneClient, opt
     update()
     if (open) void options.refresh()
   }
-  const unsubscribe = client.onHeaderClick(target => { if (target === 'members') toggle(!open) })
-  return { update, dispose() { unsubscribe(); root.unmount(); container.remove() } }
+  const unsubscribe = client.onHeaderClick(target => { if (target === 'members') { const next = !open || selected !== 'members'; selected = 'members'; toggle(next) } })
+  return { update, openChat() { selected = 'chat'; toggle(true) }, dispose() { unsubscribe(); root.unmount(); container.remove() } }
 }

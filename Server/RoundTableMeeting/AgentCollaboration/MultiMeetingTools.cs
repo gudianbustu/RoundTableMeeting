@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text.Json;
+using RoundTableMeeting.RoomChat.Abstraction.Contracts.RealtimeChat;
 using Microsoft.AspNetCore.DataProtection;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -70,6 +71,79 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
             throw new McpException(e.Message);
         }
     }
+
+    /// <summary>列出绑定房间的聊天操作。</summary>
+    /// <param name="room">参会绑定。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>公屏、私聊、历史及附件工具。</returns>
+    [McpServerTool(Name = "room_chat_tools", ReadOnly = true)]
+    [Description("List room chat operations and their input schemas. Available across scene changes.")]
+    public Task<object> RoomChatTools(string room, CancellationToken ct) =>
+        Route(room, "room_chat_tools", new(), local => local.Scene(Guid.Empty, null, default, ct, true), ct);
+
+    /// <summary>以当前成员身份执行房间聊天操作。</summary>
+    /// <param name="room">参会绑定。</param>
+    /// <param name="name">聊天操作名称。</param>
+    /// <param name="input">聊天参数。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>聊天操作的结果。</returns>
+    [McpServerTool(Name = "room_chat_call")]
+    [Description("Run a room_chat_tools operation with the current room membership and active scene rules.")]
+    public Task<object> RoomChatCall(string room, string name, Dictionary<string, JsonElement> input, CancellationToken ct)
+    {
+        var args = JsonSerializer.SerializeToElement(input);
+        return RouteChat(room, name, args, ct);
+    }
+
+    private static readonly JsonSerializerOptions ChatArguments = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private Task<object> RouteChat(string room, string name, JsonElement args, CancellationToken ct) =>
+        Route(room, "room_chat_call", new() { SceneAction = new(Guid.Empty, name, args) },
+            local => local.Scene(Guid.Empty, name, args, ct, true), ct);
+
+    /// <summary>向当前房间公屏发言。重试同一条消息时复用 clientSubmissionId。</summary>
+    /// <param name="room">入会取得的房间绑定。</param>
+    /// <param name="clientSubmissionId">本次发送的 UUID。重试同一条消息时复用。</param>
+    /// <param name="content">消息正文。只发附件时传空字符串。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <param name="attachmentIds">已上传的附件标识。</param>
+    /// <param name="candidates">选中的个人点名，位置和长度按 UTF-16 计算。</param>
+    /// <param name="replyToMessageId">同一会话中的引用消息。</param>
+    /// <returns>核心聊天操作结果。</returns>
+    [McpServerTool(Name = "chat_send_public_message")]
+    [Description("向当前房间公屏发言。重试同一条消息时复用 clientSubmissionId。")]
+    public Task<object> SendPublicMessage(string room, Guid clientSubmissionId, string content, CancellationToken ct, Guid[]? attachmentIds = null, MentionCandidateDto[]? candidates = null, Guid? replyToMessageId = null) =>
+        RouteChat(room, "chat_send_public_message", JsonSerializer.SerializeToElement(new { clientSubmissionId, content, attachmentIds, candidates, replyToMessageId }, ChatArguments), ct);
+
+    /// <summary>向一名在会成员发私聊。通过成员 ID 或唯一房间昵称指定对方，重试时复用 clientSubmissionId。</summary>
+    /// <param name="room">入会取得的房间绑定。</param>
+    /// <param name="clientSubmissionId">本次发送的 UUID。重试同一条消息时复用。</param>
+    /// <param name="content">消息正文。只发附件时传空字符串。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <param name="recipientParticipantId">私聊接收成员标识。</param>
+    /// <param name="recipientDisplayName">私聊接收成员的房间昵称。</param>
+    /// <param name="attachmentIds">已上传的附件标识。</param>
+    /// <param name="candidates">选中的个人点名，位置和长度按 UTF-16 计算。</param>
+    /// <param name="replyToMessageId">同一会话中的引用消息。</param>
+    /// <returns>核心聊天操作结果。</returns>
+    [McpServerTool(Name = "chat_send_private_message")]
+    [Description("向一名在会成员发私聊。通过成员 ID 或唯一房间昵称指定对方，重试时复用 clientSubmissionId。")]
+    public Task<object> SendPrivateMessage(string room, Guid clientSubmissionId, string content, CancellationToken ct, Guid? recipientParticipantId = null, string? recipientDisplayName = null, Guid[]? attachmentIds = null, MentionCandidateDto[]? candidates = null, Guid? replyToMessageId = null) =>
+        RouteChat(room, "chat_send_private_message", JsonSerializer.SerializeToElement(new { clientSubmissionId, content, recipientParticipantId, recipientDisplayName, attachmentIds, candidates, replyToMessageId }, ChatArguments), ct);
+
+    /// <summary>分页读取当前身份可见的公屏及私聊历史。用 nextBeforeSequence 向前翻页。</summary>
+    /// <param name="room">入会取得的房间绑定。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <param name="beforeSequence">上一页返回的 nextBeforeSequence。</param>
+    /// <param name="limit">每页消息数，默认 5，最多 10。</param>
+    /// <returns>核心聊天操作结果。</returns>
+    [McpServerTool(Name = "chat_history", ReadOnly = true)]
+    [Description("分页读取当前身份可见的公屏及私聊历史。用 nextBeforeSequence 向前翻页。")]
+    public Task<object> ChatHistory(string room, CancellationToken ct, long? beforeSequence = null, int? limit = null) =>
+        RouteChat(room, "chat_history", JsonSerializer.SerializeToElement(new { beforeSequence, limit }, ChatArguments), ct);
 
     /// <summary>确认当前身份已处理指定事件。</summary>
     /// <param name="room">参会句柄。</param>

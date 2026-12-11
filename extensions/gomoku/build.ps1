@@ -15,6 +15,9 @@ if ($Test) {
     dotnet test (Join-Path $PSScriptRoot 'server/Gomoku.Tests') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages"
 }
 dotnet publish (Join-Path $PSScriptRoot 'server/Gomoku.Extension') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages" -o (Join-Path $Destination 'server')
+$chat = Join-Path $repo 'sdk/client/room-chat'
+Push-Location $chat
+try { pnpm install --frozen-lockfile } finally { Pop-Location }
 $ui = New-Item -ItemType Directory -Force (Join-Path $Destination 'client')
 node (Join-Path $PSScriptRoot 'build-client.mjs') (Join-Path $ui 'index.js')
 Copy-Item (Join-Path $PSScriptRoot 'extension.json') $Destination -Force

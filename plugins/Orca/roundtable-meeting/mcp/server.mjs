@@ -1,4 +1,4 @@
-import { meetingTools, sceneTools } from '../tools.mjs';
+import { meetingTools, sceneTools, chatTools } from '../tools.mjs';
 import { host } from '../src/host.mjs';
 import { act, attend, workspaceAction, shutdown, runSceneTool } from '../participation.mjs';
 import { createInterface } from 'node:readline';
@@ -18,12 +18,12 @@ async function dispatch(method, params, signal) {
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {} },
         serverInfo: { name: 'roundtable-meeting', version: '0.1.6' } };
     case 'ping': return {};
-    case 'tools/list': return { tools: [...meetingTools,...sceneTools] };
+    case 'tools/list': return { tools: [...meetingTools,...sceneTools,...chatTools] };
     case 'tools/call': {
       const id = thread();
       const args = params.arguments ?? {};
       try {
-        if (sceneTools.some(tool => tool.name === params.name)) {
+        if ([...sceneTools,...chatTools].some(tool => tool.name === params.name)) {
           const result = await runSceneTool(id,params.name,args,signal);
           return {content:[{type:'text',text:JSON.stringify(result)}]};
         }

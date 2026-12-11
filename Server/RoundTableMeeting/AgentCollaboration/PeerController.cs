@@ -34,6 +34,8 @@ public sealed class PeerController : ControllerBase
             var room = local.Local(command.Room);
             object value = operation switch
             {
+                "room_chat_tools" => await room.Scene(Guid.Empty, null, default, ct, true),
+                "room_chat_call" when command.SceneAction is { Name: not null } chat => await room.Scene(Guid.Empty, chat.Name, chat.Input, ct, true),
                 "scene_tools" => await room.Scene(Guid.Empty, null, default, ct),
                 "scene_call" when command.SceneAction is { Name: not null } action => await room.Scene(action.SceneGeneration, action.Name, action.Input, ct),
                 "acknowledge_event" when command.EventId is Guid eventId => await room.CompleteDelivery(eventId, ct),

@@ -5,8 +5,8 @@ import { CloseOutlined, TeamOutlined } from '@ant-design/icons'
 import type { SceneClient } from '@roundtable/scene-sdk'
 import './MeetingSidePanel.css'
 
-export function MeetingSidePanel<Tab extends string>({ store, extraTabs = [], open, onClosed, tab, reader, online, total, onTab, onClose, children }: {
-  store: SceneClient['localStore']; extraTabs?: { id: Tab; label: string; icon?: ReactNode }[]; open: boolean; onClosed: () => void; tab?: Tab | 'members'; reader: boolean; online: number; total: number; onTab: (tab: Tab | 'members') => void; onClose: () => void; children: ReactNode
+export function MeetingSidePanel<Tab extends string>({ store, extraTabs = [], onWidthChange, open, onClosed, tab, reader, online, total, onTab, onClose, children }: {
+  onWidthChange?: (width: number) => void; store: SceneClient['localStore']; extraTabs?: { id: Tab; label: string; icon?: ReactNode }[]; open: boolean; onClosed: () => void; tab?: Tab | 'members'; reader: boolean; online: number; total: number; onTab: (tab: Tab | 'members') => void; onClose: () => void; children: ReactNode
 }) {
   const [available,setAvailable] = useState(window.innerWidth)
   useEffect(() => {
@@ -31,6 +31,7 @@ export function MeetingSidePanel<Tab extends string>({ store, extraTabs = [], op
     return () => { active = false }
   }, [store, key, min])
   const width = clamp(preferred[key] ?? (reader ? 520 : 330))
+  useEffect(() => { onWidthChange?.(width) }, [width, onWidthChange])
   const save = (value:number) => {
     edited.current.add(key)
     const next = clamp(value)
@@ -65,7 +66,7 @@ export function MeetingSidePanel<Tab extends string>({ store, extraTabs = [], op
   return sidebar(createElement,{label:tabs.length===1 ? tabs[0].label : '会议侧栏',tabs,selected:tab,onSelect:onTab,onClose,reader,
     hideHeader:reader,content:view,
     closeControl:<Button type="text" size="small" aria-label="关闭右侧面板" icon={<CloseOutlined/>} onClick={onClose}/>,
-    frame:available < 964 ? (header:ReactNode)=><Drawer title={header || undefined} closable={false} placement="right" size="min(360px, calc(100vw - 18px))"
+    frame:available < 964 ? (header:ReactNode)=><Drawer title={header || undefined} closable={false} placement="bottom" size="min(80dvh, 660px)"
       open={open} destroyOnHidden afterOpenChange={visible => { if (!visible) onClosed() }} onClose={onClose}
       rootClassName={reader ? 'workspace-right-drawer is-reader' : 'workspace-right-drawer'}>{view}</Drawer> : undefined,
     panelProps:{className:open ? 'workspace-right-panel is-open' : 'workspace-right-panel',inert:!open,'aria-hidden':!open,

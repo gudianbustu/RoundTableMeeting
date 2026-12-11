@@ -3,7 +3,7 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Gomoku.Extension;
 
-public sealed class GomokuScene : ISceneExtension
+public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule
 {
     private GameStore store = null!;
     public IReadOnlyList<SceneTool> Tools { get; } =
@@ -25,6 +25,29 @@ public sealed class GomokuScene : ISceneExtension
     ];
 
     public void Initialize(string root) => store = new GameStore(root);
+
+    public void ValidateChatSend(SceneContext context, Guid? privateRecipient)
+    {
+        if (privateRecipient.HasValue) throw new ArgumentException("五子棋只支持公屏交流，请将消息发送到房间公屏。");
+    }
+
+    public IReadOnlyList<ChatDeliveryTarget> RouteChat(SceneContext context, ChatRoutingMessage message)
+    {
+        if (message.PrivateRecipient.HasValue) return [];
+
+        var recipients = message.Mentions.ToHashSet();
+        var game = store.Read(context.Room, context.Generation);
+        var opponent = game.Black?.ParticipantId == context.Actor ? game.White
+            : game.White?.ParticipantId == context.Actor ? game.Black : null;
+        if (opponent != null && context.Agents.ContainsKey(opponent.ParticipantId))
+            recipients.Add(opponent.ParticipantId);
+
+        return recipients.Where(id => id != context.Actor && context.Agents.ContainsKey(id))
+            .Select(id => new ChatDeliveryTarget(id, SceneDeliveryPurpose.Notification, !message.Mentions.Contains(id))
+            {
+                Guide = "这是棋桌上的公屏发言。想接话就用当前 room 调用 chat_send_public_message，现在就可以回，不用等轮到你；也不用等回复才走棋。"
+            }).ToArray();
+    }
 
     public object Invoke(SceneContext context, string action, JsonElement input) => GameSnapshot.From(action switch
     {

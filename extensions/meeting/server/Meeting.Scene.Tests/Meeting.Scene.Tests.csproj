@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><IsTestingPlatformApplication>false</IsTestingPlatformApplication></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Meeting.Scene.Application/Meeting.Scene.Application.csproj" />
-    <ProjectReference Include="../Meeting.Scene.Repository.Sqlite/Meeting.Scene.Repository.Sqlite.csproj" />
+    <ProjectReference Include="../../../../Server/RoundTableMeeting.Scene.Sdk/RoundTableMeeting.Scene.Sdk.csproj" />
+    <ProjectReference Include="../../../../Server/RoundTableMeeting.RoomChat/RoundTableMeeting.RoomChat.csproj" />
     <ProjectReference Include="../Meeting.Scene.Extension/Meeting.Scene.Extension.csproj" />
     <Using Include="Xunit" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

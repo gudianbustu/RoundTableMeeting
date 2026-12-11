@@ -33,6 +33,23 @@ public sealed class SceneTests : IDisposable
     private static object Move(int rev,int x,int y,Guid? id=null) => new{operationId=id??Guid.NewGuid(),expectedRevision=rev,x,y};
 
     [Fact]
+    public void PublicTableTalkReachesTheOpponentOnceAndPrivateChatIsUnavailable()
+    {
+        Start();
+        var message = new ChatRoutingMessage(null, [], false, false);
+        var opponent = Assert.Single(scene.RouteChat(Context(human), message));
+        Assert.Equal(bot, opponent.Recipient);
+        Assert.Equal(SceneDeliveryPurpose.Notification, opponent.Purpose);
+        Assert.Contains("chat_send_public_message", opponent.Guide);
+        Assert.Single(scene.RouteChat(Context(human), message with { Mentions = [bot] }));
+        Assert.Empty(scene.RouteChat(Context(viewer), message));
+        Assert.Empty(scene.RouteChat(Context(bot), message));
+        Assert.Empty(scene.RouteChat(Context(human), message with { PrivateRecipient = viewer }));
+        Assert.Throws<ArgumentException>(() => scene.ValidateChatSend(Context(human), viewer));
+        scene.ValidateChatSend(Context(human), null);
+    }
+
+    [Fact]
     public void RulesReachExistingAndNewAgentsOncePerMembership()
     {
         var entry = new SceneNotice("enter",room,generation,null) { Agents = Context(bot).Agents };

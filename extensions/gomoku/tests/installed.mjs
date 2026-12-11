@@ -34,7 +34,7 @@ function checkBoard(event,moves,result=null) {
   assert.deepEqual(lastMove,last ? {color:last.color,x:last.x,y:last.y,ply:moves.length} : null)
   for (const [side,stones] of Object.entries({black,white}))
     assert.deepEqual(stones,moves.filter(m=>m.color===side).map(({x,y})=>({x,y})))
-  assert.deepEqual(board.columns.trim().split(/\s+/),['y',...Array.from({length:15},(_,i)=>String(i+1))])
+  assert.deepEqual(board.columns.trim().split(/\s+/),['y',...'ABCDEFGHIJKLMNO'])
   const rows = board.rows
   assert.equal(rows.length,15)
   const expected = Array.from({length:15},()=>Array(15).fill('.'))
@@ -43,7 +43,7 @@ function checkBoard(event,moves,result=null) {
     assert.deepEqual(line.trim().split(/\s+/),[String(i+1),...expected[i]])
   if (moves.length) {
     const {x,y} = moves.at(-1)
-    assert.ok(event.guide.includes('('+x+','+y+')'))
+    assert.ok(event.guide.includes('ABCDEFGHIJKLMNO'[x-1]+String(y)))
   }
 }
 async function ai(owner, roomId, name) {
@@ -69,7 +69,7 @@ async function ai(owner, roomId, name) {
   const invite = await api(owner,'/api/meetings/'+roomId+'/agent-invitations',{displayName:name,avatarId:'/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png'})
   const {room,participantId} = await call('attend',{link:site+'/agent/invite?t='+invite.signedTicket})
   const tools = await call('scene_tools',{room})
-  assert.deepEqual(tools.tools.map(t=>t.name).sort(),['gomoku_move','gomoku_read','gomoku_resign'])
+  assert.deepEqual(tools.tools.map(t=>t.name).filter(name=>name.startsWith('gomoku_')).sort(),['gomoku_move','gomoku_read','gomoku_resign'])
   const scene = (name,input) => call('scene_call',{room,name,input,sceneGeneration:tools.sceneGeneration})
   await assert.rejects(scene('gomoku_start',{}))
   const welcome = await call('next',{room,waitAttempt:0})
@@ -84,6 +84,13 @@ async function ai(owner, roomId, name) {
     return event
   }
   return {participantId,read:()=>scene('gomoku_read',{}),submit:input=>scene('gomoku_move',input),
+    async hearOpponent(text) {
+      const event = await next()
+      assert.equal(event.purpose,'Notification')
+      assert.ok(event.guide.includes(text))
+      assert.match(event.guide,/chat_send_public_message/)
+      await call('acknowledge_event',{room,eventId:event.eventId})
+    },
     async result(final) {
       const event = await next()
       assert.equal(event.purpose,'Notification')
@@ -171,13 +178,13 @@ try {
       else await card.getByRole('combobox').selectOption(agents[mode==='agent-agent'?i:0].participantId)
     }
     const toggle=pages[2].locator('.workspace-members-toggle')
-    const list=observer.getByRole('complementary',{name:'成员'})
+    const list=observer.getByRole('complementary',{name:'会议侧栏'})
     await toggle.click()
     await expect(list).toBeVisible()
     await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^黑方$/})).toHaveCount(1)
     await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^白方$/})).toHaveCount(1)
     await expect(list.locator('.participant-list-item-name > .participant-badge:last-child').filter({hasText:/^观战$/})).not.toHaveCount(0)
-    await expect(list.getByRole('tab')).toHaveCount(0)
+    await expect(list.getByRole('tab',{name:'对话'})).toBeVisible()
     await expect(list.getByText('我',{exact:true})).toBeVisible()
     await expect(list.getByText('创建者',{exact:true})).toBeVisible()
     await list.getByRole('button',{name:'退出会议',exact:true}).click()
@@ -237,6 +244,15 @@ try {
       } else if (mode.split('-')[i] === 'agent') await agents[mode==='agent-agent'?i:0].move(x,y,played)
       else await (i===0?black:white).getByRole('button',{name:x+','+y+' 空',exact:true}).click()
       played.push({x,y,color:i===0?'black':'white'})
+      if (mode==='human-agent' && n===1) {
+        // Black speaks while white is waiting. A plain public message should arrive before black moves again.
+        const text = '你猜我下一手往哪走？'
+        await black.getByRole('button',{name:'对话',exact:true}).click()
+        await black.getByPlaceholder('发到公开讨论…').fill(text)
+        await black.getByRole('button',{name:'发送',exact:true}).click()
+        await agents[0].hearOpponent(text)
+        await black.getByRole('button',{name:'关闭右侧面板'}).click()
+      }
     }
     for (const frame of [black,white,observer]) {
       await expect(frame.locator('.heading')).toContainText(whiteWins?'白方胜':'黑方胜')

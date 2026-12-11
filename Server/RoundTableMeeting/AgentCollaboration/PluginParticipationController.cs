@@ -67,6 +67,24 @@ public sealed class PluginParticipationController : ControllerBase
     public Task<IActionResult> SceneCall(ToolInput input,CancellationToken ct) => Execute(async () =>
         Ok(await Meetings.Local(input.Room).Scene(input.SceneGeneration,input.Name,input.Input,ct)));
 
+    /// <summary>插件直接执行的房间聊天请求。</summary>
+    /// <param name="Room">私有房间绑定。</param>
+    /// <param name="Name">聊天操作名称。</param>
+    /// <param name="Input">该操作的业务参数。</param>
+    public sealed record ChatInput(string Room, string Name, JsonElement Input);
+
+    /// <summary>以插件绑定的参会身份发送公屏、私聊或读取历史。</summary>
+    /// <param name="input">绑定与聊天参数。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>核心聊天操作结果。</returns>
+    [HttpPost("chat-call")]
+    public Task<IActionResult> ChatCall(ChatInput input, CancellationToken ct) => Execute(async () =>
+    {
+        if (input.Name is not ("chat_send_public_message" or "chat_send_private_message" or "chat_history"))
+            return BadRequest(new { error = "未知聊天操作。" });
+        return Ok(await Meetings.Local(input.Room).Scene(Guid.Empty, input.Name, input.Input, ct, true));
+    });
+
     private MultiMeetingTools Meetings => MultiMeetingTools.ForRequest(HttpContext);
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {

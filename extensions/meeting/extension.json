@@ -10,8 +10,5 @@
   },
   "server": {
     "entry": "server/Meeting.Scene.Extension.dll"
-  },
-  "reminder": {
-    "entry": "client/reminder.js"
   }
 }

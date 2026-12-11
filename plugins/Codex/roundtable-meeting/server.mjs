@@ -1,4 +1,4 @@
-import { meetingTools, sceneTools } from './tools.mjs';
+import { meetingTools, sceneTools, chatTools } from './tools.mjs';
 import { host } from './host.mjs';
 import { act, attend, workspaceAction, shutdown, runSceneTool } from './participation.mjs';
 import { readFile } from 'node:fs/promises';
@@ -28,7 +28,7 @@ async function dispatch(method, params, signal) {
     case 'initialize':
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'roundtable-meeting', version: '0.3.20' } };
     case 'ping': return {};
-    case 'tools/list': return { tools: [...(host.panelResource && !host.panelMetadata ? [workspace] : [panel,workspace]), ...meetingTools, ...sceneTools] };
+    case 'tools/list': return { tools: [...(host.panelResource && !host.panelMetadata ? [workspace] : [panel,workspace]), ...meetingTools, ...sceneTools, ...chatTools] };
     case 'resources/list': return { resources: [resource] };
     case 'resources/templates/list': return { resourceTemplates: [] };
     case 'resources/read':
@@ -50,7 +50,7 @@ async function dispatch(method, params, signal) {
           if (host.canStartConversation && thread.startsWith('panel-draft:') && args.op === 'join') view.newConversation = true;
           return { content: [], _meta: { workspace:view } };
         }
-        if (sceneTools.some(tool => tool.name === params.name)) {
+        if (chatTools.some(tool => tool.name === params.name) || sceneTools.some(tool => tool.name === params.name)) {
           const result = await runSceneTool(thread,params.name,args,signal);
           return {content:[{type:'text',text:JSON.stringify(result)}]};
         }

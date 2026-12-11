@@ -11,6 +11,7 @@
     <PackageReference Include="Serilog.Settings.Configuration" />
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Formatting.Compact" />
+    <ProjectReference Include="../RoundTableMeeting.RoomChat/RoundTableMeeting.RoomChat.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Scene.Sdk\RoundTableMeeting.Scene.Sdk.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Application\RoundTableMeeting.Application.csproj" />
     <ProjectReference Include="..\RoundTableMeeting.Abstraction\RoundTableMeeting.Abstraction.csproj" />

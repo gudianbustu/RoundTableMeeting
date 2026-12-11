@@ -263,7 +263,11 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
           try {
             const room = context.meetingId
             let result
-            if (data.name === 'members') {
+            if (data.name === 'chatNotificationPreference') {
+              if (account.status !== 'authenticated' || (data.input?.enabled !== undefined && typeof data.input.enabled !== 'boolean'))
+                throw Error('无效的提及通知设置。')
+              result = notificationPreference(account.user.userId, 'room-chat', data.input?.enabled)
+            } else if (data.name === 'members') {
               const [details, online] = await Promise.all([getMeetingDetails(room), request(base + '/online').then(r => r.json() as Promise<{ members: string[]; plugins: string[] }>)])
               result = { members: details.participants.map(m => ({
                 participantId: m.participantId, displayName: m.displayName, type: m.type, isCreator: m.isCreator, membershipState: m.membershipState ?? 'joined', online: m.membershipState !== 'left' && online.members.includes(m.participantId),
@@ -323,7 +327,9 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
             if (typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) throw Error('无效的操作名。')
             const { body, parameters, range } = data.input
             const query = new URLSearchParams(parameters)
-            const response = await request(`${base}/${id}/${generation}/binary/${data.name}?${query}`, {
+            const binaryUrl = data.name.startsWith('chat_') ? `/api/rooms/${context.meetingId}/chat/binary/${data.name.slice(5)}`
+              : `${base}/${id}/${generation}/binary/${data.name}`
+            const response = await request(`${binaryUrl}?${query}`, {
               method: body instanceof Blob ? 'POST' : 'GET', body, signal: transfer.signal,
               headers: range ? { Range: range } : undefined,
             })
@@ -336,7 +342,9 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
         }
         if (data?.kind !== 'action' || typeof data.name !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(data.name)) return
         try {
-          const response = await request(`${base}/${id}/${generation}/${data.name}`, {
+          const actionUrl = data.name.startsWith('chat_') ? `/api/rooms/${context.meetingId}/chat/${data.name.slice(5)}`
+            : `${base}/${id}/${generation}/${data.name}`
+          const response = await request(actionUrl, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data.input),
           })
           channel.port1.postMessage({ id: data.id, value: await response.json() })

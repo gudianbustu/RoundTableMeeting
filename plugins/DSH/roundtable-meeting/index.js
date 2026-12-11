@@ -1,5 +1,5 @@
 import { connect, host } from './host.mjs';
-import { meetingTools, sceneTools } from './tools.mjs';
+import { meetingTools, sceneTools, chatTools } from './tools.mjs';
 export const name = 'roundtable-meeting';
 export const inject = ['agents','tools','webServer'];
 const route = '/roundtable-meeting/panel';
@@ -8,14 +8,14 @@ export async function apply(ctx) {
   connect(ctx);
   const { workspaceAction, attend, act, runSceneTool, shutdown } = await import('./participation.mjs');
   ctx.effect(() => shutdown);
-  for (const tool of [...meetingTools, ...sceneTools]) {
+  for (const tool of [...meetingTools, ...sceneTools, ...chatTools]) {
     ctx.tools.register({
       name: tool.name, description:tool.description, parameters:tool.inputSchema.properties,
       output:{schema:{type:'object',additionalProperties:true},render:(_,value)=>[{type:'text',text:JSON.stringify(value)}]},
       async execute(args, exec) {
         const thread = exec.agent?.id;
         if (!thread) throw Error('当前工具调用缺少会话');
-        if (sceneTools.includes(tool)) return runSceneTool(thread, tool.name, args, exec.signal);
+        if (sceneTools.includes(tool) || chatTools.includes(tool)) return runSceneTool(thread, tool.name, args, exec.signal);
         const op = tool.name.slice('meeting_'.length);
         if (op === 'confirm_join') return workspaceAction(thread,op,args);
         if (op === 'attend') return attend(thread,args.link);

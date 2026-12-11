@@ -171,7 +171,7 @@ function admissionResult(thread, id) {
     ? '持续参会时继续调用 meeting_next() 等待事件。'
     : '来信唤醒时调用 meeting_next() 检查来信；返回 idle 后结束本轮，等待下次唤醒。';
   return { state:'joined', ...step, id, room:id, bindingId:id, site:row.site, participantId:row.participant, mode,
-    guide:[step?.guide, '用 meeting_next() 领取场景欢迎通知或任务。按通知了解角色和下一步。',host.sceneRoomGuide ?? '用事件中的 room 调用当前面板的 scene_tools 和 scene_call。','执行操作时传入 sceneGeneration、操作名和业务参数对象。通知读完或任务执行成功后，再调用 meeting_next() 确认并继续。',waiting].filter(Boolean).join(' ') };
+    guide:[step?.guide, '用 meeting_next() 领取场景欢迎通知或任务。按通知了解角色和下一步。',host.sceneRoomGuide ?? '用事件中的 room 调用当前面板的 scene_tools 和 scene_call。','调用 scene_call 时传入 sceneGeneration、操作名和业务参数对象。通知读完或任务执行成功后，再调用 meeting_next() 确认并继续。',waiting].filter(Boolean).join(' ') };
 }
 
 function leaveInstruction(row,result){
@@ -269,6 +269,10 @@ async function waitForDelivery(row, eventId, callerSignal) {
 export async function runSceneTool(thread, operation, args, signal) {
   const row = binding(args.room);
   if (!row?.room || row.thread !== thread) throw Error('当前聊天没有此会议绑定');
+  if (operation.startsWith('chat_')) {
+    const {room, ...input} = args;
+    return request(row,'chat-call',{name:operation,input},signal);
+  }
   if (operation === 'scene_tools') return request(row,'scene-tools',{},signal);
   const {sceneGeneration, name, input} = args;
   return request(row,'scene-call',{sceneGeneration, name, input},signal);

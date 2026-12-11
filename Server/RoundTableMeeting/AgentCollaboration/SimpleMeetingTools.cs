@@ -293,7 +293,7 @@ public sealed class SimpleMeetingTools
                 }, ct);
         }, ct);
 
-    internal Task<object> Scene(Guid generation, string? tool, JsonElement input, CancellationToken ct)
+    internal Task<object> Scene(Guid generation, string? tool, JsonElement input, CancellationToken ct, bool roomChat = false)
         => Locked(async (state, services) =>
         {
             RequireActive(state);
@@ -302,6 +302,12 @@ public sealed class SimpleMeetingTools
             return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
                 async (connection, token) =>
                 {
+                    if (roomChat)
+                    {
+                        generation = await runtime.ChatGeneration(connection.MeetingId,connection.ParticipantId,true,token);
+                        if (tool == null) return new { tools = runtime.RoomTools };
+                        if (!runtime.RoomTools.Any(t => t.Name == tool)) throw new ArgumentException("未知房间聊天工具。");
+                    }
                     if (tool == null) return await runtime.AgentTools(connection.MeetingId,connection.ParticipantId,token);
                     var result = await runtime.Invoke(connection.MeetingId,connection.ParticipantId,true,null,generation,tool,input,token);
                     return result is RoundTableMeeting.Scene.Sdk.SceneTransferIntent intent

@@ -55,7 +55,8 @@ try
     builder.Services.AddSingleton<RoundTableMeeting.Application.Avatars.IPublicAvatarCatalog>(sp =>
         sp.GetRequiredService<RoundTableMeeting.Avatars.PublicAvatarLibrary>());
 
-    builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>()));
+    builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>(),
+        Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(builder.Configuration["Database:ConnectionString"]).DataSource, AppContext.BaseDirectory) + ".chat"));
     builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener, SceneRoomChanges>();
     builder.Services.AddScoped<SceneRuntime>();
     builder.Services.AddSingleton<HarnessPresence>();

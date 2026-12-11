@@ -20,6 +20,8 @@ public sealed record GameSnapshot(Guid SceneGeneration, string Phase, Players Pl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Resigned { get; init; }
 
+    internal const string BoardColumns = "ABCDEFGHIJKLMNO";
+
     public static GameSnapshot From(Game game, Guid generation)
     {
         var last = game.Moves.LastOrDefault();
@@ -27,7 +29,7 @@ public sealed record GameSnapshot(Guid SceneGeneration, string Phase, Players Pl
         var cells = new char[16,16];
         foreach (var stone in game.Moves)
             cells[stone.X,stone.Y] = stone.Color == "black" ? 'X' : 'O';
-        const string columns = " y   1  2  3  4  5  6  7  8  9 10 11 12 13 14 15";
+        var columns = " y " + string.Concat(BoardColumns.Select(column => $"{column,3}"));
         for (int y=1; y<=15; y++)
         {
             var row = new StringBuilder($"{y,2} ");

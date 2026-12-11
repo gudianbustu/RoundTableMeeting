@@ -1,5 +1,6 @@
-using System.Text.Json;
 using Meeting.Scene.Extension;
+using System.Text.Json;
+using RoundTableMeeting.RoomChat.Extension;
 using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Scene.Sdk;
 
@@ -23,7 +24,12 @@ public sealed class DiscussionModeTests
             scene.Initialize(root.FullName);
             JsonElement Input(object value) => JsonSerializer.SerializeToElement(value);
             void SetMode(string mode) => scene.Invoke(owner,"setDiscussion",Input(new {mode}));
-            void Send(string content) => scene.Invoke(owner,"send",Input(new {content, submissionId = Guid.NewGuid()}));
+            void Send(string content)
+            {
+                var candidates = content.StartsWith("@乙") ? new[] {new {participantId=agent,startOffset=0,length=2}} : [];
+                scene.Invoke(owner,"send",Input(new {content, candidates, submissionId = Guid.NewGuid()}), null, new DefaultMeeting(), "meeting");
+                scene.RoutePending(_ => new DefaultMeeting(), error => throw error);
+            }
             Assert.Throws<ArgumentException>(() => scene.Invoke(receiver,"setDiscussion",Input(new {mode="free"})));
             Send("无点名");
             Assert.Empty(scene.Pending());

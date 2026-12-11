@@ -61,32 +61,64 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         if (previous != null && catalog.Entries.TryGetValue(previous,out var old)) catalog.Notify(old,new("exit",room,oldGeneration,null));
         if (id != null) catalog.Notify(catalog.Entries[id],new("enter",room,state.Generation,null) { Agents=agents });
     }
+    internal IReadOnlyList<SceneTool> RoomTools => catalog.Chat.Tools
+        .Where(t => t.Name is not ("reply" or "skip")).Select(t => t with { Name = "chat_" + t.Name }).ToArray();
+
+    internal async Task<Guid> ChatGeneration(Guid room, Guid identity, bool agent, CancellationToken ct)
+    {
+        await Member(room, identity, agent, ct);
+        return await db.Set<RoomScene>().Where(s => s.MeetingId == room).Select(s => s.Generation).SingleAsync(ct);
+    }
+
     internal async Task<object> AgentTools(Guid room, Guid member, CancellationToken ct)
     {
         await Member(room,member,true,ct);
         var state=await db.Set<RoomScene>().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
-        var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? entry.Extension.Tools : [];
+        var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? ChatTools(entry.Extension) : [];
         return new {sceneId=state?.ExtensionId,sceneGeneration=state?.Generation,tools};
+    }
+    private IReadOnlyList<SceneTool> ChatTools(ISceneExtension extension)
+    {
+        return extension.Tools.Concat(catalog.Chat.Tools
+            .Where(t => extension is ISceneMeetingDiscussion || t.Name is not ("reply" or "skip"))
+            .Select(t => t.Name is "reply" or "skip" ? t : t with { Name = "chat_" + t.Name })).ToArray();
     }
     internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct)
     {
         // Serialize the scene check and invocation against a concurrent room switch.
         using var tx = await db.Database.BeginTransactionAsync(ct);
-        var (extension,context,_) = await Resolve(room,identity,agent,id,generation,ct);
+        var readChat = action is "chat_history" or "chat_historyPage" or "chat_historyMessage" or "chat_historyIndex"
+            or "chat_read_message_text" or "chat_download_attachment" or "chat_attachmentLimits";
+        var (extension,context,_) = await Resolve(room,identity,agent,id,generation,ct, readChat);
         if (agent && input.ValueKind != JsonValueKind.Object)
             throw new BadHttpRequestException("input 必须是对象。", 400);
-        if (agent && !extension.Tools.Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
-        var result = extension.Invoke(context, action, input);
+        if (agent && !ChatTools(extension).Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
+        bool chat = action.StartsWith("chat_", StringComparison.Ordinal);
+        object result;
+        var meetingAction = extension is ISceneMeetingDiscussion && action is "discussion" or "setDiscussion" or "reply" or "skip";
+        if (chat || meetingAction)
+        {
+            var name = chat ? action[5..] : action;
+            if (extension is not ISceneMeetingDiscussion && (name is "discussion" or "setDiscussion" or "reply" or "skip" ||
+                name == "submit_staged_text" && input.TryGetProperty("destination", out var dest) && dest.GetString() == "reply"))
+                throw new BadHttpRequestException("当前场景没有此操作。", 404);
+            result = catalog.Chat.Invoke(context, name, input, extension as ISceneChatSendRule, extension as ISceneChatDeliveryRule,
+                extension is ISceneChatDeliveryRule ? catalog.Entries.Values.First(e => ReferenceEquals(e.Extension, extension)).Id : null);
+            if (chat && result is SceneTransferIntent transfer)
+                result = transfer with { Operation = "chat_" + transfer.Operation };
+        }
+        else result = extension.Invoke(context, action, input);
         await tx.CommitAsync(ct);
         return result;
     }
-    private async Task<(ISceneExtension, SceneContext, long)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct)
+    private async Task<(ISceneExtension, SceneContext, long)> Resolve(Guid room, Guid identity, bool agent, string? id, Guid generation, CancellationToken ct, bool readChat = false)
     {
         var member=await Member(room,identity,agent,ct);
         var scene = await db.Set<RoomScene>().SingleOrDefaultAsync(s => s.MeetingId == room, ct);
         if (scene == null || scene.Generation != generation || (id != null && scene.ExtensionId != id))
             throw new BadHttpRequestException($"scene_changed: 当前场景为 {scene?.ExtensionId}，请调用 scene_tools 重新查询。", 409);
-        if (scene.ExtensionId == null || !catalog.Entries.TryGetValue(scene.ExtensionId, out var entry))
+        var entry = scene.ExtensionId == null ? null : catalog.Entries.GetValueOrDefault(scene.ExtensionId);
+        if (entry == null && !readChat)
             throw new BadHttpRequestException("当前场景不可用。", 404);
         var roster = await db.MeetingParticipants.Where(m => m.MeetingId == room)
             .Select(m => new { m.ID, m.DisplayName, m.ParticipantType, m.MembershipState, m.RemovalEpoch }).ToArrayAsync(ct);
@@ -105,13 +137,19 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             };
         }).ToArray();
         var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members };
-        return (entry.Extension, context, member.RemovalEpoch);
+        return (entry?.Extension ?? catalog.Chat, context, member.RemovalEpoch);
     }
 
     internal async Task<SceneBinaryResult> Transfer(Guid room, Guid user, string? id, Guid generation, string operation,
         SceneBinaryRequest request, CancellationToken ct, bool agent = false)
     {
-        var (extension,context,epoch) = await Resolve(room,user,agent,id,generation,ct);
+        var (extension,context,epoch) = await Resolve(room,user,agent,id,generation,ct, operation == "chat_download");
+        if (operation.StartsWith("chat_", StringComparison.Ordinal))
+        {
+            extension = catalog.Chat;
+            operation = operation[5..];
+        }
+        else if (extension is ISceneMeetingDiscussion) extension = catalog.Chat;
         if (extension is not ISceneBinaryExtension binary) throw new BadHttpRequestException("场景没有二进制通道。",404);
         return await binary.TransferAsync(context, operation, request, Commit, ct);
 

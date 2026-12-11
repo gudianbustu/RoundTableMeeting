@@ -54,6 +54,7 @@ export interface SceneClient {
   openExternal(url: string): Promise<void>
   recording: { onInterrupted(listener: () => void): () => void; start(): Promise<void>; stop(): Promise<Blob>; cancel(): Promise<void> }
   notifications: { enabled(): Promise<boolean>; setEnabled(value: boolean): Promise<boolean> }
+  room(name: 'chatNotificationPreference', input?: {enabled?: boolean}): Promise<boolean>
   room(name: 'members'): Promise<RoomRoster>
   room(name: 'renameSelf' | 'leaveSelf'): Promise<void>
   room(name: 'wake' | 'next' | 'leave' | 'remove' | 'replace', input: { participantId: string }): Promise<void>

@@ -1,5 +1,6 @@
-using System.Text.Json;
 using Meeting.Scene.Extension;
+using System.Text.Json;
+using RoundTableMeeting.RoomChat.Extension;
 using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Scene.Sdk;
 
@@ -21,12 +22,12 @@ public sealed class ReplyDeliveryTests
             using var scene = new MeetingScene();
             scene.Initialize(root.FullName);
             Guid Send() => JsonSerializer.SerializeToElement(scene.Invoke(context, "send", JsonSerializer.SerializeToElement(
-                new { content = "@Alice @Bob 请查收", submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
+                new { content = "@Alice @Bob 请查收", candidates = new[]{new { participantId=alice,startOffset=0,length=6 },new {participantId=bob,startOffset=7,length=4}}, submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
             int Read(Guid actor, Guid messageId) => (int)scene.Invoke(context with { Actor = actor }, "markConversationRead",
                 JsonSerializer.SerializeToElement(new { messageId }));
             var first = Send();
             var direct = JsonSerializer.SerializeToElement(scene.Invoke(context, "send", JsonSerializer.SerializeToElement(
-                new { recipient = alice, content = "@Alice 私聊", submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
+                new { recipient = alice, content = "@Alice 私聊", candidates=new[]{new {participantId=alice,startOffset=0,length=6}}, submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
             var second = Send();
             Assert.Equal(1, Read(alice, first));
             Assert.Equal(0, Read(alice, first));
@@ -58,9 +59,9 @@ public sealed class ReplyDeliveryTests
             var receiver = sender with { Actor = agent, IsCreator = false };
             using var scene = new MeetingScene();
             scene.Initialize(root.FullName);
-            var send = JsonSerializer.SerializeToElement(new { content = "@native 请回复", submissionId = Guid.NewGuid() });
-            scene.Invoke(sender, "send", send);
-            scene.Invoke(sender, "send", send);
+            var send = JsonSerializer.SerializeToElement(new { content = "@Native 请回复", candidates = new[]{new {participantId=agent,startOffset=0,length=7}}, submissionId = Guid.NewGuid() });
+            scene.Invoke(sender, "send", send, null, new DefaultMeeting());
+            scene.Invoke(sender, "send", send, null, new DefaultMeeting());
             var delivery = Assert.Single(scene.Pending());
             Assert.Equal(agent, delivery.Recipient);
             using var restarted = new MeetingScene();

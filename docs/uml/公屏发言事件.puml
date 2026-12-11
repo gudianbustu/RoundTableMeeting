@@ -14,8 +14,10 @@ MeetingEvent <|-- PublicMessagePosted
 Handler <|.. PublicMessageHandler : TEvent = PublicMessagePosted
 PublicMessageHandler ..> PublicMessagePosted : 处理
 note bottom of PublicMessageHandler
-  校验在会身份、引用与附件权限，按生效的讨论模式路由。
-  公屏展示 StateUpdate；直接点名 ActionRequired；自由接话 OptionalResponse。
+  核心校验在会身份、附件和场景发送规则，提交公屏。
+  默认会议维护引用关系，原消息读取由核心授权。
+  核心选用发送时的场景策略，无策略时仅通知被点名的 Agent。
+  公屏展示 StateUpdate；会议策略下直接点名 ActionRequired，自由接话 OptionalResponse。
 end note
 package "004 · 可复用出站事件" {
   class AppendPublicMessage <<出站事件>>

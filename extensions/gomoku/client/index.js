@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { RoomPublicChat } from '../../../sdk/client/room-chat/src'
+import { observePublicUnread } from '../../../sdk/client/room-chat/src/publicUnread'
 import { mountMemberSidebar } from '../../../Client/roundtable-scene-ui/mountMemberSidebar'
 
 const style = `
@@ -15,8 +18,24 @@ const style = `
   .primary { display:block; margin:22px auto; background:var(--primary); color:light-dark(white,var(--page)) }
   .control:disabled { background:var(--subtle); color:var(--muted); cursor:default }
   .gomoku { --accent:light-dark(#067965,#63dbc3); --gold:light-dark(#876318,#efc775); padding:clamp(10px,2vw,30px); font-family:system-ui,"Microsoft YaHei",sans-serif }
-  .game.arena { max-width:1580px }
+  .gomoku { height:100dvh; min-height:0; overflow:hidden }
+  .game { height:100%; display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+  .game.arena { max-width:1580px; container:arena / inline-size }
+  .game-content { min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px }
+  .game > .error:empty { min-height:0 }
   .heading { position:relative; min-height:48px }
+  .arena-actions { display:flex; justify-self:end; align-items:center; gap:8px }
+  .chat-toggle { position:relative }
+  .chat-unread { position:absolute; top:0; right:0; transform:translate(25%,-38%); border-radius:1em; padding:0 4px; min-width:16px; background:#b72938; color:white; font:600 11px/16px system-ui; text-align:center; pointer-events:none }
+  @media(min-width:964px) {
+    .gomoku:has(.scene-member-overlay .workspace-right-panel.is-open) { padding-right:calc(var(--scene-sidebar-width, 330px) + 2vw) }
+  }
+  .scene-member-overlay .workspace-right-panel-view:has(.scoped-chat), .workspace-right-drawer .workspace-right-panel-view:has(.scoped-chat) { height:100%; min-height:0 }
+  :is(.scene-member-overlay .workspace-right-panel-body, .workspace-right-drawer .ant-drawer-body):has(> .workspace-right-panel-view > .scoped-chat) { padding:0 }
+  .workspace-right-panel-view > .scoped-chat .reading-pane > .message-timeline-scroll { overflow-y:auto; scrollbar-gutter:auto }
+  .workspace-right-panel-view > .scoped-chat .reading-pane .message-timeline-items { width:100%; max-width:none; padding-inline:0; margin-inline:0 }
+  .workspace-right-panel-view > .scoped-chat .message-item { padding-inline:6px }
+  .workspace-right-panel-view > .scoped-chat .realtime-chat-region > .message-composer { width:calc(100% - 8px); max-width:none; margin:0 4px max(4px, env(safe-area-inset-bottom)) }
   .heading h1 { font:650 clamp(20px,2vw,28px)/1.2 system-ui,sans-serif; letter-spacing:.05em }
   .arena .heading { display:grid; grid-template-columns:1fr auto 1fr }
   .arena .heading .phase { border:1px solid var(--border); background:var(--surface); padding:4px 17px; border-radius:32px; font-weight:600 }
@@ -27,14 +46,14 @@ const style = `
   .player.active { border-color:var(--accent); box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 28%,transparent) }
   .player.winner { border-color:var(--gold); box-shadow:0 0 18px color-mix(in srgb,var(--gold) 15%,transparent) }
   .role,.history-title { font-size:.83em; font-weight:600; color:var(--muted) }
-  .identity { display:flex; align-items:center; gap:clamp(10px,1.2vw,20px); margin:18px 0 }
-  .portrait { flex:none; position:relative; width:clamp(44px,6vw,106px); aspect-ratio:1; border-radius:18%; background:linear-gradient(135deg,var(--subtle),var(--surface)); border:1px solid var(--border); display:grid; place-items:center; font-size:clamp(20px,3vw,44px); font-family:serif }
+  .identity { display:flex; align-items:center; gap:clamp(10px,1.2cqw,20px); margin:18px 0 }
+  .portrait { flex:none; position:relative; width:clamp(44px,6cqw,106px); aspect-ratio:1; border-radius:18%; background:linear-gradient(135deg,var(--subtle),var(--surface)); border:1px solid var(--border); display:grid; place-items:center; font-size:clamp(20px,3vw,44px); font-family:serif }
   .portrait img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit }
   .portrait::after { content:""; position:absolute; bottom:-2px; right:-2px; width:29%; aspect-ratio:1; border-radius:50%; background:var(--stone); box-shadow:0 1px 4px #0006; border:1px solid #98968f }
   .black { --stone:radial-gradient(ellipse at 31% 23%,#73787a 0%,#34383b 25%,#11151a 61%,#08090b 83%,#434645 100%) }
   .white { --stone:radial-gradient(ellipse at 30% 23%,#fff 3%,#faf9f4 40%,#dfddd4 76%,#b2afa5 100%) }
   .who { min-width:0 }
-  .who strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(16px,1.65vw,28px) }
+  .who strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(16px,1.65cqw,28px) }
   .meta { color:var(--muted); font-size:.84em }
   .badge { display:block; margin-top:6px; width:fit-content; font-size:.8em; color:var(--muted) }
   .active .badge { color:var(--accent) }
@@ -85,7 +104,7 @@ const style = `
   @keyframes enter-arena { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
   .landing { animation:drop-stone .26s cubic-bezier(.2,.7,.2,1) both }
   .arena-layout,.seats { animation:enter-arena .3s ease-out }
-  @media(max-width:780px) {
+  @container arena (width <= 780px) {
     .arena-layout { grid-template-columns:1fr 1fr; max-width:640px; margin:auto; gap:8px }
     .board { grid-column:1/-1; grid-row:2 }
     .player { padding:9px 12px }
@@ -97,9 +116,9 @@ const style = `
   }
   @media(prefers-reduced-motion:reduce) { .landing,.arena-layout,.seats,.player.winner .badge { animation:none } .player { transition:none } }
   .game { max-width:1580px }
-  .arena-layout { --gap:clamp(10px,1.7vw,28px); --board-size:min(46vw,72vh,720px); gap:var(--gap); grid-template-columns:minmax(0,1fr) var(--board-size) minmax(0,1fr); align-items:stretch }
+  .arena-layout { --gap:clamp(10px,1.7cqw,28px); --board-size:min(46cqw,72vh,720px); gap:var(--gap); grid-template-columns:minmax(0,1fr) var(--board-size) minmax(0,1fr); align-items:stretch }
   .player { position:relative; z-index:1; display:grid; grid-template-rows:minmax(0,1fr) minmax(0,1fr); min-height:0; padding:0; overflow:hidden; transition:transform .48s cubic-bezier(.22,.78,.2,1),border-color .35s,box-shadow .35s }
-  .profile,.history { padding:clamp(12px,1.6vw,26px); min-width:0; min-height:0; overflow:auto }
+  .profile,.history { padding:clamp(12px,1.6cqw,26px); min-width:0; min-height:0; overflow:auto }
   .profile { display:flex; flex-direction:column; justify-content:safe center }
   .identity { margin:12px 0 0 }
   .history { display:block; border-top:1px solid var(--border); scrollbar-width:thin }
@@ -113,8 +132,8 @@ const style = `
   .toolbar[hidden],.primary[hidden] { display:none }
   .thinking::after { content:"…………"; display:inline-block; vertical-align:bottom; white-space:nowrap; animation:thinking-dots 1.5s steps(6,end) infinite }
   @keyframes thinking-dots { from { clip-path:inset(0 100% 0 0) } to { clip-path:inset(0) } }
-  @media(min-width:781px) { .arena-layout { grid-template-rows:var(--board-size) } }
-  @media(max-width:780px) {
+  @container arena (width > 780px) { .arena-layout { grid-template-rows:var(--board-size) } }
+  @container arena (width <= 780px) {
     .arena-layout { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch }
     .player { grid-template-rows:auto minmax(0,1fr) }
     .profile,.history { padding:8px 10px }
@@ -125,6 +144,24 @@ const style = `
     .lobby .player.black { transform:translateX(2px) }
     .lobby .player.white { transform:translateX(-2px) }
     .lobby .board { display:none }
+  }
+  @container arena (max-width:480px) {
+    .arena .heading { grid-template-columns:minmax(0,1fr) auto auto; gap:6px; min-height:0; margin-bottom:6px; padding-bottom:6px }
+    .heading h1 { font-size:18px; letter-spacing:0; white-space:nowrap }
+    .arena .heading .phase { font-size:12px; padding:2px 6px; white-space:nowrap }
+    .arena-actions { gap:5px; white-space:nowrap }
+    .arena-actions .control { padding:4px 8px; font-size:14px; min-height:32px }
+    .arena:not(.lobby) .profile { padding:5px 8px }
+    .arena:not(.lobby) .identity { margin:2px 0 0; gap:6px }
+    .arena:not(.lobby) .portrait { width:32px; font-size:18px }
+    .arena:not(.lobby) .who { line-height:1.25 }
+    .arena:not(.lobby) .who strong { font-size:15px }
+    .arena:not(.lobby) .meta,.arena:not(.lobby) .role,.arena:not(.lobby) .badge { font-size:12px }
+    .arena:not(.lobby) .badge { margin-top:0 }
+    .arena:not(.lobby) .history { min-height:0; max-height:26px; padding:3px 8px; font-size:12px; line-height:19px }
+    .arena:not(.lobby) .history-title { display:inline; margin-right:6px }
+    .arena:not(.lobby) .history:has(.row) .history-title { display:none }
+    .arena:not(.lobby) .row { padding:0; min-height:19px }
   }
   @media(prefers-reduced-motion:reduce) {
     .player,.arena-layout .board { transition:none }
@@ -158,8 +195,16 @@ export function mount(root, client) {
   const phase = element('span', '', 'phase')
   const live = element('span', '', 'live')
   live.hidden = true
-  heading.append(element('h1','五子棋'), phase, live)
-  const body = element('div')
+  const actions = element('div', '', 'arena-actions')
+  const chat = element('button', '对话', 'control chat-toggle')
+  const unreadBadge = element('span', '', 'chat-unread')
+  unreadBadge.hidden = true
+  unreadBadge.setAttribute('aria-hidden','true')
+  chat.append(unreadBadge)
+  chat.onclick = () => memberSidebar.openChat()
+  actions.append(live, chat)
+  heading.append(element('h1','五子棋'), phase, actions)
+  const body = element('div', undefined, 'game-content')
   const error = element('div', '', 'error')
   error.setAttribute('role','status')
   game.append(heading, body, error)
@@ -496,6 +541,7 @@ export function mount(root, client) {
     }
   }
   const memberSidebar = mountMemberSidebar(shell, client, {
+    chat: () => createElement(RoomPublicChat, {client}),
     members: () => members,
     badge: member => state?.players.black?.participantId === member.participantId ? '黑方'
       : state?.players.white?.participantId === member.participantId ? '白方' : '观战',
@@ -509,9 +555,14 @@ export function mount(root, client) {
       if (active && request === rosterRequest) { members = result.members; if (state) render(); memberSidebar.update() }
     } catch (e) { if (active) error.textContent = String(e.message ?? e) }
   }
+  const stopUnread = observePublicUnread(client, count => {
+    unreadBadge.hidden = count === 0
+    unreadBadge.textContent = count ? String(count) : ''
+    chat.setAttribute('aria-description', count ? count + ' 条公屏消息未读' : '没有未读消息')
+  }, message => { error.textContent = message })
   const unsubscribe = client.onMembersChanged(roster)
   void roster()
   void read()
   const timer = setInterval(read,2000)
-  return () => { active = false; clearInterval(timer); stopReplay(); memberSidebar.dispose(); unsubscribe(); unsubscribeAppearance() }
+  return () => { active = false; stopUnread(); clearInterval(timer); stopReplay(); memberSidebar.dispose(); unsubscribe(); unsubscribeAppearance() }
 }

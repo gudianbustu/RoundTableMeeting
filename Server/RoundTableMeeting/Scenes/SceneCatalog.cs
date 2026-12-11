@@ -11,11 +11,14 @@ internal sealed class SceneCatalog : IDisposable
 {
     internal sealed record Entry(string Id, string Name, string Version, string[] Tags, string Client, ISceneExtension Extension, string? Reminder);
     internal readonly Dictionary<string,Entry> Entries = new(StringComparer.Ordinal);
+    internal RoundTableMeeting.RoomChat.Extension.MeetingScene Chat { get; } = new();
     private readonly ILogger<SceneCatalog> logger;
 
-    internal SceneCatalog(string root, ILogger<SceneCatalog> logger)
+    internal SceneCatalog(string root, ILogger<SceneCatalog> logger, string chatRoot)
     {
         this.logger = logger;
+        Directory.CreateDirectory(chatRoot);
+        Chat.Initialize(chatRoot);
         if (!Directory.Exists(root)) return;
         foreach (var directory in Directory.EnumerateDirectories(root))
         {
@@ -58,12 +61,17 @@ internal sealed class SceneCatalog : IDisposable
     }
     internal void Notify(Entry entry, SceneNotice notice)
     {
-        try { entry.Extension.Notify(notice); }
+        try
+        {
+            if (entry.Extension is ISceneMeetingDiscussion && notice.Kind != "roomDeleted") Chat.Notify(notice);
+            entry.Extension.Notify(notice);
+        }
         catch (Exception ex) { logger.LogWarning(ex,"扩展 {Extension} 的 {Kind} 钩子失败",entry.Id,notice.Kind); }
     }
     /// <inheritdoc/>
     public void Dispose()
     {
+        Chat.Dispose();
         foreach (var entry in Entries.Values)
             try { entry.Extension.Dispose(); } catch (Exception ex) { logger.LogWarning(ex,"扩展停止失败"); }
     }

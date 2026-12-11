@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Meeting.Scene.Extension;
+using RoundTableMeeting.RoomChat.Extension;
 using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Scene.Sdk;
 
@@ -21,10 +21,10 @@ public sealed class MentionReminderTests
             };
             using var scene = new MeetingScene();
             scene.Initialize(root.FullName);
-            scene.Invoke(context, "send", JsonSerializer.SerializeToElement(new { content = "@Bob 请查看", submissionId = Guid.NewGuid() }));
+            scene.Invoke(context, "send", JsonSerializer.SerializeToElement(new { content = "@Bob 请查看", candidates = new[] { new {participantId=recipient,startOffset=0,length=4} }, submissionId = Guid.NewGuid() }));
             var reminder = Assert.Single(scene.PendingWebEvents(), e => e.Name == SceneReminder.EventName);
             Assert.Equal(recipient, Assert.Single(reminder.Recipients!));
-            Assert.Equal("meeting.mentioned", reminder.Payload.GetProperty("type").GetString());
+            Assert.Equal("room.chat.mentioned", reminder.Payload.GetProperty("type").GetString());
             Assert.Empty(reminder.Payload.GetProperty("data").EnumerateObject());
         }
         finally

@@ -16,6 +16,7 @@ internal sealed class SceneRoomChanges(SceneCatalog catalog, SceneRosterNotifica
             notice=notice with { Agents = new Dictionary<Guid,long> { [recipient]=epoch } };
         if (kind=="roomDeleted")
         {
+            catalog.Chat.Notify(notice);
             foreach (var entry in catalog.Entries.Values) catalog.Notify(entry,notice);
         }
         else if (extensionId!=null && catalog.Entries.TryGetValue(extensionId,out var entry)) catalog.Notify(entry,notice);
