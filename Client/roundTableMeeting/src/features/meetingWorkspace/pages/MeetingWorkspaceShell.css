@@ -40,41 +40,45 @@
 .meeting-workspace .meeting-navigation-item { border-radius: 7px; }
 .meeting-workspace .meeting-navigation-select { min-height: 34px; padding-block: 5px; }
 .meeting-workspace > .meeting-main { width: 100%; min-width: 0; height: auto; gap: 8px; padding: 0 clamp(14px, 1.5vw, 24px); background: var(--rt-surface); }
-.meeting-workspace > .meeting-main:has(> .scene-frame, > .scene-transition-indicator) { padding: 0; }
-.meeting-main:has(> .scene-transition-indicator) { position: relative; }
-.scene-transition-indicator {
+.meeting-workspace > .meeting-main:has(> .scene-frame, > .scene-loading) { padding: 0; }
+.meeting-main:has(> .scene-loading) { position: relative; }
+.scene-loading {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0;
   z-index: 1;
-  height: 2px;
-  overflow: hidden;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: var(--rt-text);
+  font-size: 14px;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 160ms ease-out;
 }
-.scene-transition-indicator.is-loading {
-  opacity: 1;
-  transition-delay: 320ms;
+.scene-loading-ring {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-@starting-style {
-  .scene-transition-indicator.is-loading { opacity: 0; }
-}
-.scene-transition-indicator::before {
+.scene-loading-ring::before {
   content: '';
-  display: block;
-  width: 40%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, var(--rt-primary), transparent);
-  animation: scene-loading-sweep 1.4s ease-in-out infinite;
-  animation-play-state: paused;
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--rt-primary) var(--scene-progress, 28%), var(--rt-border) 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), black calc(100% - 3px));
 }
-.scene-transition-indicator.is-loading::before { animation-play-state: running; }
+.scene-loading-ring:not([aria-valuenow])::before { animation: scene-loading-turn 1s linear infinite; }
 .scene-frame { opacity: 0; }
 .scene-frame.is-visible { opacity: 1; animation: scene-enter 180ms ease-out; }
-@keyframes scene-loading-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes scene-loading-turn { to { transform: rotate(1turn); } }
 @keyframes scene-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .scene-transition-indicator::before, .scene-frame.is-visible { animation: none; }
+  .scene-loading-ring:not([aria-valuenow])::before, .scene-frame.is-visible { animation: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .meeting-history-arrow,

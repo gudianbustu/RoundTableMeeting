@@ -99,6 +99,8 @@ internal static class SceneEndpoints
             script.Position = 0;
             var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(digest)}\"", isWeak: true);
             http.Response.Headers.CacheControl = "private, no-cache, must-revalidate";
+            // Fetch delivers decoded bytes even when the response is Brotli-compressed.
+            http.Response.Headers["X-Scene-Script-Bytes"] = script.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return Results.Stream(script, "text/javascript", entityTag: tag);
         }).WithMetadata(new SceneScriptResponse());
         sceneRoutes.MapGet("/{id}/assets/{name}", async (Guid room, string id, string name, HttpContext http, SceneCatalog catalog, SceneRuntime scenes, CancellationToken ct) =>

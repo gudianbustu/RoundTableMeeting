@@ -1,4 +1,5 @@
 import { FeedbackNotice } from '@/shared/FeedbackNotice'
+import { SceneLoadingIndicator } from './SceneLoadingIndicator'
 import { accessSceneStorage } from './sceneLocalStore'
 import { useAppearance } from '@/app/theme/appearance'
 import { showFeedback } from '@/shared/feedback'
@@ -39,6 +40,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
   const [modal, modalContext] = Modal.useModal()
   const [editing, setEditing] = useState<{name:string; meetingName:string}>()
   const [source, setSource] = useState('')
+  const [percent, setPercent] = useState<number>()
   const [error, setError] = useState('')
   const storagePrefix = account.status === 'authenticated'
     ? 'roundtable.scene.' + JSON.stringify([account.user.userId, id]) + ':' : undefined
@@ -90,7 +92,26 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
   }, [palette, mode, colors])
   useEffect(() => {
     const abort = new AbortController()
-    void request(`${base}/${id}/client`, { signal: abort.signal, cache: 'no-cache' }).then(r => r.text()).then(setSource)
+    void request(`${base}/${id}/client`, { signal: abort.signal, cache: 'no-cache' }).then(async response => {
+      const total = Number(response.headers.get('X-Scene-Script-Bytes'))
+      if (!response.body || !Number.isSafeInteger(total) || total <= 0) return response.text()
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      const parts: string[] = []
+      let received = 0
+      setPercent(0)
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          received += value.byteLength
+          parts.push(decoder.decode(value, { stream: true }))
+          setPercent(Math.min(100, Math.floor(received / total * 100)))
+        }
+        parts.push(decoder.decode())
+        return parts.join('')
+      } finally { reader.releaseLock() }
+    }).then(script => { if (!abort.signal.aborted) setSource(script) })
       .catch(e => { if (!abort.signal.aborted) setError(String(e)) })
     const click = (event: Event) => {
       const { meetingId, target } = (event as CustomEvent).detail
@@ -147,7 +168,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
     return () => { closed = true; clearTimeout(retry); void hub.stop() }
   }, [context.meetingId, generation])
   if (error) return <FeedbackNotice type="error" title={error} />
-  const loading = <div className={visible ? 'scene-transition-indicator' : 'scene-transition-indicator is-loading'} aria-hidden={visible} role="status" aria-label="正在加载场景" />
+  const loading = !visible && <SceneLoadingIndicator label={source ? '正在打开场景' : '正在下载场景'} percent={source ? undefined : percent} />
   if (!source) return loading
   return <>{loading}{modalContext}{editing && <MeetingNicknameDialog meetingId={context.meetingId} {...editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}<iframe ref={frameRef} className={visible ? 'scene-frame is-visible' : 'scene-frame'} title="当前房间场景" sandbox="allow-scripts allow-downloads" srcDoc={documentSource}
     style={{ border: 0, width: '100%', flex: 1, minHeight: 280, backgroundColor: colors.surface, colorScheme: mode }}
@@ -419,6 +440,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
       className="workspace-scene-selector" onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
     {error && <FeedbackNotice type="error" title={error} />}
+    {!error && !status && !displayed && <SceneLoadingIndicator label="正在获取场景" />}
     {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} onLeaveMeeting={onLeaveMeeting} base={base} id={displayed.id} generation={displayed.generation} context={context} />}
   </>
 }

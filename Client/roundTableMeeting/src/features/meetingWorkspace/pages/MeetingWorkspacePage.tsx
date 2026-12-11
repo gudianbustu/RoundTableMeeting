@@ -1,6 +1,7 @@
 import { FeedbackNotice } from '@/shared/FeedbackNotice'
 import { RoomMembersToggle } from '../components/RoomMembersToggle'
 import { RoomSceneWorkspace } from '../components/RoomSceneWorkspace'
+import { SceneLoadingIndicator } from '../components/SceneLoadingIndicator'
 import { useAuthentication } from '@/features/authentication'
 import './MeetingWorkspaceShell.css'
 import { createPortal } from 'react-dom'
@@ -107,7 +108,7 @@ export function MeetingWorkspacePage() {
       {!historical && !topbarSlot && topicHeader}
       {listError}
       {workspace.error && <FeedbackNotice type="error" title={workspace.error.code === 'meeting_not_found' ? '会议已不可访问' : '操作未能完成'} description={workspace.error.message} />}
-      {workspace.detailLoading ? <Typography.Text>正在加载会议...</Typography.Text> : workspace.details ? <>
+      {workspace.detailLoading ? <SceneLoadingIndicator label="正在加载会议" /> : workspace.details ? <>
         {!historical && <RoomSceneWorkspace key={workspace.details.meetingId} meeting={workspace.details} onLeaveMeeting={() => setLeaveOpen(true)} selectorSlot={sceneSelectorSlot} />}
         {historical && <header className="workspace-history-header">
           <Button type="link" onClick={() => navigate('/')}>‹ 我的会议</Button>
