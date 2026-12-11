@@ -8,6 +8,43 @@ namespace Meeting.Scene.Tests;
 public sealed class ReplyDeliveryTests
 {
     [Fact]
+    public void ReadingPublicMessagesCompletesOnlyOwnTasksThroughDisplayedMessage()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            Guid alice = Guid.NewGuid(), bob = Guid.NewGuid(), sender = Guid.NewGuid();
+            var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), sender, new Dictionary<Guid, long>(), false)
+            {
+                GetMembers = () => [new(alice, "Alice", SceneMemberType.Human), new(bob, "Bob", SceneMemberType.Human), new(sender, "发送者", SceneMemberType.Human)]
+            };
+            using var scene = new MeetingScene();
+            scene.Initialize(root.FullName);
+            Guid Send() => JsonSerializer.SerializeToElement(scene.Invoke(context, "send", JsonSerializer.SerializeToElement(
+                new { content = "@Alice @Bob 请查收", submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
+            int Read(Guid actor, Guid messageId) => (int)scene.Invoke(context with { Actor = actor }, "markConversationRead",
+                JsonSerializer.SerializeToElement(new { messageId }));
+            var first = Send();
+            var direct = JsonSerializer.SerializeToElement(scene.Invoke(context, "send", JsonSerializer.SerializeToElement(
+                new { recipient = alice, content = "@Alice 私聊", submissionId = Guid.NewGuid() }))).GetProperty("id").GetGuid();
+            var second = Send();
+            Assert.Equal(1, Read(alice, first));
+            Assert.Equal(0, Read(alice, first));
+            Assert.Equal(1, Read(alice, second));
+            Assert.Equal(2, Read(bob, second));
+            Assert.Throws<ArgumentException>(() => Read(bob, direct));
+            Assert.Equal(1, Read(alice, direct));
+        }
+        finally
+        {
+            using var pool = new SqliteConnection(new SqliteConnectionStringBuilder {
+                DataSource = Path.Combine(root.FullName, "meeting.db"), ForeignKeys = true }.ToString());
+            SqliteConnection.ClearPool(pool);
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public void HandoffAndRepeatedReplyAcrossRestartPreserveSingleReply()
     {
         var root = Directory.CreateTempSubdirectory();

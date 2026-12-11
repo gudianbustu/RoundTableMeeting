@@ -87,5 +87,5 @@ export function useConversationUnread(client: SceneClient, messages: Omit<ChatMe
     }
   }, [bottom, client, focused, latest, onError, prefix, scope, seen])
   const count = (key: string) => read[key] === undefined ? 0 : sequences.get(key)?.filter(n => n > read[key]).length ?? 0
-  return {count, positionChanged}
+  return {count, positionChanged, bottom}
 }

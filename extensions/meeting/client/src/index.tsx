@@ -180,6 +180,18 @@ function PublicDiscussion({client, initial, sessionKey}: {client: SceneClient; i
   const latestIndexedSequence = useRef(0)
   const unread = useConversationUnread(client, directory, draftKey, initialSequence, reportError)
   const updateUnreadPosition = unread.positionChanged
+  const lastDisplayedId = timelineMessages.at(-1)?.messageId
+  useEffect(() => {
+    if (loading || !unread.bottom || !lastDisplayedId) return
+    const markRead = () => {
+      if (document.hidden || scrollPositions.current.get(draftKey)?.atBottom === false) return
+      void client.action('markConversationRead', {messageId: lastDisplayedId})
+        .catch(reason => reportError(String(reason)))
+    }
+    markRead()
+    document.addEventListener('visibilitychange', markRead)
+    return () => document.removeEventListener('visibilitychange', markRead)
+  }, [client, draftKey, lastDisplayedId, loading, reportError, unread.bottom])
   const rememberPosition = useCallback((position: ChatScrollPosition) => {
     scrollPositions.current.set(draftKey, position)
     updateUnreadPosition(position)

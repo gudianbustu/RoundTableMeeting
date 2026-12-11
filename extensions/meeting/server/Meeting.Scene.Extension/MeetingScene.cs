@@ -110,6 +110,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             return Present(db,row,visible.LongCount(m => m.Sequence <= row.Sequence));
         }
         if (action == "historyPage") return HistoryPage(db, context, input);
+        if (action == "markConversationRead") return MarkConversationRead(db, context, input);
         if (action == "history") return AgentHistory(db, context, input);
 
         if (action is "discussion" or "setDiscussion") return Discussion(db, context, action, input);

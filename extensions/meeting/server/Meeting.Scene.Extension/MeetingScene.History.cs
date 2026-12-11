@@ -8,6 +8,32 @@ namespace Meeting.Scene.Extension;
 
 public sealed partial class MeetingScene
 {
+    private static int MarkConversationRead(MeetingSceneDbContext db, SceneContext context, JsonElement input)
+    {
+        var id = ReadHistoryId(input, "messageId") ?? throw new ArgumentException("缺少已读消息。");
+        if (context.Agents.ContainsKey(context.Actor)) throw new ArgumentException("仅限网页成员标记已读。");
+        using var tx = db.Database.BeginTransaction();
+        var visible = Visible(db, context);
+        var last = visible.SingleOrDefault(m => m.ID == id) ?? throw new ArgumentException("找不到可见消息。");
+        var messages = visible.Where(m => m.Sequence <= last.Sequence && m.Visibility == last.Visibility);
+        if (last.Visibility == "private")
+        {
+            var peer = last.AuthorParticipantId == context.Actor ? last.RecipientParticipantId : last.AuthorParticipantId;
+            messages = messages.Where(m => m.AuthorParticipantId == peer || m.RecipientParticipantId == peer);
+        }
+
+        var tasks = db.Set<MeetingDispatch>().Where(d => d.Room == context.Room && d.Recipient == context.Actor);
+        var pending = tasks.Where(d => !d.TaskCompleted && d.MemberTaskId == d.MessageId &&
+            messages.Any(m => m.ID == d.MessageId) &&
+            !tasks.Any(done => done.TaskCompleted && done.MemberTaskId == d.MemberTaskId)).ToList();
+        foreach (var task in pending)
+            db.Add(new MeetingDispatch { Room = context.Room, Generation = context.Generation, Recipient = context.Actor,
+                MessageId = task.MessageId, MemberTaskId = task.MemberTaskId, TaskCompleted = true });
+        db.SaveChanges();
+        tx.Commit();
+        return pending.Count;
+    }
+
     private static object AgentHistory(MeetingSceneDbContext db, SceneContext context, JsonElement input)
     {
         int limit = 5;
