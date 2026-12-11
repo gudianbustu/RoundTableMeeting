@@ -1,0 +1,38 @@
+body { margin:0 }
+.ddz { box-sizing:border-box; min-height:100vh; padding:clamp(12px,3vw,40px); color:var(--text); background:var(--page); font:16px/1.45 system-ui,sans-serif }
+.ddz-game { max-width:1040px; margin:auto }
+.ddz-head,.ddz-line,.ddz-actions,.ddz-cards { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+.ddz-head,.ddz-line { justify-content:space-between }
+.ddz-head { margin-bottom:18px }
+.ddz-head h1 { font:650 clamp(23px,3vw,34px)/1.2 serif; letter-spacing:.1em; margin:0 }
+.ddz-desk { color:#fff7df; background:radial-gradient(ellipse at 48% 38%,#37715b,#163f39 82%); border:1px solid #456c5b; border-radius:20px; padding:clamp(12px,3vw,32px); box-shadow:0 8px 28px #102e231a }
+.ddz-desk * { box-sizing:border-box }
+.ddz-meta,.ddz-bottom { border-block-end:1px solid #ffffff33; padding-bottom:14px }
+.ddz-opponents { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:18px }
+.ddz-seat { display:grid; gap:4px; justify-items:start; min-width:0; overflow-wrap:anywhere }
+.ddz-opponents .ddz-seat:last-child { justify-items:end; text-align:right }
+.ddz-seat strong { font-size:1.1em }
+.ddz-ai-select { max-width:100%; min-width:0; font:inherit; padding:5px 8px; border-radius:6px; background:#fff9e9; color:#21332f }
+.ddz-seat small,.ddz-center small { color:#e0eadd }
+.ddz-seat.current strong { color:#ffdf90 }
+.ddz-center { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; min-height:clamp(130px,25vh,240px); text-align:center }
+.ddz-center h2 { margin:0; font:600 clamp(19px,2.8vw,29px)/1.3 serif }
+.ddz-bottom { border:0; border-top:1px solid #ffffff33; padding:15px 0 0 }
+.ddz-actions,.ddz-cards { justify-content:center }
+.ddz-cards { gap:4px }
+.ddz-cards.hand { padding:15px 0 4px; row-gap:12px }
+.ddz-game .ddz-card { display:inline-grid; align-content:space-between; justify-items:start; min-width:39px; height:63px; padding:4px 7px; color:#21332f; background:#fff9e9; border:1px solid #dfd2af; border-radius:5px; font:600 19px/1 Georgia,serif; box-shadow:0 2px 4px #00221e44 }
+.ddz-card i { font:16px/1 Georgia,serif }
+.ddz-game .ddz-card.red { color:#a73536 }
+.ddz-game .ddz-card[aria-pressed=true] { transform:translateY(-7px); outline:3px solid #f6ce80 }
+.ddz-game button { cursor:pointer }
+.ddz-btn { font:inherit; color:#243c32; background:#f0d7a3; border:1px solid #d2b478; border-radius:7px; padding:6px 14px }
+.ddz-head .ddz-btn { color:var(--text); background:var(--surface); border-color:var(--border) }
+.ddz-game button:disabled { cursor:default; opacity:.55 }
+.ddz-error { color:var(--text); margin-top:8px }
+@media(min-width:964px) {
+  .ddz:has(.scene-member-overlay .workspace-right-panel.is-open) { padding-right:calc(var(--scene-sidebar-width,330px) + 2vw) }
+}
+.scene-member-overlay .workspace-right-panel-view:has(.scoped-chat), .workspace-right-drawer .workspace-right-panel-view:has(.scoped-chat) { height:100%; min-height:0 }
+:is(.scene-member-overlay .workspace-right-panel-body, .workspace-right-drawer .ant-drawer-body):has(> .workspace-right-panel-view > .scoped-chat) { padding:0 }
+.workspace-right-panel-view > .scoped-chat .reading-pane > .message-timeline-scroll { overflow-y:auto }

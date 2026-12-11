@@ -54,6 +54,7 @@ if ($platform -ne 'all') {
 if ($LASTEXITCODE -ne 0) { throw "Backend publish failed (exit code $LASTEXITCODE)." }
 $sdkPackages = Join-Path $PSScriptRoot '.local/scene-packages'
 & (Join-Path $PSScriptRoot 'extensions/gomoku/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/gomoku') -SdkPackages $sdkPackages
+& (Join-Path $PSScriptRoot 'extensions/doudizhu/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/doudizhu') -SdkPackages $sdkPackages
 & npm pack (Join-Path $PSScriptRoot 'Client/roundtable-scene-sdk') --pack-destination $sdkPackages --silent
 if ($LASTEXITCODE -ne 0) { throw "Frontend SDK packaging failed (exit code $LASTEXITCODE)." }
 & (Join-Path $PSScriptRoot 'extensions/meeting/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/meeting') -SdkPackages $sdkPackages
