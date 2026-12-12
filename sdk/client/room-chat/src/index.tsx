@@ -219,6 +219,10 @@ function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {pan
   useEffect(() => client.onAgentActivity(setActivity, reason => reportError(reason.message)), [client])
   const processing: Record<string,AgentActivity> = {}
   const participants = members.filter(m => m.membershipState === 'joined').map(member => ({...member, isCurrentUser: member.participantId === participantId}))
+  const mentions = useMemo(() => new Map(members
+    .filter(m => m.membershipState === 'joined' && m.participantId !== participantId)
+    .map(m => [m.participantId, () => composer.current?.mention(m.displayName, m.participantId)] as const)),
+  [members, participantId])
   const peerName = members.find(member => member.participantId === peer)?.displayName ?? '对方'
   const peerLeft = !!peer && !participants.some(m => m.participantId === peer)
   for (const a of activity) {
@@ -442,6 +446,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {pan
         scrollPosition: scrollPositions.current.get(draftKey),
         onScrollPositionChanged: rememberPosition,
         onPrivateChat: meeting ? selectPeer : undefined,
+        mentionAuthor: peer ? undefined : id => mentions.get(id),
         messages: timelineMessages,
         hasEarlierMessages: hasEarlier,
         focusMessageId: focus.id,

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MessageTimeline } from './MessageTimeline'
 import type { ChatMessage } from '../types/realtimeChat'
@@ -26,6 +26,44 @@ it('replies directly from the message action bar and preserves the native contex
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   fireEvent.click(within(rows[1]).getByRole('button', { name: '回复' }))
   expect(reply).toHaveBeenCalledWith(messages[1])
+})
+
+it('opens actions only on a sustained touch and mentions once from a public avatar', () => {
+  vi.useFakeTimers()
+  try {
+    const mention = vi.fn()
+    const reply = vi.fn()
+    render(<MessageTimeline messages={messages} loading={false} hasEarlierMessages={false} onLoadEarlier={vi.fn()}
+      newMessageCount={0} onNewMessageClick={vi.fn()} onReply={reply} mentionAuthor={id => () => mention(id)} />)
+    const row = screen.getAllByRole('article')[0]
+    const avatar = within(row).getByRole('button', { name: '@First' })
+    const start = (element: Element) => fireEvent.pointerDown(element, { pointerType: 'touch', isPrimary: true })
+    const wait = () => act(() => { vi.advanceTimersByTime(500) })
+    start(row)
+    fireEvent.pointerMove(row)
+    wait()
+    start(within(row).getByRole('link'))
+    wait()
+    expect(screen.queryByRole('group', { name: '消息操作' })).toBeNull()
+    start(avatar)
+    wait()
+    fireEvent.touchEnd(avatar)
+    expect(mention).toHaveBeenCalledExactlyOnceWith('First')
+    expect(screen.queryByRole('group', { name: '消息操作' })).toBeNull()
+    start(row)
+    act(() => { vi.advanceTimersByTime(499) })
+    expect(screen.queryByRole('group', { name: '消息操作' })).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(fireEvent.touchEnd(row)).toBe(false)
+    const bar = screen.getByRole('group', { name: '消息操作' })
+    expect(bar.style.top).toBe('8px')
+    const actions = within(bar)
+    expect(actions.getByRole('button', { name: '复制消息' })).toBeInTheDocument()
+    fireEvent.click(actions.getByRole('button', { name: '回复' }))
+    expect(reply).toHaveBeenCalledWith(messages[0])
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it.each([false, true])('keeps the reader in history until a jump is requested (reduced motion %s)', reduced => {

@@ -1,7 +1,7 @@
 import { createRef, useState } from 'react'
 import type { SendState } from '../types/realtimeChat'
 import type { MessageComposerHandle } from './MessageComposer'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MessageComposer } from './MessageComposer'
 
@@ -107,6 +107,38 @@ it('does not change a draft while sending', () => {
   ref.current?.mention('Alice')
   expect(onChange).not.toHaveBeenCalled()
 })
+it('opens, filters and selects a mention after soft keyboard input without a character keyup', async ({ onTestFinished }) => {
+  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
+  onTestFinished(() => {
+    if (scroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scroll)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  })
+  const onSend = vi.fn()
+  function Harness() {
+    const [value, setValue] = useState('')
+    return <MessageComposer value={value} send="idle" participants={[
+      { participantId: 'alice', displayName: 'Alice', type: 'human', isCreator: false, isCurrentUser: false },
+      { participantId: 'agent', displayName: '助手', type: 'agent', isCreator: false, isCurrentUser: false },
+    ]} onChange={setValue} onSend={onSend} />
+  }
+  render(<Harness />)
+  const input = screen.getByPlaceholderText('输入消息') as HTMLTextAreaElement
+  input.focus()
+  fireEvent.input(input, { target: { value: '草稿 @' } })
+  fireEvent.keyUp(input, { key: 'Unidentified', keyCode: 229 })
+  expect(await screen.findByText('Alice')).toBeVisible()
+  fireEvent.compositionStart(input)
+  fireEvent.input(input, { target: { value: '草稿 @助' }, isComposing: true })
+  fireEvent.compositionEnd(input, { data: '助' })
+  await waitFor(() => expect(screen.queryByText('Alice')).toBeNull())
+  fireEvent.click(screen.getByText('助手'))
+  expect(input.value).toBe('草稿 @助手 ')
+  expect(onSend).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '发送' }))
+  expect(onSend).toHaveBeenCalledWith([{ participantId: 'agent', displayName: '助手', startOffset: 3, length: 3 }])
+})
+
 it('filters mentions and selects with Enter without sending, preserving trailing text', async () => {
   const onSend = vi.fn()
   function Harness() {

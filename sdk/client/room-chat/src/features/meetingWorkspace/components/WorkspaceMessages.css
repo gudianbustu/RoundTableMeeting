@@ -471,6 +471,30 @@
   margin: 2px 0 4px;
   font-size: 13px;
 }
+.message-touch-actions {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 3px;
+  background: var(--rt-surface);
+  border: 1px solid var(--rt-border);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 24%);
+}
+.message-touch-actions .ant-btn { height: 40px; padding-inline: 10px; }
+button.chat-author-avatar { padding: 0; border: 0; cursor: pointer; }
+@media (hover: none), (pointer: coarse) {
+  .message-item .message-inline-actions { display: none; }
+  .message-item[data-message-id] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .message-item[data-message-id] :is(input, textarea, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; }
+}
 .message-inline-actions {
   position: absolute;
   top: -10px;

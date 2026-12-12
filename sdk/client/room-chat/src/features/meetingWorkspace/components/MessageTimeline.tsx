@@ -6,6 +6,10 @@ import { MessageBody } from './MessageBody'
 import type { ReactNode } from 'react'
 import { PublicAction } from '@/publicMessageAction'
 import { memo, useContext, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { copyText } from '@/shared/utils/copyText'
+import { useMeetingClient } from '@/sceneClient'
+import { useMessageHold } from './useMessageHold'
+import { createPortal } from 'react-dom'
 import { Button, Empty, Tag, Typography } from 'antd'
 import type { ChatAttachment, ChatMessage, ChatScrollPosition } from '../types/realtimeChat'
 import { getMessage } from '../api/messageResources'
@@ -80,9 +84,9 @@ export function isGroupedWithPrevious(previous: ChatMessage | undefined, current
   return delta >= 0 && delta <= GROUP_WINDOW_MS
 }
 
-type Props = { onWidthChange?: (width: number) => void; onLocate?: (id: string) => Promise<void>; pendingMessage?: ReactNode; messages: ChatMessage[]; hasEarlierMessages: boolean; loading: boolean; onLoadEarlier: () => void; newMessageCount: number; onNewMessageClick: () => void; onReply?: (message: ChatMessage) => void; onPrivateChat?: (id: string) => void; onReadInPanel?: (message: ChatMessage) => void; onReadExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void; currentParticipantId?: string; focusMessageId?: string; focusRevision?: number; canReply?: boolean; scrollPosition?: ChatScrollPosition; onScrollPositionChanged?: (position: ChatScrollPosition) => void }
+type Props = { mentionAuthor?: (id: string) => (() => void) | undefined; onWidthChange?: (width: number) => void; onLocate?: (id: string) => Promise<void>; pendingMessage?: ReactNode; messages: ChatMessage[]; hasEarlierMessages: boolean; loading: boolean; onLoadEarlier: () => void; newMessageCount: number; onNewMessageClick: () => void; onReply?: (message: ChatMessage) => void; onPrivateChat?: (id: string) => void; onReadInPanel?: (message: ChatMessage) => void; onReadExpanded?: (message: ChatMessage) => void; onReadMarkdownFile?: (entry: { file: ChatAttachment; author?: string; createdAt?: Date }) => void; currentParticipantId?: string; focusMessageId?: string; focusRevision?: number; canReply?: boolean; scrollPosition?: ChatScrollPosition; onScrollPositionChanged?: (position: ChatScrollPosition) => void }
 /** 显示有序消息和待发送记录，协调加载更早消息、定位目标消息及打开附件预览。 */
-export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messages, hasEarlierMessages, loading, onLoadEarlier, newMessageCount, onNewMessageClick, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, currentParticipantId, focusMessageId, focusRevision, canReply = true, scrollPosition, onScrollPositionChanged }: Props) {
+export function MessageTimeline({ mentionAuthor, onWidthChange, onLocate, pendingMessage, messages, hasEarlierMessages, loading, onLoadEarlier, newMessageCount, onNewMessageClick, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, currentParticipantId, focusMessageId, focusRevision, canReply = true, scrollPosition, onScrollPositionChanged }: Props) {
   const [previewId, setPreviewId] = useState<string>()
   const arrivalTracking = useRef<{ settled: boolean; maxSequence: number; seenIds: Set<string>; hadPending: boolean; pendingStartedAt: number; pendingHeight: number; trackAnim?: Animation }>({
     settled: false, maxSequence: 0, seenIds: new Set(), hadPending: false, pendingStartedAt: 0, pendingHeight: 0,
@@ -302,6 +306,8 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
         ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有消息" />
         : <div ref={trackRef} className="message-timeline-track">
             {messages.map((message, index) => <MessageRow key={message.messageId} message={message}
+              mention={canReply && message.visibility !== 'private' && message.author.kind !== 'system' && message.author.participantId && message.author.participantId !== currentParticipantId
+                ? mentionAuthor?.(message.author.participantId) : undefined}
               grouped={isGroupedWithPrevious(messages[index - 1], message)}
               quoted={message.replyToMessageId ? originals.get(message.replyToMessageId) : undefined}
               currentParticipantId={currentParticipantId} onReply={canReply ? onReply : undefined}
@@ -319,9 +325,9 @@ export function MessageTimeline({ onWidthChange, onLocate, pendingMessage, messa
 
 const COLLAPSE_THRESHOLD_PX = 420
 
-const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentParticipantId, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, onLocate, onPreview, onBeforeExpand }:
+const MessageRow = memo(function MessageRow({ mention, message, grouped, quoted, currentParticipantId, onReply, onPrivateChat, onReadInPanel, onReadExpanded, onReadMarkdownFile, onLocate, onPreview, onBeforeExpand }:
   Pick<Props, 'currentParticipantId' | 'onReply' | 'onPrivateChat' | 'onReadInPanel' | 'onReadExpanded' | 'onReadMarkdownFile' | 'onLocate'> & {
-    message: ChatMessage; grouped: boolean; quoted?: ChatMessage; onPreview: (id: string) => void; onBeforeExpand?: () => void
+    mention?: () => void; message: ChatMessage; grouped: boolean; quoted?: ChatMessage; onPreview: (id: string) => void; onBeforeExpand?: () => void
   }) {
   const bodyHostRef = useRef<HTMLDivElement>(null)
   const [collapsible, setCollapsible] = useState(false)
@@ -343,7 +349,11 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
     ? message.attachments?.find(file => file.attachmentId === message.originalTextAttachmentId) : undefined
   const attachments = original ? message.attachments?.filter(file => file !== original) : message.attachments
   const isCollapsed = collapsible && !expanded
-  return <article data-message-id={message.messageId} tabIndex={0}
+  const [anchor, setAnchor] = useState<ActionPoint>()
+  const hold = useMessageHold(setAnchor, mention)
+  const copyOriginal = useRef<(() => void) | null>(null)
+  const avatar = <AvatarImage src={message.author.avatarUrl} colorSlot={message.author.avatarColorSlot} fallback={message.author.kind === 'agent' ? <RobotOutlined /> : message.author.kind === 'system' ? <InfoCircleOutlined /> : Array.from(message.author.displayName.trim())[0]} />
+  return <article {...hold} data-message-id={message.messageId} tabIndex={0}
     className={'message-item message-' + message.author.kind
       + (currentParticipantId && message.author.participantId === currentParticipantId ? ' message-own' : '')
       + (grouped ? ' message-grouped' : '')}>
@@ -353,7 +363,13 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
             {message.createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
           </time>
         </span>
-      : <span className="chat-author-avatar" aria-hidden="true"><AvatarImage src={message.author.avatarUrl} colorSlot={message.author.avatarColorSlot} fallback={message.author.kind === 'agent' ? <RobotOutlined /> : message.author.kind === 'system' ? <InfoCircleOutlined /> : Array.from(message.author.displayName.trim())[0]} /></span>}
+      : mention
+        ? <button type="button" className="chat-author-avatar" aria-label={'@' + message.author.displayName}
+            onClick={event => {
+              const pointer = (event.nativeEvent as PointerEvent).pointerType
+              if (!event.detail || pointer === 'mouse' || (!pointer && matchMedia('(hover: hover)').matches)) mention()
+            }}>{avatar}</button>
+        : <span className="chat-author-avatar" aria-hidden="true">{avatar}</span>}
     <div className="chat-message-column">
       {!grouped && <header className="message-meta">
         <Typography.Text strong className="message-author">{message.author.displayName}</Typography.Text>
@@ -362,7 +378,8 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
         <time className="message-time" dateTime={message.createdAt.toISOString()} title={message.createdAt.toLocaleString()}>{message.createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
         {message.visibility === 'private' && <Tag color="purple">私聊</Tag>}
       </header>}
-      <MessageActions message={message} onReply={onReply}
+      <MessageActions anchor={anchor} close={() => setAnchor(undefined)}
+        copyOriginal={original ? () => copyOriginal.current?.() : undefined} message={message} onReply={onReply}
         onPrivateChat={message.author.participantId !== currentParticipantId ? onPrivateChat : undefined}
         onReadInPanel={collapsible ? onReadInPanel : undefined} />
       {message.replyToMessageId && <ReplyQuote key={message.meetingId + message.replyToMessageId} meetingId={message.meetingId} id={message.replyToMessageId} loaded={quoted} onLocate={onLocate} />}
@@ -382,17 +399,65 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
           </button>}
         </div>}
       </div>}
-      {original && <OriginalMessageText key={original.attachmentId} meetingId={message.meetingId} source={original} />}
+      {original && <OriginalMessageText copyRef={copyOriginal} key={original.attachmentId} meetingId={message.meetingId} source={original} />}
       {!!attachments?.length && <AttachmentLinks compact meetingId={message.meetingId} attachments={attachments} onOpenViewer={onPreview}
         onOpenMarkdownFile={onReadMarkdownFile ? file => onReadMarkdownFile({ file, author: message.author.displayName, createdAt: message.createdAt }) : undefined} />}
     </div>
   </article>
 })
 
-function MessageActions({ message, onReply, onPrivateChat, onReadInPanel }: Pick<Props, 'onReply' | 'onPrivateChat' | 'onReadInPanel'> & { message: ChatMessage }) {
+type ActionPoint = { x: number; y: number }
+
+function TouchActions({ anchor, close, children }: { anchor: ActionPoint; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const bar = ref.current!
+    const gap = 8
+    const { width, height } = bar.getBoundingClientRect()
+    const left = Math.min(anchor.x - width / 2, window.innerWidth - width - gap)
+    const above = anchor.y - height - gap
+    const top = above >= gap ? above : Math.min(anchor.y + gap, window.innerHeight - height - gap)
+    bar.style.left = Math.max(gap, left) + 'px'
+    bar.style.top = Math.max(gap, top) + 'px'
+
+    const outside = (event: Event) => {
+      if (!bar.contains(event.target as Node)) close()
+    }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('scroll', outside, true)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('scroll', outside, true)
+      document.removeEventListener('keydown', escape)
+      window.removeEventListener('resize', close)
+    }
+  }, [anchor, close])
+  return createPortal(<div ref={ref} className="message-touch-actions" role="group" aria-label="消息操作">
+    {children}
+  </div>, document.body)
+}
+
+function MessageActions({ anchor, close, copyOriginal, message, onReply, onPrivateChat, onReadInPanel }: Pick<Props, 'onReply' | 'onPrivateChat' | 'onReadInPanel'> & {
+  message: ChatMessage; anchor?: ActionPoint; close: () => void; copyOriginal?: () => void
+}) {
+  const client = useMeetingClient()
+  async function copy() {
+    if (copyOriginal) return copyOriginal()
+    try {
+      await copyText(message.content)
+    } catch {
+      void client.feedback.toast({ type: 'error', text: '复制失败，请检查剪贴板权限。' })
+      return
+    }
+    void client.feedback.toast({ type: 'success', text: '已复制消息' })
+  }
   const authorId = message.author.participantId
   const action = useContext(PublicAction)
   const items = [
+    ...(message.content || copyOriginal ? [{ key: 'copy', label: '复制消息', onClick: copy }] : []),
     ...(action && message.visibility === 'public' && message.content ? [{
       key:'scene', label:action.label, onClick:()=>action.run({messageId:message.messageId,content:message.content})
     }] : []),
@@ -401,6 +466,10 @@ function MessageActions({ message, onReply, onPrivateChat, onReadInPanel }: Pick
     ...(onReadInPanel ? [{ key: 'read', label: '侧栏阅读', onClick: () => onReadInPanel(message) }] : []),
   ]
   if (!items.length) return null
+  if (anchor) return <TouchActions anchor={anchor} close={close}>
+    {items.map(item => <Button type="text" key={item.key}
+      onClick={() => { close(); item.onClick() }}>{item.label}</Button>)}
+  </TouchActions>
   return <span className="message-inline-actions" role="group" aria-label={message.author.displayName + '的快捷操作'}>
     {items.map(item => <Button key={item.key} size="small" type="text" onClick={item.onClick}>{item.label}</Button>)}
   </span>

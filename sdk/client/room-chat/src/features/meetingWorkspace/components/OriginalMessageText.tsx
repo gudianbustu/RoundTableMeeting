@@ -1,14 +1,14 @@
 import { FeedbackNotice } from '@/FeedbackNotice'
-import { useEffect, useRef, useState } from 'react'
+import { type Ref, useImperativeHandle, useEffect, useRef, useState } from 'react'
 import { Button, Modal, Spin } from 'antd'
 import { copyText } from '@/shared/utils/copyText'
 import { useMeetingClient } from '@/sceneClient'
 import type { ChatAttachment } from '../types/realtimeChat'
 
-type Props = { meetingId: string; source: ChatAttachment }
+type Props = { copyRef?: Ref<() => void>; meetingId: string; source: ChatAttachment }
 
 /** 按需读取长消息的原文附件，用于查看或复制全文；组件卸载时中止未完成的请求。 */
-export function OriginalMessageText({ meetingId, source }: Props) {
+export function OriginalMessageText({ copyRef, meetingId, source }: Props) {
   const client = useMeetingClient()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string>()
@@ -47,6 +47,7 @@ export function OriginalMessageText({ meetingId, source }: Props) {
       if (!request.signal.aborted) setFeedback('无法读取完整原文，请重新读取。')
     } finally { if (!request.signal.aborted) setBusy(false) }
   }
+  useImperativeHandle(copyRef, () => () => { if (!busy) void load('copy') })
   async function copyVisible() {
     if (text === undefined) return
     try { await copyText(text); setFeedback('已复制全文') }

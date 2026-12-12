@@ -48,6 +48,25 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
   const focusPending = useRef(false)
   const previousSend = useRef(send)
   const mentionPopupRef = useRef<HTMLDivElement>(null)
+  const pendingSearch = useRef<number | undefined>(undefined)
+  function cancelSearch() {
+    if (pendingSearch.current !== undefined) cancelAnimationFrame(pendingSearch.current)
+    pendingSearch.current = undefined
+  }
+  useLayoutEffect(() => cancelSearch, [])
+  function refreshMentions(target: EventTarget) {
+    cancelSearch()
+    if (!(target instanceof HTMLTextAreaElement) || target.disabled || target.readOnly) return
+    const before = target.value.slice(0, target.selectionStart)
+    if (!/@[^@\s]*$/u.test(before) && !mentionPopupRef.current) return
+    // Mentions measures at keyup. Soft keyboards may commit text without that event.
+    // Wait for the controlled textarea to commit before measuring its caret.
+    pendingSearch.current = requestAnimationFrame(() => {
+      pendingSearch.current = undefined
+      if (target !== document.activeElement || target.disabled || target.readOnly) return
+      target.dispatchEvent(new KeyboardEvent('keyup', { key: '@', bubbles: true }))
+    })
+  }
   useImperativeHandle(composerRef, () => ({
     focus() { inputRef.current?.nativeElement.querySelector('textarea')?.focus({ preventScroll: true }) },
     mention(displayName, participantId) {
@@ -102,6 +121,15 @@ export function MessageComposer({ publicChat = false, placeholder = '输入消�
       {tools && <div className="message-composer-leading">{tools}</div>}
       <Mentions
         placement="top"
+        onInput={event => {
+          if ((event.nativeEvent as InputEvent).isComposing) cancelSearch()
+          else refreshMentions(event.target)
+        }}
+        onCompositionEnd={event => refreshMentions(event.target)}
+        onBlur={cancelSearch}
+        onKeyUpCapture={event => {
+          if (event.key !== 'Unidentified' && event.keyCode !== 229 && !event.nativeEvent.isComposing) cancelSearch()
+        }}
         onSelect={option => {
           if ('participantId' in option && typeof option.participantId === 'string')
             selectedMembers.current.add(option.participantId)
