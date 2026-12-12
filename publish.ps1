@@ -55,7 +55,8 @@ if ($LASTEXITCODE -ne 0) { throw "Backend publish failed (exit code $LASTEXITCOD
 $sdkPackages = Join-Path $PSScriptRoot '.local/scene-packages'
 & (Join-Path $PSScriptRoot 'extensions/gomoku/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/gomoku') -SdkPackages $sdkPackages -Platform $platform
 & (Join-Path $PSScriptRoot 'extensions/doudizhu/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/doudizhu') -SdkPackages $sdkPackages -Platform $platform
-& npm pack (Join-Path $PSScriptRoot 'Client/roundtable-scene-sdk') --pack-destination $sdkPackages --silent
+& (Join-Path $PSScriptRoot 'extensions/soup/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/soup') -SdkPackages $sdkPackages -Platform $platform
+& volta run --node 24.20.0 npm pack (Join-Path $PSScriptRoot 'Client/roundtable-scene-sdk') --pack-destination $sdkPackages --silent
 if ($LASTEXITCODE -ne 0) { throw "Frontend SDK packaging failed (exit code $LASTEXITCODE)." }
 & (Join-Path $PSScriptRoot 'extensions/meeting/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/meeting') -SdkPackages $sdkPackages -Platform $platform
 $webRoot=Join-Path $publishDir 'wwwroot';New-Item -ItemType Directory -Force $webRoot|Out-Null
