@@ -1,10 +1,12 @@
+import { PublicAction, type PublicMessageAction } from './publicMessageAction'
+export type { PublicMessageAction } from './publicMessageAction'
 import { SceneCatalogs, type A2uiCatalogs } from './features/meetingWorkspace/components/A2uiCatalog'
 export type { A2uiCatalogs, A2uiCatalog, A2uiReference } from './features/meetingWorkspace/components/A2uiCatalog'
 import { meetingTheme } from '../../../../Client/roundtable-scene-ui/meetingTheme'
 import { FeedbackNotice } from '@/FeedbackNotice'
 import './workspace-base.css'
 import { MeetingSidePanel } from '../../../../Client/roundtable-scene-ui/MeetingSidePanel'
-import { useSyncExternalStore, useLayoutEffect, useCallback } from 'react'
+import { useImperativeHandle, type Ref, type ReactNode, useSyncExternalStore, useLayoutEffect, useCallback } from 'react'
 import { PendingMessage } from './features/meetingWorkspace/components/PendingMessage'
 import type { ChatScrollPosition, FailedSubmission } from './features/meetingWorkspace/types/realtimeChat'
 import { MeetingDocumentReader, type ReaderTarget } from './features/meetingWorkspace/components/MeetingDocumentReader'
@@ -41,9 +43,20 @@ type WireMessage = { mentions?: ChatMessage['mentions']; originalTextAttachmentI
 type ReplyDraft = {messageId: string; author: string; preview: string}
 type ConversationSession = {peer?: string; tabs?: string[]; quotes?: Record<string, ReplyDraft | undefined>; positions?: Record<string, ChatScrollPosition>}
 
-function PublicDiscussion({client, initial, sessionKey, meeting}: {meeting: boolean; client: SceneClient; initial: ConversationSession; sessionKey: string}) {
-  const [panel, setPanel] = useState<'info' | 'members' | 'files' | 'images'>()
+export type ChatPanelTab = {
+  label: string
+  icon?: ReactNode
+  content: ReactNode
+  openTab?: Ref<() => void>
+}
+
+function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {panelTab?: ChatPanelTab; meeting: boolean; client: SceneClient; initial: ConversationSession; sessionKey: string}) {
+  const [panel, setPanel] = useState<'info' | 'members' | 'files' | 'images' | 'scene'>()
   const [reader, setReader] = useState<ReaderTarget>()
+  useImperativeHandle(panelTab?.openTab, () => () => {
+    setReader(undefined)
+    setPanel('scene')
+  }, [])
   const panelOpen = Boolean(reader || panel)
   const [lastPanel, setLastPanel] = useState<{ reader?: ReaderTarget; panel?: typeof panel }>()
   if (panelOpen && (lastPanel?.reader !== reader || lastPanel?.panel !== panel)) {
@@ -466,6 +479,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting}: {meeting: bool
         onChange: setDraft,
         onSend: candidates => send(undefined, candidates)
       }}/>{(meeting || !!shownReader) && <MeetingSidePanel store={client.localStore} extraTabs={[
+      ...(panelTab ? [{id:'scene' as const,label:panelTab.label,icon:panelTab.icon}] : []),
       {id:'files',label:'文件',icon:<FolderOpenOutlined/>},
       {id:'images',label:'图片',icon:<PictureOutlined/>},
       {id:'info',label:'设置',icon:<SettingOutlined/>},
@@ -475,6 +489,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting}: {meeting: bool
     {shownReader ? <MeetingDocumentReader client={client} target={shownReader} expanded={expanded}
       onExpand={setExpanded} onBack={() => {setReader(undefined); setPanel(panel ?? 'members')}}
       onClose={() => {setReader(undefined); setPanel(undefined)}}/>
+    : shownTab === 'scene' ? panelTab?.content
     : shownTab === 'info' ? <div className="meeting-settings">
       <section><h3>会议设置</h3><DiscussionModeControl/></section>
       <section><h3>个人设置</h3><MentionNotificationSettings/></section>
@@ -486,7 +501,9 @@ function PublicDiscussion({client, initial, sessionKey, meeting}: {meeting: bool
         agentActivities={processing} onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName, m.participantId)}/>}</MeetingSidePanel>}</section></AnnotationDraftContext.Provider>
 }
 
-export function RoomPublicChat({client: scene, meeting = false, catalogs}: {client: SceneClient; meeting?: boolean; catalogs?: A2uiCatalogs}) {
+export function RoomPublicChat({client: scene, meeting = false, catalogs, publicMessageAction, panelTab}: {
+  client: SceneClient; meeting?: boolean; catalogs?: A2uiCatalogs; publicMessageAction?: PublicMessageAction; panelTab?: ChatPanelTab
+}) {
   const client = useMemo<SceneClient>(() => ({
     ...scene,
     get appearance() { return scene.appearance },
@@ -515,5 +532,5 @@ export function RoomPublicChat({client: scene, meeting = false, catalogs}: {clie
     for (const [name, value] of Object.entries(appearance.colors)) root.style.setProperty('--rt-' + name, value)
   }, [appearance])
   const catalogMap = useMemo(() => catalogs ?? new Map(), [catalogs])
-  return <ConfigProvider theme={meetingTheme(appearance)}><SceneCatalogs.Provider value={catalogMap}><MeetingClient.Provider value={client}>{loadError && <FeedbackNotice type="error" title={loadError}/>}{initial && <PublicDiscussion meeting={meeting} client={client} initial={initial} sessionKey={sessionKey}/>}</MeetingClient.Provider></SceneCatalogs.Provider></ConfigProvider>
+  return <ConfigProvider theme={meetingTheme(appearance)}><PublicAction.Provider value={publicMessageAction}><SceneCatalogs.Provider value={catalogMap}><MeetingClient.Provider value={client}>{loadError && <FeedbackNotice type="error" title={loadError}/>}{initial && <PublicDiscussion panelTab={panelTab} meeting={meeting} client={client} initial={initial} sessionKey={sessionKey}/>}</MeetingClient.Provider></SceneCatalogs.Provider></PublicAction.Provider></ConfigProvider>
 }

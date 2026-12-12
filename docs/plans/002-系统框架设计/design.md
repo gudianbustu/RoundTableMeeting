@@ -367,6 +367,8 @@ Kiota 版本通过仓库内的 .NET Tool Manifest 固定。重新生成客户端
 
 宿主通过后端 `SceneContext.GetMembers()`、前端 `context.members` 和 `room('members')` 返回本房间的参会成员，含已离场成员。前端 `membershipState` 取 `joined` 或 `left`，与在线状态独立。扩展展示历史作者时可查完整名单，选择点名、私聊和成员管理对象时应筛选在会成员。宿主提供的 Agent 投递名单只包含在会 Agent。
 
+扩展处理已授权的场景动作时，可通过 `SceneContext.ReadPublicMessage(messageId)` 读取当前房间公屏消息的作者显示名和正文。找不到、跨房间和私聊均返回空，不提供附件或下载权限。前端可向 `RoomPublicChat` 传入 `publicMessageAction`，在公屏文字消息旁显示插件操作。插件写入前须在服务端重新核验来源。默认会议可通过 `panelTab` 将插件内容注册为现有会议侧栏中的标签，调用 `openTab` 打开该标签，复用侧栏的收起、调宽、键盘导航和窄屏抽屉。
+
 成员资料包含头像地址和颜色槽位。核心按房间、成员和头像分配槽位，前端 SDK 的 `avatarBackgroundColor` 统一将槽位映射到底色。扩展可直接用同一份资料绘制成员列表和历史作者头像。
 
 ## 通用 Agent 活动状态

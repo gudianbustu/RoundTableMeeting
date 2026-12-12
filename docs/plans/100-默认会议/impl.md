@@ -124,3 +124,9 @@ Web 和 MCP 共用消息提交入口。房间写事务串行化同一房间的�
 Web 从持久化的模式变更读取生效序号，刷新当前会议。MCP 只领取仍有效的待办，服务端在提交可选回复时再次核对话题边界。
 
 [总体设计](design.md#讨论模式变更事件) · [集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs)
+
+## 协作白板
+
+- DefaultMeeting 在扩展目录初始化 whiteboard.db，用 Boards 保存每个房间的白板，用 Receipts 保存成功操作的回执。roomDeleted 清理两张表中的本房间记录。
+- 场景提供 board_read 和 board_update。excerpt 通过 messageId 获取公屏内容。议题支持 comment、object、draft、confirm、task，任务支持 claim、assign、progress、block、resume、submit、accept、return。新任务只能依赖已有任务，任务开始前检查前置任务均已完成。
+- 白板注册到会议侧栏，与成员、文件、图片、设置并列。摘录和查看任务时选中白板，窄屏复用侧栏底部抽屉。写入后通过 state.changed 刷新。公屏使用 urn:roundtable:meeting:tasks 目录的 Task 引用，实时展示标题、负责人、验收条件和状态，认领走与白板相同的操作。切换到其他场景时只显示快照。

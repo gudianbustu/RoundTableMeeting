@@ -192,6 +192,10 @@ try {
   const otherRoom = await api(alice,'/api/meetings',{name:'隔离房间',sceneId:'meeting',creationRequestId:randomUUID()})
   const outsider = await joinAgent(alice,otherRoom.meeting.meetingId,'旁听员')
   assert.deepEqual((await outsider.call('chat_history',{room:outsider.room,messageId:pub.id})).items,[])
+  const outside = await outsider.call('scene_tools',{room:outsider.room})
+  assert.ok(outside.tools.some(t=>t.name==='board_update'))
+  await assert.rejects(outsider.call('scene_call',{room:outsider.room,sceneGeneration:outside.sceneGeneration,
+    name:'board_update',input:{kind:'excerpt',messageId:pub.id,text:'其他房间消息',expectedRevision:0,operationId:randomUUID()}}))
   for (const args of [{sequence:0},{fromSequence:1},{toSequence:2},{fromSequence:2,toSequence:1},
       {messageId:pub.id,sequence:1},{sequence:1,beforeSequence:3}])
     await assert.rejects(lookup(args))
@@ -335,6 +339,76 @@ try {
   const revised = (await snapshot()).responses
   assert.equal(revised.length,3)
   assert.equal(revised.filter(r=>r.revision===2 && r.value==='tasks').length,1)
+  {
+    const info = await agent.call('scene_tools',{room:agent.room})
+    assert.ok(info.tools.some(t=>t.name==='board_update'))
+    const action = (name,input={})=>agent.call('scene_call',{room:agent.room,sceneGeneration:info.sceneGeneration,name,input})
+    const state = ()=>action('board_read')
+    await assert.rejects(action('board_update',{kind:'excerpt',messageId:directPoll.id,text:'私聊不得摘录',
+      operationId:randomUUID(),expectedRevision:0}))
+    const quote = '发布前先复核会议资料，明确验收负责人。'
+    const source = await direct('chat_send_public_message',{content:quote,clientSubmissionId:randomUUID()})
+    const row = a.locator('.message-item').filter({hasText:quote}).last()
+    await row.hover({timeout:15000})
+    await row.getByText('摘到白板',{exact:true}).click({timeout:5000})
+    const wb = a.locator('.wb')
+    await expect(a.getByRole('tab',{name:'白板',exact:true})).toHaveAttribute('aria-selected','true')
+    await wb.getByPlaceholder('议题标题').fill('会议资料复核')
+    await wb.getByText('创建议题',{exact:true}).click()
+    await wb.getByText(/回看原话/).click()
+    await expect(wb.locator('blockquote')).toHaveText(quote)
+    const topic = (await state()).topics[0]
+    assert.equal(topic.messageId,source.id)
+    const draft = await action('board_update',{id:topic.id,kind:'draft',text:'先核对材料，再提交验收。',expectedRevision:1,operationId:randomUUID()})
+    await assert.rejects(action('board_update',{id:topic.id,kind:'confirm',expectedRevision:draft.item.revision,operationId:randomUUID()}))
+    await wb.getByRole('button',{name:'确认决议',exact:true}).click({timeout:8000})
+    await wb.getByPlaceholder('任务标题').fill('复核附件清单')
+    await wb.getByPlaceholder('验收条件').fill('全部附件可打开，名称与清单一致。')
+    await wb.getByText('创建任务',{exact:true}).click()
+    await wb.getByText('发送任务卡到公屏',{exact:true}).click({timeout:7000})
+    const cardClaim = v.getByRole('button',{name:'认领此任务'})
+    await expect(cardClaim).toBeVisible()
+    const item = (await state()).tasks[0]
+    const claim = {id:item.id,kind:'claim',expectedRevision:1,operationId:randomUUID()}
+    // Hold both browser requests until all three clients have prepared the same revision.
+    const requests = []
+    for (const page of [pages[0],pages[2]])
+      await page.route('**/board_update', route=>{ requests.push(route) },{times:1})
+    await Promise.all([
+      wb.getByRole('button',{name:'认领',exact:true}).click({timeout:5000}),
+      cardClaim.click({timeout:5000})])
+    await expect.poll(()=>requests.length).toBe(2)
+    assert.ok(requests.every(route=>route.request().postDataJSON().expectedRevision===1))
+    const [receipt] = await Promise.all([action('board_update',claim),...requests.map(route=>route.continue())])
+    await expect.poll(async ()=>(await state()).tasks[0].revision).toBe(2)
+    const claimed = (await state()).tasks[0]
+    assert.equal(claimed.revision,2)
+    assert.equal(claimed.state,'active')
+    assert.equal(claimed.notes.filter(n=>n.kind==='claim').length,1)
+    assert.equal(claimed.owner,receipt.item.owner)
+    await pages[0].reload()
+    await expect(a.getByPlaceholder('发到公开讨论…')).toBeEnabled({timeout:15000})
+    await pages[0].locator('.workspace-members-toggle').click({timeout:15000})
+    const boardTab = a.getByRole('tab',{name:'白板',exact:true})
+    await boardTab.click({timeout:15000})
+    await expect(boardTab).toHaveAttribute('aria-selected','true')
+    await a.getByRole('tab',{name:/文件/}).click()
+    await expect(wb).toHaveCount(0)
+    await a.getByRole('button',{name:'关闭右侧面板'}).click()
+    await a.getByRole('button',{name:'查看任务',exact:true}).click()
+    await expect(boardTab).toHaveAttribute('aria-selected','true')
+    await wb.getByText('返回任务列表',{exact:true}).click()
+    await wb.getByRole('button',{name:'任务 1',exact:true}).click()
+    await wb.locator('.wb-tile').click()
+    await expect(wb).toContainText('复核附件清单')
+    await expect(wb).toContainText('进行中')
+    await pages[0].setViewportSize({width:390,height:844})
+    await expect(a.locator('.workspace-right-drawer .wb')).toBeInViewport()
+    await expect(boardTab).toHaveAttribute('aria-selected','true')
+    await expect.poll(()=>wb.evaluate(el=>el.getBoundingClientRect().top)).toBeLessThan(400)
+    assert.ok(await wb.evaluate(el=>el.scrollWidth <= el.clientWidth))
+    console.log('PASS: board source authorization, decision, browser/card/MCP claims, reload and mobile view')
+  }
   console.log('PASS: response isolation, concurrent votes, retry, stale revision, live counts and cursor')
   console.log('PASS: A2UI card reload, MCP history selectors, privacy, panel and interval pagination')
   console.log('PASS: real browser public chat, private access, cross-scene attachment, responsive drawer and unchanged game revision')

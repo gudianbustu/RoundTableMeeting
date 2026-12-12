@@ -4,7 +4,8 @@ import './WorkspaceMessages.css'
 import { RobotOutlined, InfoCircleOutlined, DownOutlined, UpOutlined, ReadOutlined, ExpandOutlined } from '@ant-design/icons'
 import { MessageBody } from './MessageBody'
 import type { ReactNode } from 'react'
-import { memo, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { PublicAction } from '@/publicMessageAction'
+import { memo, useContext, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Empty, Tag, Typography } from 'antd'
 import type { ChatAttachment, ChatMessage, ChatScrollPosition } from '../types/realtimeChat'
 import { getMessage } from '../api/messageResources'
@@ -390,7 +391,11 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
 
 function MessageActions({ message, onReply, onPrivateChat, onReadInPanel }: Pick<Props, 'onReply' | 'onPrivateChat' | 'onReadInPanel'> & { message: ChatMessage }) {
   const authorId = message.author.participantId
+  const action = useContext(PublicAction)
   const items = [
+    ...(action && message.visibility === 'public' && message.content ? [{
+      key:'scene', label:action.label, onClick:()=>action.run({messageId:message.messageId,content:message.content})
+    }] : []),
     ...(onReply ? [{ key: 'reply', label: '回复', onClick: () => onReply(message) }] : []),
     ...(authorId && onPrivateChat ? [{ key: 'private', label: '私聊', onClick: () => onPrivateChat(authorId) }] : []),
     ...(onReadInPanel ? [{ key: 'read', label: '侧栏阅读', onClick: () => onReadInPanel(message) }] : []),

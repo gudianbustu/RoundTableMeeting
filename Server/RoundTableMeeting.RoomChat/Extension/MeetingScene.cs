@@ -433,6 +433,15 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         return new { mode };
     }
 
+    /// <summary>为场景提供当前房间的单条公屏消息，不返回附件或私聊。</summary>
+    public ScenePublicMessage? ReadPublicMessage(Guid room, Guid messageId)
+    {
+        using var db = database.Open();
+        return db.MeetingMessages.AsNoTracking()
+            .Where(m => m.MeetingId == room && m.ID == messageId && m.Visibility == "public")
+            .Select(m => new ScenePublicMessage(m.AuthorDisplayName, m.Content)).SingleOrDefault();
+    }
+
     private static IQueryable<MeetingMessage> Visible(MeetingSceneDbContext db, SceneContext context) =>
         db.MeetingMessages.Where(m => m.MeetingId == context.Room && (m.Visibility == "public" ||
             m.AuthorParticipantId == context.Actor || m.RecipientParticipantId == context.Actor));

@@ -157,7 +157,11 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
                 AvatarColorSlot = photo?.ColorSlot
             };
         }).ToArray();
-        var context = new SceneContext(room, generation, member.ID, agents, isCreator) { GetMembers = () => members };
+        var context = new SceneContext(room, generation, member.ID, agents, isCreator)
+        {
+            GetMembers = () => members,
+            ReadPublicMessage = messageId => catalog.Chat.ReadPublicMessage(room, messageId)
+        };
         return (entry?.Extension ?? catalog.Chat, context, member.RemovalEpoch);
     }
 

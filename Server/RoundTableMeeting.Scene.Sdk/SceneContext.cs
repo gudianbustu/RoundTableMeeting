@@ -16,4 +16,7 @@ public sealed record SceneContext(Guid Room, Guid Generation, Guid Actor, IReadO
 
     /// <summary>在当前同步动作内按需读取本场成员资料，包含已离场成员。</summary>
     public required Func<IReadOnlyList<SceneMember>> GetMembers { get; init; }
+
+    /// <summary>在本次场景动作中按标识读取本房间公屏文字，私聊及其他房间消息不可见。</summary>
+    public Func<Guid, ScenePublicMessage?> ReadPublicMessage { get; init; } = null!;
 }
