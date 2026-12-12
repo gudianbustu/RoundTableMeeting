@@ -442,7 +442,10 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
     meetingId: meeting.meetingId, participantId: meeting.currentParticipant?.participantId ?? '',
     members: meeting.participants.map(({participantId,displayName,type,isCreator,membershipState,avatarUrl,avatarColorSlot}) => ({participantId,displayName,type,isCreator,membershipState: membershipState ?? 'joined',avatarUrl,avatarColorSlot})),
   }
+  const sceneName = status?.scenes.find(scene => scene.id === status.id)?.name
   return <>
+    {!meeting.currentParticipant?.isCreator && sceneName && selectorSlot &&
+      createPortal(<span className="workspace-scene-name">{sceneName}</span>, selectorSlot)}
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
       className="workspace-scene-selector" classNames={{ popup: { root: 'workspace-scene-options' } }}
       styles={{ content: { opacity: 1 } }}

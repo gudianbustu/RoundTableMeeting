@@ -5,7 +5,7 @@ import { SceneLoadingIndicator } from '../components/SceneLoadingIndicator'
 import { useAuthentication } from '@/features/authentication'
 import './MeetingWorkspaceShell.css'
 import { createPortal } from 'react-dom'
-import { MenuOutlined } from '@ant-design/icons'
+import { MenuOutlined, UserAddOutlined } from '@ant-design/icons'
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { Button, Drawer, Flex, Input, Modal, Typography } from 'antd'
 import { useEffect, useState } from 'react'
@@ -85,9 +85,13 @@ export function MeetingWorkspacePage() {
       disabled={!workspace.details}
       onClick={() => notifyScene('title')}>{meetingName}</button></h1>
     <div className="workspace-member-tools">
-      {workspace.details?.currentParticipant?.isCreator && <span className="workspace-scene-slot" ref={setSceneSelectorSlot} />}
-      <RoomMembersToggle key={workspace.selectedId} meeting={workspace.details} onClick={() => notifyScene('members')} />
-      {canManageInvitation && <Button type="primary" disabled={!workspace.details} onClick={openInvite}>邀请入会</Button>}
+      <div className="workspace-room-summary">
+        <span className="workspace-scene-slot" ref={setSceneSelectorSlot} />
+        <RoomMembersToggle key={workspace.selectedId} meeting={workspace.details} onClick={() => notifyScene('members')} />
+      </div>
+      {canManageInvitation && <Button type="primary" aria-label="邀请入会" title="邀请入会" disabled={!workspace.details} onClick={openInvite}>
+        <UserAddOutlined /><span className="workspace-invite-label">邀请入会</span>
+      </Button>}
     </div>
   </div>
   return <section className={workspace.selectedId ? "meeting-workspace" : "meeting-workspace workspace-home"}>
