@@ -20,7 +20,8 @@ public sealed class SceneRosterNotifications(IServiceScopeFactory scopes,
             var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
             var audience = await (from scene in db.Set<RoomScene>()
                 join member in db.MeetingParticipants on scene.MeetingId equals member.MeetingId
-                where scene.MeetingId == room && member.UserId.HasValue && member.ParticipantType == ParticipantType.Human
+                where scene.MeetingId == room && db.Meetings.Any(m => m.ID == room && m.LifecycleState == MeetingLifecycleState.Active)
+                    && member.UserId.HasValue && member.ParticipantType == ParticipantType.Human
                     && member.MembershipState == MeetingMembershipState.Joined
                 select new { scene.Generation, User = member.UserId!.Value }).Distinct().ToArrayAsync();
             if (audience.Length > 0)

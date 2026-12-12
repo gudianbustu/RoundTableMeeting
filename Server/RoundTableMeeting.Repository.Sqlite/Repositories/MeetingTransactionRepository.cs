@@ -33,7 +33,7 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
         var accounts = new HashSet<Guid>();
         var members = new HashSet<Guid>();
         bool recovery = false;
-        var changes = new List<(string Kind, Guid Room, Guid? Member, RoomScene? Scene, long? AgentEpoch)>();
+        var changes = new HashSet<Guid>();
         T result2;
 		try
 		{
@@ -41,27 +41,7 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 			SqliteConnection connection = (SqliteConnection)dbContext.Database.GetDbConnection();
 			sqliteTransaction = connection.BeginTransaction(deferred: false);
 			transaction = (await dbContext.Database.UseTransactionAsync(sqliteTransaction, cancellationToken)) ?? throw new InvalidOperationException("The SQLite transaction could not be attached to EF Core.");
-			dbContext.CaptureRoomChanges = async ct =>
-            {
-                if (listener != null) await CaptureChanges(changes,ct);
-                if (notifications == null) return;
-                foreach (var entry in dbContext.ChangeTracker.Entries<AccountEventTarget>().Where(e => e.State == EntityState.Added))
-                    accounts.Add(entry.Entity.UserId);
-                foreach (var entry in dbContext.ChangeTracker.Entries<SessionLeaveDelivery>().Where(e => e.State == EntityState.Added))
-                    members.Add(entry.Entity.ParticipantId);
-                foreach (var entry in dbContext.ChangeTracker.Entries<MeetingParticipant>().Where(e => e.State == EntityState.Modified || e.State == EntityState.Deleted))
-                {
-                    if (entry.Entity.ParticipantType != ParticipantType.Agent) continue;
-                    if (entry.State == EntityState.Deleted) { members.Add(entry.Entity.ID); continue; }
-                    // RegisterEdit can mark every property modified, including on an ordinary heartbeat.
-                    var prior = await entry.GetDatabaseValuesAsync(ct);
-                    if (prior == null || !Equals(prior[nameof(MeetingParticipant.AgentRequestId)], entry.Entity.AgentRequestId)
-                        || !Equals(prior[nameof(MeetingParticipant.PluginMode)], entry.Entity.PluginMode)
-                        || !Equals(prior[nameof(MeetingParticipant.MembershipState)], entry.Entity.MembershipState))
-                        members.Add(entry.Entity.ID);
-                }
-                recovery |= dbContext.ChangeTracker.Entries<AgentConnectionSession>().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
-            };
+            dbContext.SavingChanges += Capture;
             T result = await action(cancellationToken);
             await unitOfWork.CommitAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
@@ -93,7 +73,7 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
 		}
 		finally
 		{
-			dbContext.CaptureRoomChanges = null;
+            dbContext.SavingChanges -= Capture;
             running = false;
 			if (dbContext.Database.CurrentTransaction != null)
 			{
@@ -110,30 +90,36 @@ public sealed class MeetingTransactionRepository(RoundTableMeetingDbContext dbCo
         foreach (var account in accounts) notifications!.Account(account);
         foreach (var member in members) notifications!.Member(member);
         if (recovery) notifications!.Recovery.Notify();
-        foreach (var change in changes)
-            listener!.Changed(change.Kind, change.Room, change.Member, change.Scene?.ExtensionId, change.Scene?.Generation ?? Guid.Empty, change.AgentEpoch);
+        foreach (var room in changes) await listener!.CommittedAsync(room);
         return result2;
-	}
 
-    private async Task CaptureChanges(List<(string Kind, Guid Room, Guid? Member, RoomScene? Scene, long? AgentEpoch)> changes, CancellationToken ct)
-    {
-        foreach (var scene in dbContext.ChangeTracker.Entries<RoomScene>().Where(e => e.State == EntityState.Added))
-            changes.Add(("enter", scene.Entity.MeetingId, null, scene.Entity, null));
-        foreach (var room in dbContext.ChangeTracker.Entries<Meeting>().Where(e => e.State == EntityState.Deleted).ToList())
-            changes.Add(("roomDeleted", room.Entity.ID, null, null, null));
-        foreach (var entry in dbContext.ChangeTracker.Entries<MeetingParticipant>().Where(e =>
-            e.State == EntityState.Added || e.State == EntityState.Modified && e.Property(p => p.MembershipState).IsModified).ToList())
+        void Capture(object? sender, SavingChangesEventArgs args)
         {
-            var member = entry.Entity;
-            var scene = dbContext.Set<RoomScene>().Local.FirstOrDefault(r => r.MeetingId == member.MeetingId)
-                ?? await dbContext.Set<RoomScene>().SingleOrDefaultAsync(r => r.MeetingId == member.MeetingId, ct);
-            if (scene?.ExtensionId == null) continue;
-            if (entry.State == EntityState.Modified)
+            if (listener is null && notifications is null) return;
+            foreach (var entry in dbContext.ChangeTracker.Entries())
             {
-                var original = await entry.GetDatabaseValuesAsync(ct);
-                if (original?.GetValue<MeetingMembershipState>(nameof(member.MembershipState)) == member.MembershipState) continue;
+                if (entry.State is EntityState.Unchanged or EntityState.Detached) continue;
+                switch (entry.Entity)
+                {
+                    case SceneChange change when listener != null && entry.State == EntityState.Added:
+                        changes.Add(change.Room);
+                        break;
+                    case AccountEventTarget account when notifications != null && entry.State == EntityState.Added:
+                        accounts.Add(account.UserId);
+                        break;
+                    case SessionLeaveDelivery leave when notifications != null && entry.State == EntityState.Added:
+                        members.Add(leave.ParticipantId);
+                        break;
+                    // 普通插件心跳仅更新在线时间。资格和控制变更才需要重新检查会话。
+                    case MeetingParticipant { ParticipantType: ParticipantType.Agent } agent
+                        when notifications != null && entry.State is EntityState.Modified or EntityState.Deleted:
+                        members.Add(agent.ID);
+                        break;
+                    case AgentConnectionSession when notifications != null:
+                        recovery = true;
+                        break;
+                }
             }
-            changes.Add((member.MembershipState == MeetingMembershipState.Joined ? "memberJoined" : "memberLeft",member.MeetingId,member.ID,scene,member.ParticipantType == ParticipantType.Agent ? member.RemovalEpoch : null));
         }
     }
 

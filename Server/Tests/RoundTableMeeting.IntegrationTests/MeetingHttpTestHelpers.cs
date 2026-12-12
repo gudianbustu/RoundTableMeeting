@@ -23,6 +23,7 @@ internal static class MeetingHttpTestHelpers
 			Content = JsonContent.Create(new
 			{
 				creationRequestId = Guid.NewGuid(),
+				sceneId = "meeting",
 				name = name
 			})
 		};

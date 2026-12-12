@@ -9,6 +9,11 @@ namespace RoundTableMeeting.Domain.Repositories;
 /// <summary>读取指定会议内的 Agent 连接会话和参会者游标。</summary>
 public interface IAgentCollaborationRepository
 {
+    /// <summary>批量读取指定房间内仍被各自成员游标指向的连接。</summary>
+    /// <param name="meetingId">房间标识。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>按连接标识索引的当前会话。</returns>
+    Task<IReadOnlyDictionary<Guid, AgentConnectionSession>> CurrentConnectionsAsync(Guid meetingId, CancellationToken ct);
 
 	/// <summary>按连接标识查找持久化会话。</summary>
 	/// <param name="meetingId">会议标识。</param>

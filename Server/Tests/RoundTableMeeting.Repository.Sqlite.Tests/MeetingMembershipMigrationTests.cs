@@ -50,10 +50,12 @@ public sealed class MeetingMembershipMigrationTests
             await LegacyMeetingParticipantSeed.InsertAsync(db, participant);
             var message = MeetingMessage.CreateParticipant(meeting.ID, 1, participant.ID, MessageAuthorKind.Human, participant.DisplayName, "Exact old history", Guid.NewGuid(), now);
             var receipt = MeetingCreationReceipt.Create(user.ID, Guid.NewGuid(), Guid.NewGuid(), now);
-            receipt.MarkDeleted(now);
             await LegacyMessageSeed.InsertAsync(db, message);
-            db.Add(receipt); await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE MeetingCreationReceipts SET ExpiresAtUtc = {now.AddDays(-1)} WHERE ID = {receipt.ID}", cancellationToken: TestContext.Current.CancellationToken);
+            // 以旧版表结构写入迁移前的回执。
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO MeetingCreationReceipts(ID, CreatorUserId, CreationRequestId, MeetingId, State, CreatedAtUtc, ExpiresAtUtc)
+                VALUES ({receipt.ID}, {user.ID}, {receipt.CreationRequestId}, NULL, 'Deleted', {now}, {now.AddDays(-1)})
+                """, TestContext.Current.CancellationToken);
             db.ChangeTracker.Clear();
             await db.Database.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
             var migrated = await db.MeetingParticipants.SingleAsync(cancellationToken: TestContext.Current.CancellationToken);

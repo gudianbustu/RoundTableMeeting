@@ -12,9 +12,6 @@ public sealed class MeetingEventBus(IServiceProvider services) : IEventBus, ISco
     public IAccountEventSubscriptions Accounts => services.GetRequiredService<IAccountEventSubscriptions>();
 
     /// <inheritdoc/>
-    public IWebEventSubscriptions Web => services.GetRequiredService<IWebEventSubscriptions>();
-
-    /// <inheritdoc/>
     public ISessionEventSubscriptions Sessions => services.GetRequiredService<ISessionEventSubscriptions>();
 
     /// <inheritdoc/>

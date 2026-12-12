@@ -1,85 +1,22 @@
 @startuml
-!pragma layout smetana
-title 圆桌会议 · C# 服务端事件扩展点
-skinparam classAttributeIconSize 0
-hide empty members
-interface IEventBus {
-  + RegisterAsync(binding: ParticipantBinding, ct: CancellationToken): Task<Subscription>
-  + PublishAsync<TEvent>(actor: ActorContext, submissionId: Guid, evt: TEvent, ct: CancellationToken): Task<PublishReceipt>
-  + NextAsync(subscription: Subscription, ct: CancellationToken): Task<Delivery?>
-}
-abstract class MeetingEvent <<abstract record>> {
-  + MeetingId: Guid
-}
-interface "IEventHandler<TEvent>" as Handler {
-  + HandleAsync(ctx: EventContext, evt: TEvent, ct: CancellationToken): Task<IReadOnlyList<OutboundEvent>>
-}
-class EventContext {
-  + Actor: ActorContext
-  + EventId: Guid
-  + MeetingId: Guid
-}
-class OutboundEvent <<record>> {
-  + EventId: Guid
-  + CausationId: Guid
-}
-OutboundEvent *-- DeliveryTarget
-class DeliveryTarget <<record>> {
-  + ParticipantId: Guid
-  + RecipientRole: RecipientRole
-  + Purpose: DeliveryPurpose
-  + Payload: EventPayload
-}
-abstract class EventPayload <<abstract record>>
-enum DeliveryPurpose {
-  StateUpdate
-  OptionalResponse
-  ActionRequired
-}
-class Delivery <<record>> {
-  + EventId: Guid
-  + MeetingId: Guid
-  + VisibleSequence: long
-  + Target: DeliveryTarget
-}
-class PublicMessagePosted <<sealed record>> {
-  + Text: string
-  + MentionedParticipantIds: IReadOnlyList<Guid>
-}
-class PublicMessageHandler <<sealed>>
-class AppendPublicMessage <<sealed record>>
-
-IEventBus ..> MeetingEvent : 接受 TEvent
-IEventBus ..> Handler : 按具体类型分派
-Handler ..> EventContext : 使用可信上下文
-Handler ..> OutboundEvent : 每次处理派生 0..* 个独立事件
-Delivery *-- DeliveryTarget
-DeliveryTarget --> EventPayload
-DeliveryTarget --> DeliveryPurpose
-IEventBus ..> Delivery : 推送与 next 共用
-MeetingEvent <|-- PublicMessagePosted
-Handler <|.. PublicMessageHandler : TEvent = PublicMessagePosted
-EventPayload <|-- AppendPublicMessage
-PublicMessageHandler ..> AppendPublicMessage : 公屏展示
-class SessionPromptDelivery <<sealed record>>
-EventPayload <|-- SessionPromptDelivery
-PublicMessageHandler ..> SessionPromptDelivery : 同一输入派生会话指引
-
-package "接收端 · 按授权投递的类型与用途分派" {
-  class WebHandler <<界面>>
-  class PluginHandler <<宿主适配>>
-}
-Delivery ..> WebHandler : Web 推送
-Delivery ..> PluginHandler : 插件推送
-class SessionHandler <<提示词>>
-PluginHandler ..> SessionHandler : 需要行动时投递给原聊天
-Delivery ..> SessionHandler : 纯 MCP 通过 next 接收同一指引
-note bottom of SessionHandler
-  执行服务端生成的指引并调用获准工具
-end note
-
-legend bottom
-  C# 泛型约束：where TEvent : MeetingEvent
-  接收端类型表示职责；Web 与插件可使用各自宿主的语言。
-endlegend
+left to right direction
+component "房间业务事务" as Business
+component "账号和会话订阅" as Bus
+database "账号事件和退会指引" as Targets
+database SceneChanges
+component SceneRoomChanges
+component "场景扩展 / 房间聊天" as Extension
+component SceneOutboxWorker
+database SessionInboxEntries
+component "场景网页" as Web
+component "名单和活动服务" as Live
+Business --> Targets : 同事务登记
+Targets --> Bus
+Business --> SceneChanges : 同事务登记
+SceneChanges --> SceneRoomChanges : 提交后与启动恢复
+SceneRoomChanges --> Extension : Notify，成功后清除
+Extension --> SceneOutboxWorker : 可选发件箱
+SceneOutboxWorker --> SessionInboxEntries : 按身份与代次接收
+SessionInboxEntries --> Bus
+Live --> Web : 授权信号与快照
 @enduml

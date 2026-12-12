@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Test.Extension;
 
-public sealed class CounterScene : ISceneExtension, ISceneWebEventSource, ISceneOutboxNotifications
+public sealed class CounterScene : ISceneExtension, ISceneWebEventSource
 {
     /// <inheritdoc/>
     public event Action? OutboxChanged;

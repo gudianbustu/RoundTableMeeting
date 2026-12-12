@@ -14,6 +14,13 @@ namespace RoundTableMeeting.Repository.Sqlite.Repositories;
 /// <inheritdoc/>
 public sealed class AgentCollaborationRepository(RoundTableMeetingDbContext dbContext) : IAgentCollaborationRepository, IScopedDependency<IAgentCollaborationRepository>, IScopedDependency, IRegisterType, IRegisterType<IAgentCollaborationRepository>
 {
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<Guid, AgentConnectionSession>> CurrentConnectionsAsync(Guid meetingId, CancellationToken ct) =>
+        await (from cursor in dbContext.AgentContextCursors
+               join session in dbContext.AgentConnectionSessions on cursor.CurrentConnectionId equals session.ID
+               where cursor.MeetingId == meetingId && session.MeetingId == meetingId &&
+                   cursor.ParticipantId == session.ParticipantId && cursor.ConnectionGeneration == session.ConnectionGeneration
+               select session).AsNoTracking().ToDictionaryAsync(session => session.ID, ct);
 
 	/// <inheritdoc/>
 	public Task<AgentConnectionSession?> FindConnectionAsync(Guid meetingId, Guid connectionSessionId, CancellationToken cancellationToken = default(CancellationToken))

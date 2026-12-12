@@ -30,7 +30,7 @@ public sealed class RoomChatPolicyTests
             var peer = Guid.NewGuid();
             var observer = Guid.NewGuid();
             var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), author,
-                new Dictionary<Guid, long> { [peer] = 1, [observer] = 1 }, true)
+                () => new Dictionary<Guid, long> { [peer] = 1, [observer] = 1 }, true)
             {
                 GetMembers = () => [new(author, "作者", SceneMemberType.Human),
                     new(peer, "收件人", SceneMemberType.Agent), new(observer, "旁观者", SceneMemberType.Agent)]

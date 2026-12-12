@@ -18,14 +18,14 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
 
     /// <inheritdoc/>
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(catalog.Entries.Values.Select(e => RunAsync(e.Id, e.Extension, stoppingToken))
+        Task.WhenAll(catalog.Entries.Values.Where(entry => entry.Extension is ISceneOutbox)
+            .Select(entry => RunAsync(entry.Id, (ISceneOutbox)entry.Extension, stoppingToken))
             .Append(RunAsync(null, catalog.Chat, stoppingToken)));
 
-    private async Task RunAsync(string? id, ISceneExtension extension, CancellationToken stoppingToken)
+    private async Task RunAsync(string? id, ISceneOutbox extension, CancellationToken stoppingToken)
     {
         var changed = new RoundTableMeeting.Domain.Repositories.ChangeSignal();
-        var source = extension as ISceneOutboxNotifications;
-        if (source != null) source.OutboxChanged += changed.Notify;
+        extension.OutboxChanged += changed.Notify;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -41,7 +41,7 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
                     {
                         await using var scope=scopes.CreateAsyncScope();
                         var owner = id ?? await SceneId(scope.ServiceProvider, delivery.Room, delivery.Generation, stoppingToken);
-                        if (owner != null) await scope.ServiceProvider.GetRequiredService<SceneRuntime>().Receive(owner,delivery,stoppingToken);
+                        if (owner != null) await scope.ServiceProvider.GetRequiredService<SceneInbox>().Receive(owner,delivery,stoppingToken);
                         extension.Acknowledge(delivery.Id);
                     }
                 }
@@ -68,6 +68,6 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
                 else await next.WaitAsync(stoppingToken);
             }
         }
-        finally { if (source != null) source.OutboxChanged -= changed.Notify; }
+        finally { extension.OutboxChanged -= changed.Notify; }
     }
 }

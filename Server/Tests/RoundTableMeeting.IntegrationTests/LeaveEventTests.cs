@@ -13,6 +13,47 @@ namespace RoundTableMeeting.IntegrationTests;
 public sealed class LeaveEventTests
 {
     [Fact]
+    public async Task PluginHeartbeatPreservesPendingControlWithoutWakingTheInbox()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = new TestApplicationFactory();
+        using var owner = factory.CreateClient();
+        await MeetingHttpTestHelpers.LoginAsync(owner, "alice", "test-password-alice");
+        var meeting = await MeetingHttpTestHelpers.CreateMeetingAsync(owner, "插件心跳");
+        await using var host = await McpClient.CreateAsync(new HttpClientTransport(new()
+        {
+            Endpoint = new Uri(owner.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp
+        }, factory.CreateClient()), cancellationToken: ct);
+        var admission = await host.CallToolAsync("attend", await SignedAgentInvite.Args(owner, meeting.MeetingId, "助手"), cancellationToken: ct);
+        using var result = JsonDocument.Parse(Assert.Single(admission.Content.OfType<TextContentBlock>()).Text);
+        var room = result.RootElement.GetProperty("room").GetString();
+        var member = result.RootElement.GetProperty("participantId").GetGuid();
+        async Task<JsonElement> Report(string mode, Guid? acknowledged = null)
+        {
+            using var response = await owner.PostAsJsonAsync("/api/agent/plugin-control", new { room, mode, acknowledged }, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+
+        var wakeups = 0;
+        factory.Services.GetRequiredService<RoundTableMeeting.Domain.Repositories.CommittedNotifications>()
+            .MemberChanged += id => { if (id == member) Interlocked.Increment(ref wakeups); };
+        await Report("wake");
+        Assert.Equal(1, wakeups);
+        owner.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        using var control = await owner.PostAsync($"/api/meetings/{meeting.MeetingId}/participants/{member}/control/next", null, ct);
+        Assert.Equal(HttpStatusCode.Accepted, control.StatusCode);
+        Assert.Equal(2, wakeups);
+        var pending = await Report("wake");
+        var request = pending.GetProperty("requestId").GetGuid();
+        Assert.Equal("next", pending.GetProperty("action").GetString());
+        Assert.Equal(request, (await Report("next", Guid.NewGuid())).GetProperty("requestId").GetGuid());
+        Assert.Equal(2, wakeups);
+        Assert.Equal("next", (await Report("next", request)).GetProperty("mode").GetString());
+        Assert.Equal(3, wakeups);
+    }
+
+    [Fact]
     public async Task AuthorizedRequestPreemptsMessagesAndOldRoomCannotReachNewMembership()
     {
         using var factory = new TestApplicationFactory();
@@ -27,7 +68,7 @@ public sealed class LeaveEventTests
         }
         await Login(owner, "alice");
         await Login(observer, "bob");
-        using var created = await owner.PostAsJsonAsync("/api/meetings", new { name = "退会投递", creationRequestId = Guid.NewGuid() }, ct);
+        using var created = await owner.PostAsJsonAsync("/api/meetings", new { name = "退会投递", sceneId = "meeting", creationRequestId = Guid.NewGuid() }, ct);
         created.EnsureSuccessStatusCode();
         var details = await created.Content.ReadFromJsonAsync<JsonElement>(ct);
         var meetingId = details.GetProperty("meeting").GetProperty("meetingId").GetGuid();
@@ -49,6 +90,16 @@ public sealed class LeaveEventTests
         var room = await Attend();
         var members = await owner.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", ct);
         var target = members.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("displayName").GetString() == "测试助手").GetProperty("participantId").GetGuid();
+        async Task<JsonElement> AgentActions(HttpClient viewer)
+        {
+            var roster = await viewer.GetFromJsonAsync<JsonElement>($"/api/rooms/{meetingId}/scene/members", ct);
+            return roster.GetProperty("members").EnumerateArray().Single(member => member.GetProperty("participantId").GetGuid() == target);
+        }
+        var managed = await AgentActions(owner);
+        Assert.True(managed.GetProperty("online").GetBoolean());
+        Assert.True(managed.GetProperty("canLeave").GetBoolean());
+        Assert.False(managed.GetProperty("canReplace").GetBoolean());
+        Assert.False((await AgentActions(observer)).GetProperty("canRemove").GetBoolean());
         var url = $"/api/meetings/{meetingId}/participants/{target}/control/leave";
         using var forbidden = await observer.PostAsync(url, null, ct);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -60,6 +111,7 @@ public sealed class LeaveEventTests
         }
         async Task<JsonElement> Next() => JsonDocument.Parse(await Call("next", new() { ["room"] = room, ["waitAttempt"] = 0 })).RootElement;
         var pending = await RequestLeave();
+        Assert.False((await AgentActions(owner)).GetProperty("canLeave").GetBoolean());
         Guid storedEventId;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -67,8 +119,7 @@ public sealed class LeaveEventTests
             var saved = await db.Set<SessionLeaveDelivery>().SingleAsync(x => x.MeetingId == meetingId, ct);
             Assert.Equal(target, saved.ParticipantId);
             storedEventId = saved.ID;
-            Assert.True(await db.Set<WebEventTarget>().AnyAsync(x => x.SourceId == saved.RequestId
-                && x.ID == pending.GetProperty("eventId").GetGuid(), ct));
+            Assert.NotEqual(Guid.Empty, pending.GetProperty("eventId").GetGuid());
         }
         var waiting = Next();
         Assert.Equal("ShowRequestPending", pending.GetProperty("type").GetString());
@@ -84,9 +135,9 @@ public sealed class LeaveEventTests
         Assert.Equal(storedEventId, eventId);
         Assert.NotEqual(pending.GetProperty("eventId").GetGuid(), eventId);
         Assert.Equal(pending.GetProperty("eventId").GetGuid(), (await RequestLeave()).GetProperty("eventId").GetGuid());
-        using var message = await owner.PostAsJsonAsync($"/api/meetings/{meetingId}/messages", new
+        using var message = await owner.PostAsJsonAsync($"/api/rooms/{meetingId}/chat/send", new
         {
-            clientSubmissionId = Guid.NewGuid(), visibility = "private", recipientParticipantId = target, content = "尚未领取的私聊"
+            submissionId = Guid.NewGuid(), recipient = target, content = "尚未领取的私聊"
         }, ct);
         message.EnsureSuccessStatusCode();
         Assert.Equal(eventId, (await Next()).GetProperty("eventId").GetGuid());
@@ -96,7 +147,7 @@ public sealed class LeaveEventTests
         var newRoom = await Attend();
         Assert.NotEqual(room, newRoom);
         Assert.Equal("room_error", (await Next()).GetProperty("state").GetString());
-        await Call("send_public_message", new() { ["room"] = room, ["content"] = "旧句柄", ["clientSubmissionId"] = Guid.NewGuid() }, expectError: true);
+        await Call("chat_send_public_message", new() { ["room"] = room, ["content"] = "旧句柄", ["clientSubmissionId"] = Guid.NewGuid() }, expectError: true);
         // 新绑定等待时主动退会，正在等待的 next 应尽快退出。
         var activeWait = Call("next", new() { ["room"] = newRoom, ["waitAttempt"] = 0 });
         Assert.Equal("left", await Call("leave", new() { ["room"] = newRoom }));

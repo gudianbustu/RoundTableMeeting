@@ -1,11 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using RoundTableMeeting.Domain.Entities;
-using RoundTableMeeting.Repository.Sqlite.Database;
 using Microsoft.Extensions.DependencyInjection;
 using static RoundTableMeeting.IntegrationTests.MeetingHttpTestHelpers;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
 using RoundTableMeeting.Abstraction.Services;
-using RoundTableMeeting.RealtimeChat;
+using RoundTableMeeting.AgentCollaboration;
 
 namespace RoundTableMeeting.IntegrationTests;
 
@@ -20,25 +17,22 @@ public sealed class AgentActivityDeletionBoundaryTests
         await LoginAsync(browser, "alice", "test-password-alice");
         var meeting = await CreateMeetingAsync(browser, "Closing");
         var other = await CreateMeetingAsync(browser, "Still open");
-        using var client = factory.CreateClient();
-        var session = await CurrentMcpTests.Initialize(client);
-        var joined = await CurrentMcpTests.Call(client, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(browser, meeting.MeetingId, "Worker") });
-        await using var scope = factory.Services.CreateAsyncScope();
-        var activityService = scope.ServiceProvider.GetRequiredService<IAgentActivityService>();
-        var activity = Assert.IsType<AgentActivityDto>(await activityService.FindAsync(meeting.MeetingId, joined.GetProperty("participantId").GetGuid(), ct));
+        var tracker = factory.Services.GetRequiredService<AgentActivityTracker>();
+        var participant = Guid.NewGuid();
+        await tracker.EnterBaselineAsync(meeting.MeetingId, participant, cancellationToken: ct);
+        var activity = Assert.Single(tracker.GetSnapshot(meeting.MeetingId, participant));
+        int Count(Guid room) => factory.Scene.Notices.Count(notice => notice.Room == room && notice.Kind == "agent.activity");
         var gate = factory.Services.GetRequiredService<IMeetingRealtimeGate>();
         var notifier = factory.Services.GetRequiredService<IAgentActivityNotifier>();
-        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-        var targets = db.Set<WebEventTarget>().Where(target => target.StatePayload != null);
-        var before = await targets.CountAsync(ct);
+        var before = Count(meeting.MeetingId);
         await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: ct);
-        Assert.Equal(before + 2, await targets.CountAsync(ct));
-        Assert.Equal(activity, await activityService.FindAsync(meeting.MeetingId, activity.ParticipantId, ct));
+        Assert.Equal(before + 1, Count(meeting.MeetingId));
+        Assert.Equal(activity, Assert.Single(tracker.GetSnapshot(meeting.MeetingId, participant)));
         using var closing = await gate.AcquireExclusiveCloseAsync(meeting.MeetingId, TimeSpan.FromSeconds(5), ct);
         Assert.NotNull(closing);
         await notifier.NotifyAsync(activity, notifyPresence: true, cancellationToken: ct);
-        Assert.Equal(before + 2, await targets.CountAsync(ct));
+        Assert.Equal(before + 1, Count(meeting.MeetingId));
         await notifier.NotifyAsync(activity with { MeetingId = other.MeetingId }, notifyPresence: true, cancellationToken: ct);
-        Assert.Equal(before + 4, await targets.CountAsync(ct));
+        Assert.Equal(1, Count(other.MeetingId));
     }
 }

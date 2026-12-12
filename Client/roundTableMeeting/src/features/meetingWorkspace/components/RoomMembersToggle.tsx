@@ -1,35 +1,32 @@
 import { useEffect, useState } from 'react'
 import { AvatarImage } from '@/features/avatars/AvatarImage'
-import { getMeetingDetails } from '../api/getMeetingDetails'
-import type { MeetingDetails, Participant } from '../types/meetingWorkspace'
+import { getSceneMembers } from '../api/getSceneMembers'
+import type { RoomMember } from '@roundtable/scene-sdk'
+import type { MeetingDetails } from '../types/meetingWorkspace'
 
+/** 用授权名单展示当前房间的在线人数和成员入口。 */
 export function RoomMembersToggle({ meeting, onClick }: { meeting?: MeetingDetails | null; onClick: () => void }) {
-  const [summary, setSummary] = useState<{ total: number; online: Participant[] }>()
+  const [summary, setSummary] = useState<{ total: number; online: RoomMember[] }>()
   useEffect(() => {
     if (!meeting) return
     let controller: AbortController
-    const refresh = async (reload: boolean) => {
+    const refresh = async () => {
       controller?.abort()
       controller = new AbortController()
       const { signal } = controller
       try {
-        const [details, response] = await Promise.all([
-          reload ? getMeetingDetails(meeting.meetingId, signal) : meeting,
-          fetch(`/api/rooms/${meeting.meetingId}/scene/online`, { signal, cache: 'no-store' }),
-        ])
-        if (!response.ok) throw Error()
-        const presence: { members: string[] } = await response.json()
-        const members = details.participants.filter(member => member.membershipState !== 'left')
-        if (!signal.aborted) setSummary({ total: members.length, online: members.filter(member => presence.members.includes(member.participantId)) })
+        const roster = await getSceneMembers(meeting.meetingId, signal)
+        const members = roster.members.filter(member => member.membershipState === 'joined')
+        if (!signal.aborted) setSummary({ total: members.length, online: members.filter(member => member.online) })
       } catch {
         if (!signal.aborted) setSummary(undefined)
       }
     }
     const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === meeting.meetingId) void refresh(true)
+      if ((event as CustomEvent<string>).detail === meeting.meetingId) void refresh()
     }
     window.addEventListener('roundtable:room-members-changed', changed)
-    void refresh(false)
+    void refresh()
     return () => {
       controller.abort()
       window.removeEventListener('roundtable:room-members-changed', changed)

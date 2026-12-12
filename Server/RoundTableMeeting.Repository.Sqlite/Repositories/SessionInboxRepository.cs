@@ -28,12 +28,17 @@ public sealed class SessionInboxRepository(RoundTableMeetingDbContext db) : ISes
             && db.MeetingParticipants.Any(p => p.ID == participantId && p.MeetingId == meetingId
                 && p.RemovalEpoch == removalEpoch && p.MembershipState == MeetingMembershipState.Joined));
 
+    private sealed record InboxPosition(Guid ID, long Position);
+
     /// <inheritdoc/>
     public async Task<IReadOnlyList<SessionInboxItem>> PendingAsync(Guid meetingId, Guid participantId, long removalEpoch, int limit, CancellationToken ct)
     {
+        // 扩展提供的事件 ID 只用于幂等。按 SQLite 接收顺序领取，避免后续行动越过开局通知。
+        var positions = db.Database.SqlQueryRaw<InboxPosition>("SELECT ID, rowid AS Position FROM SessionInboxEntries");
         var rows = from entry in Pending(meetingId, participantId, removalEpoch).AsNoTracking()
+                   join position in positions on entry.ID equals position.ID
                    where !entry.Withdrawn
-                   orderby entry.ID
+                   orderby position.Position
                    select new SessionInboxItem(entry.ID, entry.Purpose, entry.Guide) { SceneDataJson = entry.SceneDataJson };
         return await rows.Take(limit).ToArrayAsync(ct);
     }

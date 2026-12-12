@@ -1,6 +1,6 @@
 # Agent活动状态变更事件 总体设计
 
-[C# 类图 · 事件、处理器与投递职责](Agent活动状态变更事件.puml)
+[时序图 · 事件与投递职责](Agent活动状态变更事件.puml)
 
 服务端依据已发生的参会协议行为推断 Agent 活动。连接可达性由 010 负责，活动用于解释当前可观察到的状态。
 
@@ -16,7 +16,7 @@
 
 ## 派生的出站事件
 
-- `AgentActivityChangedHandler` 可派生 `ShowAgentActivity`。
+服务端按可见范围向当前场景发送 `agentActivity`，任务进度通过收件箱状态恢复。
 
 载荷与接收动作见 [004 出站事件目录](../004-EventBus事件总线/design.md#出站事件目录)。
 

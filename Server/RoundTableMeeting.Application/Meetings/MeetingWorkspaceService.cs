@@ -27,7 +27,7 @@ public sealed class MeetingWorkspaceService(
     IMeetingLifecycleRepository lifecycle,
     IMeetingMembershipService membership,
     IMeetingLifecycleService lifecycleService,
-    IAvatarRepository avatars, IEventBus eventBus, IInitialRoomSceneService initialScene, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
+    IAvatarRepository avatars, IEventBus eventBus, IInitialRoomSceneService initialScene, IRoomChangeWriter changes, MeetingSiteAddress? site = null) : IMeetingWorkspaceService, IScopedDependency<IMeetingWorkspaceService>
 {
     /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
@@ -67,7 +67,7 @@ public sealed class MeetingWorkspaceService(
             var newReceipt = MeetingCreationReceipt.Create(userId, request.CreationRequestId, meeting.ID, UtcNow(), request.SceneId);
             unitOfWork.RegisterAdd(meeting);
             unitOfWork.RegisterAdd(owner);
-            eventBus.Publish(new ParticipantJoined(owner, []));
+            await changes.MembershipAsync(owner, token);
             await AvatarColors.ReserveAsync(avatars, owner, await avatars.GetAccountAsync(userId, token), token);
             unitOfWork.RegisterAdd(newReceipt);
             return (MeetingOperationStatus.Created, meeting);
@@ -197,7 +197,7 @@ public sealed class MeetingWorkspaceService(
                     if (current.MembershipState == Domain.Enums.MeetingMembershipState.Left)
                     {
                         current.Rejoin();
-                        eventBus.Publish(new ParticipantJoined(current, await participants.ListAsync(meeting.ID, token)));
+                        await changes.MembershipAsync(current, token);
                         unitOfWork.RegisterEdit(current);
                         return (MeetingOperationStatus.Success, meeting);
                     }
@@ -207,7 +207,7 @@ public sealed class MeetingWorkspaceService(
                     return (MeetingOperationStatus.DisplayNameTaken, (Meeting?)null);
                 var member = MeetingParticipant.CreateHuman(meeting.ID, userId, displayName, UtcNow());
                 unitOfWork.RegisterAdd(member);
-                eventBus.Publish(new ParticipantJoined(member, await participants.ListAsync(meeting.ID, token)));
+                await changes.MembershipAsync(member, token);
                 await AvatarColors.ReserveAsync(avatars, member, await avatars.GetAccountAsync(userId, token), token);
                 return (MeetingOperationStatus.Success, meeting);
             }, cancellationToken);
@@ -237,7 +237,7 @@ public sealed class MeetingWorkspaceService(
             if (rejoin)
             {
                 member.Rejoin();
-                eventBus.Publish(new ParticipantJoined(member, await participants.ListAsync(meeting.ID, token)));
+                await changes.MembershipAsync(member, token);
             }
             else member.HideFromHistory();
             unitOfWork.RegisterEdit(member);
@@ -333,7 +333,7 @@ public sealed class MeetingWorkspaceService(
                 agent.RequestAgentAction(action);
                 unitOfWork.RegisterEdit(agent);
                 if (action == "leave" && agent.AgentRequestId is Guid newRequestId)
-                    eventBus.Publish(new AgentLeaveRequested(new(meetingId, newRequestId, agent.ID, requester.ID), agent, requester));
+                    eventBus.Publish(new AgentLeaveRequested(new(meetingId, newRequestId, agent.ID, requester.ID), agent));
             }
             var pending = action == "leave" && agent.AgentRequestId is Guid requestId
                 ? eventBus.Project<LeaveRequested, ParticipationDelivery>(new(meetingId, requestId, agent.ID, requester.ID), requester.ID)

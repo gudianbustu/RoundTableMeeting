@@ -13,6 +13,8 @@ public sealed class RoundTableMeetingDbContext(DbContextOptions<RoundTableMeetin
     /// 用户账号实体集合
     /// </summary>
     public DbSet<RoundTableMeeting.Domain.Entities.UserAccount> UserAccounts => Set<RoundTableMeeting.Domain.Entities.UserAccount>();
+    /// <summary>等待交接的房间生命周期通知。</summary>
+    public DbSet<RoundTableMeeting.Domain.Entities.SceneChange> SceneChanges => Set<RoundTableMeeting.Domain.Entities.SceneChange>();
     /// <summary>会议列表。</summary>
     public DbSet<RoundTableMeeting.Domain.Entities.Meeting> Meetings => Set<RoundTableMeeting.Domain.Entities.Meeting>();
     /// <summary>会议参会者列表。</summary>
@@ -46,14 +48,10 @@ public sealed class RoundTableMeetingDbContext(DbContextOptions<RoundTableMeetin
     /// 校验账号后异步保存实体变更
     /// </summary>
     /// <inheritdoc/>
-    internal Func<CancellationToken, Task>? CaptureRoomChanges { get; set; }
-
-    /// <inheritdoc/>
-    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         ValidateUserAccounts();
-        if (CaptureRoomChanges != null) await CaptureRoomChanges(cancellationToken);
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     /// <summary>

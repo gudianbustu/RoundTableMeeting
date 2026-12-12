@@ -17,7 +17,7 @@ try {
     node (Join-Path $PSScriptRoot 'build-client.mjs')
 } finally { Pop-Location }
 
-$sdkHash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.0.1.nupkg')).Hash
+$sdkHash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.1.0.nupkg')).Hash
 $restore = Join-Path $SdkPackages "restore/$sdkHash"
 $runtimeArguments = @()
 if ($Platform -ne 'all') {

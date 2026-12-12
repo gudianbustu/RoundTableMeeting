@@ -15,7 +15,7 @@ public sealed class ReplyDeliveryTests
         try
         {
             Guid alice = Guid.NewGuid(), bob = Guid.NewGuid(), sender = Guid.NewGuid();
-            var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), sender, new Dictionary<Guid, long>(), false)
+            var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), sender, () => new Dictionary<Guid, long>(), false)
             {
                 GetMembers = () => [new(alice, "Alice", SceneMemberType.Human), new(bob, "Bob", SceneMemberType.Human), new(sender, "发送者", SceneMemberType.Human)]
             };
@@ -52,7 +52,7 @@ public sealed class ReplyDeliveryTests
         try
         {
             Guid room = Guid.NewGuid(), generation = Guid.NewGuid(), human = Guid.NewGuid(), agent = Guid.NewGuid();
-            var sender = new SceneContext(room, generation, human, new Dictionary<Guid, long> { [agent] = 1 }, true)
+            var sender = new SceneContext(room, generation, human, () => new Dictionary<Guid, long> { [agent] = 1 }, true)
             {
                 GetMembers = () => [new(human, "甲", SceneMemberType.Human), new(agent, "Native", SceneMemberType.Agent)]
             };

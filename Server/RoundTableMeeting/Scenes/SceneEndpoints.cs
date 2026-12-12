@@ -28,8 +28,7 @@ internal static class SceneEndpoints
         chat.MapPost("/{action}", (Guid room, string action, JsonElement body, HttpContext http, SceneRuntime runtime, CancellationToken ct) =>
             Run(async () =>
             {
-                if (action is not ("send" or "respond" or "response_changes" or "historyPage" or "historyMessage" or "historyIndex" or "submissionResult"
-                    or "attachmentLimits" or "markConversationRead")) throw new BadHttpRequestException("未知聊天操作。",404);
+                if (!RoomChat.Extension.MeetingScene.IsRoomEndpoint(action)) throw new BadHttpRequestException("未知聊天操作。",404);
                 var user = User(http);
                 var generation = await runtime.ChatGeneration(room,user,false,ct);
                 return await runtime.Invoke(room,user,false,null,generation,"chat_" + action,body,ct);
@@ -54,13 +53,35 @@ internal static class SceneEndpoints
             Run(()=>scenes.Status(room,User(http),ct)));
         routes.MapGet("/{generation:guid}/activities", (Guid room, Guid generation, HttpContext http, SceneActivities activities, CancellationToken ct) =>
             Run(() => activities.Snapshot(room, generation, User(http), ct)));
-        routes.MapGet("/online", (Guid room,HttpContext http,SceneRuntime scenes,
-            AgentCollaboration.CurrentMcpSessionService agents, RealtimeChat.HumanAccountPresence humans, HarnessPresence harness,
-            Repository.Sqlite.Database.RoundTableMeetingDbContext db, CancellationToken ct) =>
-            Run(async () => {
-                await scenes.Status(room,User(http),ct);
-                return new { Members = (await humans.OnlineParticipantsAsync(room,ct)).Union(await agents.GetOnlineAsync(room,ct)).ToArray(),
-                    Plugins = await harness.OnlineAsync(db, room, ct) };
+        routes.MapGet("/members", (Guid room, Abstraction.Services.IMeetingWorkspaceService workspace,
+            RealtimeChat.HumanAccountPresence humans, AgentCollaboration.CurrentMcpSessionService agents,
+            HarnessPresence harness, CancellationToken ct) => Run(async () =>
+            {
+                var details = (await workspace.GetAsync(room, ct)).Data;
+                if (details?.CurrentParticipant is not { MembershipState: "joined" } viewer)
+                    throw new BadHttpRequestException("房间成员身份失效。", 404);
+                var online = (await humans.OnlineParticipantsAsync(room, ct)).ToHashSet();
+                online.UnionWith(await agents.GetOnlineAsync(room, ct));
+                return new { members = details.Participants.Select(member =>
+                {
+                    var joined = member.MembershipState == "joined";
+                    var connected = joined && online.Contains(member.ParticipantId);
+                    var plugin = joined && member.Type == Abstraction.Enums.ParticipantKind.Agent &&
+                        member.PluginSeenAt is { } seen && harness.Observe(room, member.ParticipantId, seen);
+                    var available = member.CanManageAgent && member.AgentRequest == null;
+                    return new
+                    {
+                        member.ParticipantId, member.DisplayName, member.Type, member.IsCreator, member.MembershipState,
+                        member.InviterDisplayName, member.PluginMode, member.PluginSeenAt, member.AgentRequest,
+                        member.AvatarUrl, member.AvatarColorSlot, Online = connected, PluginOnline = plugin,
+                        CanLeaveSelf = member.IsCurrentUser && details.Permissions.CanLeave,
+                        CanRenameSelf = joined && member.IsCurrentUser && member.Type == Abstraction.Enums.ParticipantKind.Human,
+                        SwitchTo = available && plugin ? member.PluginMode switch { "wake" => "next", "next" => "wake", _ => null } : null,
+                        CanReplace = member.CanManageAgent && !connected,
+                        CanLeave = available && connected,
+                        CanRemove = joined && (viewer.IsCreator || member.CanManageAgent) && !member.IsCreator && !member.IsCurrentUser
+                    };
+                }).ToArray() };
             }));
         routes.MapPost("/members/{member:guid}/replacement", (Guid room, Guid member, HttpContext http,
             SceneRuntime scenes, AgentCollaboration.CurrentMcpSessionService sessions, AgentCollaboration.AgentInvitationLinks links,

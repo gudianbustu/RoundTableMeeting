@@ -683,6 +683,29 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                     b.ToTable("RoomScenes", (string)null);
                 });
 
+            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SceneChange", b =>
+                {
+                    b.Property<long>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExtensionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("Room")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Position");
+
+                    b.HasIndex("Room", "Position");
+
+                    b.ToTable("SceneChanges", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.SessionInboxEntry", b =>
                 {
                     b.Property<Guid>("ID")
@@ -802,83 +825,6 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .IsUnique();
 
                     b.ToTable("UserAccounts", (string)null);
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventSubscription", b =>
-                {
-                    b.Property<Guid>("MeetingId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ReceiverId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("SubscriptionId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("AppliedThrough")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("ConnectionId")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("MembershipRevision")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long?>("OfferedPosition")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("StateSnapshotThrough")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("MeetingId", "ReceiverId", "SubscriptionId");
-
-                    b.HasIndex("ReceiverId");
-
-                    b.ToTable("WebEventSubscriptions", (string)null);
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventTarget", b =>
-                {
-                    b.Property<long>("Position")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("ID")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("MeetingId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("MembershipRevision")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("ReceiverId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("SourceId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("StatePayload")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("SubjectId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Position");
-
-                    b.HasIndex("ID")
-                        .IsUnique();
-
-                    b.HasIndex("ReceiverId");
-
-                    b.HasIndex("MeetingId", "ReceiverId", "MembershipRevision", "Position");
-
-                    b.ToTable("WebEventTargets", (string)null);
                 });
 
             modelBuilder.Entity("RoundTableMeeting.Domain.Entities.AccountPageSubscription", b =>
@@ -1061,24 +1007,6 @@ namespace RoundTableMeeting.Repository.Sqlite.Migrations
                         .WithMany()
                         .HasForeignKey("ParticipantId", "MeetingId")
                         .HasPrincipalKey("ID", "MeetingId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventSubscription", b =>
-                {
-                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
-                        .WithMany()
-                        .HasForeignKey("ReceiverId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("RoundTableMeeting.Domain.Entities.WebEventTarget", b =>
-                {
-                    b.HasOne("RoundTableMeeting.Domain.Entities.MeetingParticipant", null)
-                        .WithMany()
-                        .HasForeignKey("ReceiverId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

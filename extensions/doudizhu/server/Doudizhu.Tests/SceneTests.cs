@@ -15,7 +15,7 @@ public class SceneTests : IDisposable
     private DoudizhuScene scene = new();
     public SceneTests() => scene.Initialize(root);
     private SceneContext Context(int seat) => new(room, generation, members[seat].ParticipantId,
-        members.Take(3).ToDictionary(m => m.ParticipantId, _ => 0L), false) { GetMembers = () => members };
+        () => members.Take(3).ToDictionary(m => m.ParticipantId, _ => 0L), false) { GetMembers = () => members };
     private JsonElement Invoke(int actor, string action, object input) => JsonSerializer.SerializeToElement(
         scene.Invoke(Context(actor),"doudizhu_" + action,JsonSerializer.SerializeToElement(input)),JsonSerializerOptions.Web);
     private JsonElement Read(int i) => Invoke(i,"read",new {});

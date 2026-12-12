@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meeting.Scene.Extension;
 using RoundTableMeeting.RoomChat.Extension;
 using Microsoft.Data.Sqlite;
 using RoundTableMeeting.Scene.Sdk;
@@ -15,7 +16,7 @@ public sealed class PrivateConversationTests
         {
             Guid human = Guid.NewGuid(), agent = Guid.NewGuid(), third = Guid.NewGuid();
             var alice = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), human,
-                new Dictionary<Guid,long> { [agent] = 1, [third] = 1 }, true)
+                () => new Dictionary<Guid,long> { [agent] = 1, [third] = 1 }, true)
             {
                 GetMembers = () => [new(human,"甲",SceneMemberType.Human),new(agent,"乙",SceneMemberType.Agent),
                     new(third,"丙",SceneMemberType.Agent)]
@@ -23,7 +24,7 @@ public sealed class PrivateConversationTests
             using var scene = new MeetingScene();
             scene.Initialize(root.FullName);
             JsonElement Input(object value) => JsonSerializer.SerializeToElement(value);
-            scene.Invoke(alice,"setDiscussion",Input(new {mode="free"}));
+            scene.Invoke(alice,"setDiscussion",Input(new {mode="free"}), null, new DefaultMeeting());
             var submission = Guid.NewGuid();
             var input = Input(new {submissionId=submission,content="@丙 私聊",recipient=agent});
             scene.Invoke(alice,"send",input);

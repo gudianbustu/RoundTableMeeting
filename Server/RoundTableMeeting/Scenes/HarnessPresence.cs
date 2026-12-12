@@ -1,7 +1,4 @@
-using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
-using RoundTableMeeting.Domain.Enums;
-using RoundTableMeeting.Repository.Sqlite.Database;
 
 namespace RoundTableMeeting.Scenes;
 
@@ -26,19 +23,6 @@ internal sealed class HarnessPresence(TimeProvider clock, SceneRosterNotificatio
             if (deadline > previous) { deadlines[key] = deadline; changed.Notify(); }
             return true;
         }
-    }
-
-    internal async Task<Guid[]> OnlineAsync(RoundTableMeetingDbContext db, Guid room, CancellationToken ct)
-    {
-        var members = await db.MeetingParticipants.Where(p => p.MeetingId == room &&
-            p.ParticipantType == ParticipantType.Agent && p.MembershipState == MeetingMembershipState.Joined &&
-            p.PluginSeenAt.HasValue).Select(p => new { p.ID, Seen = p.PluginSeenAt!.Value }).ToArrayAsync(ct);
-        var online = new List<Guid>();
-        foreach (var member in members)
-        {
-            if (Observe(room, member.ID, member.Seen)) online.Add(member.ID);
-        }
-        return online.ToArray();
     }
 
     /// <inheritdoc/>

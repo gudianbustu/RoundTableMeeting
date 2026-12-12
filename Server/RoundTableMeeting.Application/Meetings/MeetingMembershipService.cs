@@ -1,5 +1,4 @@
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
-using RoundTableMeeting.Application.EventBus;
 using Materal.Extensions.DependencyInjection;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Abstraction.Enums;
@@ -14,7 +13,7 @@ namespace RoundTableMeeting.Application.Meetings;
 /// <inheritdoc/>
 public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
     IMeetingLifecycleRepository lifecycle, IMeetingTransactionService runner,
-    IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options, IEventBus bus)
+    IUnitOfWork unitOfWork, IMeetingRealtimeGate gate, IMeetingRealtimeTermination termination, RealtimeChatOptions options, IRoomChangeWriter changes)
     : IMeetingMembershipService, IScopedDependency<IMeetingMembershipService>
 {
     /// <inheritdoc/>
@@ -59,7 +58,7 @@ public sealed class MeetingMembershipService(IMeetingRepository meetings, IMeeti
             else participant.Leave();
             unitOfWork.RegisterEdit(participant);
             unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(participant, operationId));
-            bus.Publish(new MembershipEnded(participant, roster, requesterUserId.HasValue));
+            await changes.MembershipAsync(participant, token);
             return (new MeetingOperationResult<MeetingMembershipDto>(MeetingOperationStatus.Success,
                 new(participantId, "left", participant.MembershipRevision)), true);
         }, cancellationToken);

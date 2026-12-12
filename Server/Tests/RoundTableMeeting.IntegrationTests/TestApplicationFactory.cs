@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
+using RoundTableMeeting.Scenes;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
@@ -30,6 +32,7 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
     /// 测试数据库及网站根目录所在目录
     /// </summary>
     private readonly string databaseDirectory;
+    internal SceneProbe Scene { get; } = new();
     /// <summary>
     /// 测试宿主使用的 SQLite 数据库路径
     /// </summary>
@@ -102,6 +105,15 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
         });
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<SceneCatalog>();
+            services.AddSingleton(provider =>
+            {
+                var catalog = new SceneCatalog(Path.Combine(databaseDirectory, "extensions"),
+                    provider.GetRequiredService<ILogger<SceneCatalog>>(), DatabasePath + ".chat");
+                catalog.Entries.Add("meeting", new("meeting", "会议", "1", [], "", Scene, null));
+                catalog.Entries.Add("other", new("other", "其他", "1", [], "", new SceneProbe(), null));
+                return catalog;
+            });
             var mvcBuilder = services.AddControllers();
             mvcBuilder.PartManager.ApplicationParts.Add(new AssemblyPart(typeof(TestController).Assembly));
             services.AddAuthorization(options => options.AddPolicy("AlwaysForbidden", policy => policy.RequireAuthenticatedUser().AddRequirements(new AlwaysForbiddenRequirement())));

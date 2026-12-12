@@ -264,13 +264,17 @@ public sealed class SimpleMeetingTools
                 var seen = services.GetRequiredService<TimeProvider>().GetUtcNow();
                 var reply = await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async tx =>
                 {
-                    var participant = (await services.GetRequiredService<IMeetingParticipantRepository>()
-                        .ListAsync(connection.MeetingId, tx)).Single(p => p.ID == connection.ParticipantId);
+                    var members = services.GetRequiredService<IMeetingParticipantRepository>();
+                    var participant = await members.GetMemberAsync(connection.MeetingId, connection.ParticipantId, tx);
                     var previous = (participant.PluginMode, participant.AgentRequestId);
                     var wasOffline = participant.PluginSeenAt is null || participant.PluginSeenAt + MeetingParticipant.PluginHeartbeatLifetime <= seen;
                     participant.ReportPluginMode(mode, acknowledged, seen);
-                    changed = wasOffline || previous != (participant.PluginMode, participant.AgentRequestId);
-                    services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
+                    var controlChanged = previous != (participant.PluginMode, participant.AgentRequestId);
+                    changed = wasOffline || controlChanged;
+                    if (controlChanged)
+                        services.GetRequiredService<RoundTableMeeting.Domain.UnitOfWork.IUnitOfWork>().RegisterEdit(participant);
+                    else
+                        await members.SaveHeartbeatAsync(participant, tx);
                     return new AgentControlReply(participant.AgentRequest, participant.AgentRequestId, participant.PluginMode);
                 }, token);
                 services.GetRequiredService<Scenes.HarnessPresence>().Observe(connection.MeetingId, connection.ParticipantId, seen);
@@ -332,8 +336,8 @@ public sealed class SimpleMeetingTools
                 participantId = c.ParticipantId;
                 if (pluginStream || pluginNext)
                 {
-                    var member = (await sp.GetRequiredService<IMeetingParticipantRepository>().ListAsync(meetingId, token))
-                        .Single(p => p.ID == c.ParticipantId);
+                    var member = await sp.GetRequiredService<IMeetingParticipantRepository>()
+                        .GetMemberAsync(meetingId, c.ParticipantId, token);
                     if (pluginStream && member.AgentRequest is "wake" or "next")
                         return new Delivery("control", EventId: member.AgentRequestId, Purpose: member.AgentRequest);
                     if (pluginStream && member.PluginMode == "next")

@@ -89,6 +89,7 @@ public sealed class MeetingDeletionRecoveryService(
                 foreach (var participant in roster) unitOfWork.RegisterDelete(participant);
                 var receipt = await meetings.FindActiveReceiptByMeetingIdAsync(meetingId, token);
                 if (receipt is not null) unitOfWork.RegisterDelete(receipt);
+                scope.ServiceProvider.GetRequiredService<IRoomChangeWriter>().Deleted(meetingId);
                 unitOfWork.RegisterDelete(meeting);
                 return new MeetingRemoved(meetingId, roster.Where(p => p.UserId.HasValue && !p.HiddenFromHistory)
                     .Select(p => p.UserId!.Value).ToHashSet());

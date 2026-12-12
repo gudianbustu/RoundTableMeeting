@@ -16,14 +16,14 @@ public sealed class CounterTests
         {
             var room = Guid.NewGuid();
             var member = Guid.NewGuid();
-            var context = new SceneContext(room, Guid.NewGuid(), Guid.NewGuid(), new Dictionary<Guid,long> { [member] = 3 }, IsCreator: false) { GetMembers = () => [] };
+            var context = new SceneContext(room, Guid.NewGuid(), Guid.NewGuid(), () => new Dictionary<Guid,long> { [member] = 3 }, IsCreator: false) { GetMembers = () => [] };
             var input = JsonSerializer.SerializeToElement(new { operationId = Guid.NewGuid(), recipient = member });
             using var counter = Open(debug.FullName);
             counter.Notify(new("enter", room, context.Generation, null) { Agents = context.Agents });
             var welcome = Assert.Single(counter.Pending());
             Assert.Contains("test_read", welcome.Guide);
             counter.Acknowledge(welcome.Id);
-            Assert.Throws<ArgumentException>(() => counter.Invoke(context with { Agents = new Dictionary<Guid,long>() }, "increment", input));
+            Assert.Throws<ArgumentException>(() => counter.Invoke(context with { GetAgents = () => new Dictionary<Guid,long>() }, "increment", input));
             Parallel.For(0, 5, _ => counter.Invoke(context, "increment", input));
             var first = Assert.Single(counter.Pending());
             Assert.Equal(member, first.Recipient);

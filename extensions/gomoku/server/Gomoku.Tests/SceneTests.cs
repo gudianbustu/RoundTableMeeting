@@ -13,7 +13,7 @@ public sealed class SceneTests : IDisposable
     private readonly Guid human = Guid.NewGuid(), bot = Guid.NewGuid(), viewer = Guid.NewGuid();
     private readonly Guid room = Guid.NewGuid(), generation = Guid.NewGuid();
     public SceneTests() => scene.Initialize(root);
-    private SceneContext Context(Guid actor) => new(room,generation,actor,new Dictionary<Guid,long>{{bot,4}},false)
+    private SceneContext Context(Guid actor) => new(room,generation,actor,() => new Dictionary<Guid,long>{{bot,4}},false)
     { GetMembers = () => [new(human,"black",SceneMemberType.Human),new(viewer,"viewer",SceneMemberType.Human),new(bot,"agent",SceneMemberType.Agent)] };
     private GameSnapshot Act(Guid who, string name, object? input=null) =>
         (GameSnapshot)scene.Invoke(Context(who),name,JsonSerializer.SerializeToElement(input ?? new {}));

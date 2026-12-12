@@ -16,7 +16,7 @@ public sealed class TextDraftTests
             var agent = Guid.NewGuid();
             var other = Guid.NewGuid();
             var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), agent,
-                new Dictionary<Guid, long> { [agent] = 1, [other] = 1 }, false)
+                () => new Dictionary<Guid, long> { [agent] = 1, [other] = 1 }, false)
             {
                 GetMembers = () => [new(agent, "甲", SceneMemberType.Agent), new(other, "乙", SceneMemberType.Agent)]
             };

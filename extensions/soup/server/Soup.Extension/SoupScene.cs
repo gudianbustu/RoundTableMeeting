@@ -5,7 +5,7 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Soup.Extension;
 
-public sealed class SoupScene : ISceneExtension, ISceneOutboxNotifications, ISceneChatDeliveryRule, ISceneChatSendRule
+public sealed class SoupScene : ISceneExtension, ISceneOutbox, ISceneChatDeliveryRule, ISceneChatSendRule
 {
     private SoupStore store = null!;
     public event Action? OutboxChanged;

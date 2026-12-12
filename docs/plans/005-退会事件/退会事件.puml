@@ -1,47 +1,10 @@
 @startuml
-!pragma layout smetana
-skinparam classAttributeIconSize 0
-title 退会事件 · C# 类图
-hide empty members
-abstract class MeetingEvent <<abstract record>>
-interface "IEventHandler<TEvent>" as Handler
-class LeaveRequested <<sealed record>> {
-  + TargetParticipantId: Guid
-}
-class LeaveRequestHandler <<sealed>>
-MeetingEvent <|-- LeaveRequested
-Handler <|.. LeaveRequestHandler : TEvent = LeaveRequested
-LeaveRequestHandler ..> LeaveRequested : 处理
-note bottom of LeaveRequestHandler
-  验证在会邀请人或创建者权限，记录请求待处理。
-  网页状态与目标会话指引各有独立事件标识。
-end note
-class ParticipantLeft <<sealed record>> {
-  + ParticipantId: Guid
-}
-class ParticipantLeftHandler <<sealed>>
-MeetingEvent <|-- ParticipantLeft
-Handler <|.. ParticipantLeftHandler : TEvent = ParticipantLeft
-ParticipantLeftHandler ..> ParticipantLeft : 处理
-note bottom of ParticipantLeftHandler
-  服务端确认离会后固定历史上界、停止本场投递并暂停相关私聊。
-  目标释放绑定，有权成员更新名单。主动退出也可直接产生此事实。
-end note
-LeaveRequested ..> ParticipantLeft : 目标执行 leave 成功后
-package "004 · 可复用出站事件" {
-  class ShowRequestPending <<出站事件>>
-  class SessionPromptDelivery <<出站事件>>
-  class UpdateParticipant <<出站事件>>
-  class CloseParticipation <<出站事件>>
-}
-LeaveRequestHandler ..> ShowRequestPending : 按授权目标派生
-LeaveRequestHandler ..> SessionPromptDelivery : 需要会话行动时
-ParticipantLeftHandler ..> UpdateParticipant : 按授权目标派生
-ParticipantLeftHandler ..> CloseParticipation : 按授权目标派生
-
-legend bottom
-  Web · 请求待处理；确认离会后更新名单和历史入口
-  插件 · 将请求投给原聊天；实际退会后释放本场绑定
-  纯 MCP 会话 · next 接收请求并执行 leave；确认后结束本场循环
-endlegend
+participant "请求方" as User
+User -> AgentLeaveRequestedPublisher : 已授权的退会请求
+AgentLeaveRequestedPublisher -> SessionLeaveDeliveries : 同事务登记
+User <-- AgentLeaveRequestedPublisher : 提交后返回受理结果
+SessionEventSubscriptions -> SessionLeaveDeliveries : 优先读取本代次指引
+SessionEventSubscriptions --> Agent : next
+Agent -> MeetingMembershipService : 执行离场
+MeetingMembershipService -> SceneLifecycle : memberLeft
 @enduml

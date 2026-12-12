@@ -14,6 +14,33 @@ namespace RoundTableMeeting.Repository.Sqlite.Tests;
 public sealed class SqliteFrameworkTests
 {
     [Fact]
+    public async Task LifecycleMigrationPreservesAccountsAndRetiresWebDeliveryTables()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync(ct);
+        await using var db = new RoundTableMeetingDbContext(
+            new DbContextOptionsBuilder<RoundTableMeetingDbContext>().UseSqlite(connection).Options);
+        await db.Database.MigrateAsync("20261210122654_AddSceneEventData", ct);
+        var owner = UserAccount.Create("alice", "房主");
+        owner.InitializePasswordHash("opaque-test-hash");
+        db.Add(owner);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        const string tables = "SELECT COUNT(*) AS Value FROM sqlite_master WHERE name IN ('WebEventTargets','WebEventSubscriptions')";
+        Assert.Equal(2, await db.Database.SqlQueryRaw<int>(tables).SingleAsync(ct));
+        await db.Database.MigrateAsync(ct);
+        var saved = await db.UserAccounts.AsNoTracking().SingleAsync(ct);
+        Assert.Equal(owner.ID, saved.ID);
+        Assert.Equal(owner.Username, saved.Username);
+        Assert.Equal(owner.Nickname, saved.Nickname);
+        Assert.Equal(owner.PasswordHash, saved.PasswordHash);
+        Assert.Equal(owner.IsAdmin, saved.IsAdmin);
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>(tables).SingleAsync(ct));
+        Assert.Empty(await db.SceneChanges.ToArrayAsync(ct));
+    }
+
+    [Fact]
     public void RelativePathIsNormalizedUnderApplicationBaseDirectory()
     {
         var connectionString = SqlitePathResolver.NormalizeConnectionString("Data Source=data/round-table-meeting.db");

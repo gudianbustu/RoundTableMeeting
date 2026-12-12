@@ -32,6 +32,10 @@ public interface IAvatarRepository
     /// <param name="ct">用于取消本次操作的令牌。</param>
     /// <returns>账号选中的头像地址；尚未设置时为 null。</returns>
     Task<string?> GetAccountAsync(Guid userId, CancellationToken ct);
+    /// <summary>供同步场景动作按需读取头像与颜色。</summary>
+    /// <param name="meetingId">会议标识。</param>
+    /// <returns>参会者头像资料。</returns>
+    IReadOnlyDictionary<Guid, ParticipantAvatar> GetMeeting(Guid meetingId);
     /// <summary>读取会议各参会者的头像和颜色分配。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="ct">用于取消本次操作的令牌。</param>

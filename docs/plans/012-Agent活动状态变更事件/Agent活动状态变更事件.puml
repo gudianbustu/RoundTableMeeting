@@ -1,31 +1,7 @@
 @startuml
-!pragma layout smetana
-skinparam classAttributeIconSize 0
-title Agent活动状态变更事件 · C# 类图
-hide empty members
-abstract class MeetingEvent <<abstract record>>
-interface "IEventHandler<TEvent>" as Handler
-class AgentActivityChanged <<sealed record>> {
-  + ParticipantId: Guid
-  + State: AgentActivityState
-  + Note: string?
-}
-class AgentActivityChangedHandler <<sealed>>
-MeetingEvent <|-- AgentActivityChanged
-Handler <|.. AgentActivityChangedHandler : TEvent = AgentActivityChanged
-AgentActivityChangedHandler ..> AgentActivityChanged : 处理
-note bottom of AgentActivityChangedHandler
-  服务端根据监听、取件和动作推断五态。描述静默规范化，超时回落。
-  按活动来源投影；私聊处理态和描述仅双方可见，状态更新不唤醒模型。
-end note
-package "004 · 可复用出站事件" {
-  class ShowAgentActivity <<出站事件>>
-}
-AgentActivityChangedHandler ..> ShowAgentActivity : 按授权目标派生
-
-legend bottom
-  Web · 参与者列表常驻展示；仅处理或执行时在相应聊天输入框上方显示临时胶囊，多人合并、悬停展开
-  插件 · 原聊天空闲且唤醒通道在线时体现等待唤醒；投递后依据实际处理行为更新。活动通知本身不唤醒模型
-  纯 MCP 会话 · 由既有 next、回复、跳过、续租及附件操作驱动，无需额外调用工具汇报状态
-endlegend
+AgentActivityTracker -> AgentActivityNotifier : 更新状态和修订
+AgentActivityNotifier -> MemberStateEvents : 公开与私聊投影
+MemberStateEvents -> SceneActivities : 按可见范围发布
+SceneActivities -> Web : agentActivity
+Web -> SceneActivities : 重连读取授权快照
 @enduml

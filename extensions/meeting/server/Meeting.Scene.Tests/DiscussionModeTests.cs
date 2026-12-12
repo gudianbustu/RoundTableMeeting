@@ -15,7 +15,7 @@ public sealed class DiscussionModeTests
         try
         {
             Guid human = Guid.NewGuid(), agent = Guid.NewGuid();
-            var owner = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), human, new Dictionary<Guid,long> { [agent] = 1 }, true)
+            var owner = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), human, () => new Dictionary<Guid,long> { [agent] = 1 }, true)
             {
                 GetMembers = () => [new(human,"甲",SceneMemberType.Human),new(agent,"乙",SceneMemberType.Agent)]
             };
@@ -23,14 +23,14 @@ public sealed class DiscussionModeTests
             using var scene = new MeetingScene();
             scene.Initialize(root.FullName);
             JsonElement Input(object value) => JsonSerializer.SerializeToElement(value);
-            void SetMode(string mode) => scene.Invoke(owner,"setDiscussion",Input(new {mode}));
+            void SetMode(string mode) => scene.Invoke(owner,"setDiscussion",Input(new {mode}), null, new DefaultMeeting());
             void Send(string content)
             {
                 var candidates = content.StartsWith("@乙") ? new[] {new {participantId=agent,startOffset=0,length=2}} : [];
                 scene.Invoke(owner,"send",Input(new {content, candidates, submissionId = Guid.NewGuid()}), null, new DefaultMeeting(), "meeting");
                 scene.RoutePending(_ => new DefaultMeeting(), error => throw error);
             }
-            Assert.Throws<ArgumentException>(() => scene.Invoke(receiver,"setDiscussion",Input(new {mode="free"})));
+            Assert.Throws<ArgumentException>(() => scene.Invoke(receiver,"setDiscussion",Input(new {mode="free"}), null, new DefaultMeeting()));
             Send("无点名");
             Assert.Empty(scene.Pending());
             SetMode("free");

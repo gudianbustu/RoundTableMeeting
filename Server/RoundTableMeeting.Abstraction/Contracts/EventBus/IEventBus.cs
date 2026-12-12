@@ -6,9 +6,6 @@ public interface IEventBus
     /// <summary>管理登录网页独立领取的账号级通知。</summary>
     IAccountEventSubscriptions Accounts { get; }
 
-    /// <summary>登记网页绑定、领取已派生的输出并确认应用位置。</summary>
-    IWebEventSubscriptions Web { get; }
-
     /// <summary>按会话绑定领取持久化的指引，并确认已经处理的事件。</summary>
     ISessionEventSubscriptions Sessions { get; }
 

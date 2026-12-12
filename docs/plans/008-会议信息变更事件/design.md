@@ -1,6 +1,6 @@
 # 会议信息变更事件 总体设计
 
-[C# 类图 · 事件、处理器与投递职责](会议信息变更事件.puml)
+[时序图 · 事件与投递职责](会议信息变更事件.puml)
 
 创建者可以修改会议名称、主题或背景。其他成员可通过发言提出修改建议。
 
@@ -16,7 +16,7 @@
 
 ## 派生的出站事件
 
-- `MeetingInformationChangedHandler` 可派生 `UpdateMeetingInfo`。
+账号页面通过 `UpdateMeetingInfo` 更新有权查看的会议资料。
 
 载荷与接收动作见 [004 出站事件目录](../004-EventBus事件总线/design.md#出站事件目录)。
 

@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="RoundTableMeeting.Scene.Sdk" Version="0.0.1" />
+    <PackageReference Include="RoundTableMeeting.Scene.Sdk" Version="0.1.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <EmbeddedResource Include="Schema.sql" />
   </ItemGroup>

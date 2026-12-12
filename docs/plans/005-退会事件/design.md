@@ -1,12 +1,12 @@
 # 退会事件 总体设计
 
-[C# 类图 · 事件、处理器与投递职责](退会事件.puml)
+[时序图 · 事件与投递职责](退会事件.puml)
 
 成员可主动退出；在会的邀请人或创建者可要求目标 Agent 退出。创建者本人退出仍受会议生命周期约束。
 
 ## 请求与结果
 
-服务端校验操作者在本场的权限，将退会请求仅投给目标。同一请求分别派生 ShowRequestPending（请求方网页显示待处理）与 SessionPromptDelivery（目标会话收到“离开当前会议”及执行要求）。插件负责转发；纯 MCP 通过 next 接收同一指引。两项投递分别确认。成员主动退出直接进入离会操作。
+服务端校验操作者在本场的权限，将退会请求仅投给目标。请求方直接取得受理结果，目标会话通过 next 领取执行指引。成员主动退出直接进入离会操作。
 
 服务端确认离会后关闭本场投递，结束退出者的场景访问，暂停相关私聊，并向有权查看名单者同步成员变化。
 
@@ -16,8 +16,7 @@
 
 ## 派生的出站事件
 
-- `LeaveRequestHandler` 可派生 `ShowRequestPending`、`SessionPromptDelivery`。
-- `ParticipantLeftHandler` 可派生 `UpdateParticipant`、`CloseParticipation`。
+请求方从 HTTP 202 得知退会请求已受理。目标会话优先领取 `SessionPromptDelivery`。实际退出后，场景收到 `memberLeft`，在会网页通过 `membersChanged` 刷新。
 
 载荷与接收动作见 [004 出站事件目录](../004-EventBus事件总线/design.md#出站事件目录)。
 

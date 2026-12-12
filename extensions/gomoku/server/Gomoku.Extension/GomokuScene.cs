@@ -3,7 +3,7 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Gomoku.Extension;
 
-public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutboxNotifications
+public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutbox
 {
     /// <inheritdoc/>
     public event Action? OutboxChanged;

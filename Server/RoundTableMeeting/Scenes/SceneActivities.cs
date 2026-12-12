@@ -73,7 +73,8 @@ internal sealed class SceneActivities(RoundTableMeetingDbContext db, SceneCatalo
     {
         try
         {
-            var scene = await db.Set<RoomScene>().AsNoTracking().SingleOrDefaultAsync(s => s.MeetingId == room);
+            var scene = await db.Set<RoomScene>().AsNoTracking().SingleOrDefaultAsync(s => s.MeetingId == room &&
+                db.Meetings.Any(m => m.ID == room && m.LifecycleState == MeetingLifecycleState.Active));
             if (scene?.ExtensionId is not string id || generation.HasValue && generation != scene.Generation ||
                 !catalog.Entries.TryGetValue(id, out var entry)) return;
             catalog.Notify(entry,new("agent.activity",room,scene.Generation,activity.Member) { Activity = activity });

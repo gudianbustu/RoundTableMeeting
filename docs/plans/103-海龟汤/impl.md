@@ -17,7 +17,7 @@
 
 在业务事务中为下一位 AI 写入 SceneDelivery。使用 SceneContext.Agents 核对接收者和 Epoch，Purpose 设为 ActionRequired。Guide 引导接收者读取本人的最新视图，不拼接汤底。没有可投递身份时保留待行动状态，成员恢复后检查是否仍需投递。
 
-提交后通过 ISceneOutboxNotifications 通知宿主。Pending 返回尚未交接的事件，Acknowledge 只确认对应事件的交接。只有合法场景动作才能推进游戏。若提交后进程退出，恢复时沿用原事件标识补交。若事件已失效，领取端根据当前行动标识停止执行。
+提交后通过 ISceneOutbox.OutboxChanged 通知宿主。Pending 返回尚未交接的事件，Acknowledge 只确认对应事件的交接。只有合法场景动作才能推进游戏。若提交后进程退出，恢复时沿用原事件标识补交。若事件已失效，领取端根据当前行动标识停止执行。
 
 ## 4. 客户端
 

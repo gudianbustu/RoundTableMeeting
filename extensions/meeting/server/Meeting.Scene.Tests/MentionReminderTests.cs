@@ -14,7 +14,7 @@ public sealed class MentionReminderTests
         try
         {
             Guid sender = Guid.NewGuid(), recipient = Guid.NewGuid(), other = Guid.NewGuid();
-            var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), sender, new Dictionary<Guid, long>(), true)
+            var context = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), sender, () => new Dictionary<Guid, long>(), true)
             {
                 GetMembers = () => [new(sender, "Alice", SceneMemberType.Human), new(recipient, "Bob", SceneMemberType.Human),
                     new(other, "Charlie", SceneMemberType.Human)]

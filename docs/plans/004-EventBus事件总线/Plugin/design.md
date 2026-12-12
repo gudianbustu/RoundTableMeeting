@@ -25,7 +25,7 @@ Codex、DeepSeek Harness、ZCode、Antigravity 和 WorkBuddy 共用面板、出�
 
 ## 3. 本地事件与会话动作
 
-面板状态 Handler 消费 ShowRequestPending、UpdateParticipant、UpdateMeetingInfo、ShowAgentActivity，按授权范围更新面板。CloseParticipation 和 SetMeetingAvailability 停止相应绑定或禁用访问。Harness 收到通用撤销后按绑定、场景代次和待办标识清理本地提示，重复撤销幂等；在途会话需要收尾时，由服务端另发 SessionPromptDelivery。即使提示已排队，服务端在接受业务回复时仍校验该待办是否有效。
+面板读取当前绑定及房间状态，按授权范围刷新资料和成员。退会请求的受理由请求响应表示，实际退出或失权后停止该绑定的收发。会话按事件标识处理 SessionPromptDelivery，服务端接受业务回复前仍会校验身份、成员代次及待办有效性。
 
 纯 MCP 会话通过 next 取得与插件路径一致的会话指引和授权正文。插件接入时原会话可在无待办时结束轮次。两条路径使用同一业务确认规则：回复或跳过确认消息待办，leave 的实际结果确认离会。插件的宿主接受回执只确认投递。
 

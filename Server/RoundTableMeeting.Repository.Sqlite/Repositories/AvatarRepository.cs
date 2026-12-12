@@ -53,6 +53,10 @@ public sealed class AvatarRepository(RoundTableMeetingDbContext db) : IAvatarRep
         select color;
 
     /// <inheritdoc/>
+    public IReadOnlyDictionary<Guid, ParticipantAvatar> GetMeeting(Guid meetingId) =>
+        Participants(meetingId).AsNoTracking().ToDictionary(item => item.ParticipantId, item => new ParticipantAvatar(item.Url, item.Slot));
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<Guid, ParticipantAvatar>> GetMeetingAsync(Guid meetingId, CancellationToken ct) =>
         await Participants(meetingId).AsNoTracking().ToDictionaryAsync(x => x.ParticipantId, x => new ParticipantAvatar(x.Url, x.Slot), ct);
 

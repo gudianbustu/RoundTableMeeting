@@ -1,37 +1,25 @@
 sequenceDiagram
-    actor W as Web 用户
-    participant C as MeetingsController
-    participant S as MeetingWorkspaceService
-    participant B as MeetingEventBus
-    participant P as ParticipantJoinedPublisher
-    participant J as CurrentMcpSessionService
-    participant T as SimpleMeetingTools
-    participant M as MultiMeetingTools
-    actor A as MCP 会话
-
-    W->>C: 会议码入会 · Join
-    C->>S: JoinAsync
-    opt 首次入会或已退会后重入
-        S->>B: Publish(ParticipantJoined)
-        B->>P: Publish
-        P-->>B: 登记 MeetingJoinFact 和 WebEventTarget
-    end
-    Note over S: 准入事务完成后读取会议详情
-    S-->>C: BuildDetails → MeetingDetailsDto
-    C-->>W: HTTP 200，返回会议详情
-
-    A->>M: attend(link) → AttendLink
-    M->>M: AttendSigned 验签 → AttendLocal 绑定身份
-    M->>T: Attend → Connect
-    opt 当前绑定需要建立或恢复
-        T->>J: JoinAsync(reconnect)，首次无成员时改用 create
-        opt 首次入会或正式重入
-            J->>B: Publish(ParticipantJoined)
-            B->>P: Publish
-            P-->>B: 登记 MeetingJoinFact 和 WebEventTarget
+    participant C as 网页或 Agent
+    participant H as 宿主准入服务
+    participant L as SceneLifecycle
+    participant D as 核心数据库
+    participant R as SceneRoomChanges
+    participant E as 当前场景
+    C->>H: 携带会议码或有效邀请
+    H->>H: 校验身份和准入资格
+    alt 已在会或仅恢复连接
+        H-->>C: 返回原成员身份
+    else 首次准入或正式重入
+        H->>L: 提供实际成员及房间
+        L->>D: 与资格一同保存入会事实和 memberJoined
+        H->>D: 提交事务
+        H->>R: 通知交接
+        R->>E: Notify
+        alt 处理成功
+            R->>D: 清除已交接记录
+        else 交接失败
+            R->>D: 保留记录供重试
         end
-        J-->>T: McpConnection
+        R-->>C: 在会网页重新读取名单
+        H-->>C: 返回本次准入结果
     end
-    T-->>M: joined
-    M->>M: IssueHandle 签发私有 room
-    M-->>A: Admission(joined, room, guide)

@@ -63,7 +63,6 @@ internal sealed class SceneCatalog : IDisposable
     {
         try
         {
-            if (entry.Extension is ISceneMeetingDiscussion && notice.Kind != "roomDeleted") Chat.Notify(notice);
             entry.Extension.Notify(notice);
         }
         catch (Exception ex) { logger.LogWarning(ex,"扩展 {Extension} 的 {Kind} 钩子失败",entry.Id,notice.Kind); }

@@ -62,13 +62,19 @@ try
 
     builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>(),
         Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(builder.Configuration["Database:ConnectionString"]).DataSource, AppContext.BaseDirectory) + ".chat"));
-    builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener, SceneRoomChanges>();
+    builder.Services.AddSingleton<SceneRoomChanges>();
+    builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener>(sp => sp.GetRequiredService<SceneRoomChanges>());
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SceneRoomChanges>());
+    builder.Services.AddScoped<SceneLifecycle>();
+    builder.Services.AddScoped<RoundTableMeeting.Domain.Repositories.IRoomChangeWriter>(sp => sp.GetRequiredService<SceneLifecycle>());
+    builder.Services.AddScoped<SceneContextFactory>();
     builder.Services.AddScoped<SceneRuntime>();
     builder.Services.AddSingleton<HarnessPresence>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<HarnessPresence>());
     builder.Services.AddSingleton<SceneRosterNotifications>();
     builder.Services.AddScoped<SceneActivities>();
-    builder.Services.AddScoped<RoundTableMeeting.Abstraction.Services.IInitialRoomSceneService>(sp => sp.GetRequiredService<SceneRuntime>());
+    builder.Services.AddScoped<SceneInbox>();
+    builder.Services.AddScoped<RoundTableMeeting.Abstraction.Services.IInitialRoomSceneService>(sp => sp.GetRequiredService<SceneLifecycle>());
     builder.Services.AddHostedService<SceneOutboxWorker>();
     var app = builder.Build();
     // 在接受请求前完成迁移和幂等账号播种

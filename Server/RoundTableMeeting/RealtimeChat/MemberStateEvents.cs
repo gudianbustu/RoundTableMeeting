@@ -1,12 +1,8 @@
-using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
-using RoundTableMeeting.Abstraction.Services;
-using RoundTableMeeting.Application.EventBus;
-using RoundTableMeeting.Domain.Repositories;
 
 namespace RoundTableMeeting.RealtimeChat;
 
-/// <summary>在专用工作单元中读取本场授权名单并发布已确认的运行时状态。</summary>
+/// <summary>把运行时状态推送给当前场景，重连时从快照恢复。</summary>
 /// <param name="scopes">为每次状态变更提供独立作用域。</param>
 public sealed class MemberStateEvents(IServiceScopeFactory scopes)
 {
@@ -23,16 +19,7 @@ public sealed class MemberStateEvents(IServiceScopeFactory scopes)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        await services.GetRequiredService<IMeetingTransactionService>().RunAsync(async token =>
-        {
-            if (await services.GetRequiredService<IMeetingRepository>().FindActiveByIdAsync(meetingId, token) is null) return false;
-            var roster = await services.GetRequiredService<IMeetingParticipantRepository>().ListAsync(meetingId, token);
-            var bus = services.GetRequiredService<IEventBus>();
-            if (publicActivity is not null || privateActivity is not null)
-                bus.Publish(new AgentActivityChanged(meetingId, subject, roster, publicActivity, privateActivity, privateParticipants));
-            if (presence is not null) bus.Publish(new ParticipantPresenceChanged(meetingId, subject, roster, presence));
-            return true;
-        }, ct);
+        ct.ThrowIfCancellationRequested();
         if (presence is not null) await services.GetRequiredService<Scenes.SceneRosterNotifications>().PublishAsync(meetingId);
         var activities = services.GetRequiredService<Scenes.SceneActivities>();
         if (publicActivity != null)

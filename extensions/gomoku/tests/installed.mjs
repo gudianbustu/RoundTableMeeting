@@ -87,7 +87,7 @@ async function ai(owner, roomId, name) {
     async hearOpponent(text) {
       const event = await next()
       assert.equal(event.purpose,'Notification')
-      assert.ok(event.guide.includes(text))
+      assert.ok(event.guide.includes(text), `期待棋手公屏消息「${text}」，实际收到：${event.guide}`)
       assert.match(event.guide,/chat_send_public_message/)
       await call('acknowledge_event',{room,eventId:event.eventId})
     },
@@ -207,6 +207,7 @@ try {
     }
     await observer.getByRole('button',{name:'开始对局'}).click()
     const read = () => api(owner,actionPath+'gomoku_read',{})
+    await expect.poll(async () => (await read()).phase).toBe('playing')
     const input = {operationId:randomUUID(),expectedRevision:(await read()).revision,x:1,y:1}
     await assert.rejects(api(viewer,actionPath+'gomoku_move',input),/400/)
     if (mode === 'human-agent') await assert.rejects(agents[0].submit(input))

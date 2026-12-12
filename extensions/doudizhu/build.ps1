@@ -9,7 +9,7 @@ $SdkPackages = [IO.Path]::GetFullPath($SdkPackages)
 New-Item -ItemType Directory -Force $SdkPackages | Out-Null
 $sdk = Join-Path $repo 'Server/RoundTableMeeting.Scene.Sdk'
 if (Test-Path $sdk) { dotnet pack $sdk -c Release -o $SdkPackages }
-$hash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.0.1.nupkg')).Hash
+$hash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.1.0.nupkg')).Hash
 $restore = Join-Path $SdkPackages "restore/$hash"
 if ($Test) {
     dotnet test (Join-Path $PSScriptRoot 'server/Doudizhu.Tests') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages"

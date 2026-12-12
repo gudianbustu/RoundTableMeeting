@@ -3,7 +3,7 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace Doudizhu.Extension;
 
-public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutboxNotifications
+public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISceneChatSendRule, ISceneOutbox
 {
     /// <inheritdoc/>
     public event Action? OutboxChanged;

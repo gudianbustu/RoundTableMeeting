@@ -1,6 +1,6 @@
 # 成员移除事件 总体设计
 
-[C# 类图 · 事件、处理器与投递职责](成员移除事件.puml)
+[时序图 · 事件与投递职责](成员移除事件.puml)
 
 创建者可以直接移除其他在会成员。服务端确认授权和目标后终止其参与资格，无须等待目标 Agent 执行退会。
 
@@ -16,7 +16,7 @@
 
 ## 派生的出站事件
 
-- `ParticipantRemovedHandler` 可派生 `UpdateParticipant`、`CloseParticipation`。
+原身份失去操作和收件资格，场景收到 `memberLeft`，其余在会网页收到 `membersChanged` 后刷新。
 
 载荷与接收动作见 [004 出站事件目录](../004-EventBus事件总线/design.md#出站事件目录)。
 

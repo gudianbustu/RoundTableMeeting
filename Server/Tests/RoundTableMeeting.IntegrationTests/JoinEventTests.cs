@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Repository.Sqlite.Database;
 
@@ -23,7 +22,7 @@ public sealed class JoinEventTests
         guest.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         await Post(owner, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
         await Post(guest, "/api/auth/login", new { username = "bob", password = "test-password-bob" });
-        var createRequest = new { creationRequestId = Guid.NewGuid(), name = "入会事实" };
+        var createRequest = new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "入会事实" };
         var created = await Post(owner, "/api/meetings", createRequest);
         var meetingId = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var creatorId = created.GetProperty("meeting").GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
@@ -66,27 +65,12 @@ public sealed class JoinEventTests
         var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         var facts = await db.Set<MeetingJoinFact>().Where(f => f.MeetingId == meetingId).ToListAsync(ct);
         Assert.Equal(5, facts.Count);
-        var sourceIds = facts.Select(f => f.ID).ToHashSet();
-        var targets = await db.Set<WebEventTarget>().Where(e => e.MeetingId == meetingId && sourceIds.Contains(e.SourceId)).ToListAsync(ct);
-        void Check(Guid subject, long revision, params (Guid Member, long Revision)[] expected)
-        {
-            var fact = Assert.Single(facts, f => f.ParticipantId == subject && f.MembershipRevision == revision);
-            var deliveries = targets.Where(t => t.SourceId == fact.ID).ToList();
-            Assert.Equal(expected.Length, deliveries.Count);
-            foreach (var receiver in expected)
-            {
-                var delivery = Assert.Single(deliveries, t => t.ReceiverId == receiver.Member);
-                Assert.Equal(receiver.Revision, delivery.MembershipRevision);
-                Assert.Equal("UpdateParticipant", delivery.Type);
-                Assert.Equal(subject, delivery.SubjectId);
-                Assert.Equal(MeetingDeliveryId.Create(meetingId, fact.ID, receiver.Member, delivery.Type), delivery.ID);
-            }
-        }
-        Check(creatorId, 1, (creatorId, 1));
-        Check(guestId, 1, (creatorId, 1), (guestId, 1));
-        Check(agentId, 1, (creatorId, 1));
-        Check(guestId, 3, (creatorId, 1), (guestId, 3));
-        Check(agentId, 3, (creatorId, 1), (guestId, 3));
+        var expected = new[] { (creatorId, 1L), (guestId, 1L), (agentId, 1L), (guestId, 3L), (agentId, 3L) };
+        foreach (var (subject, revision) in expected)
+            Assert.Single(facts, fact => fact.ParticipantId == subject && fact.MembershipRevision == revision);
+        Assert.Equal(expected.Select(item => item.Item1),
+            factory.Scene.Notices.Where(notice => notice.Kind == "memberJoined").Select(notice => notice.Member!.Value));
+        Assert.Empty(await db.SceneChanges.ToArrayAsync(ct));
     }
 
     [Fact]
@@ -100,10 +84,10 @@ public sealed class JoinEventTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER BlockJoinTarget BEFORE INSERT ON WebEventTargets WHEN NEW.Type = 'UpdateParticipant'
+            CREATE TRIGGER BlockJoinTarget BEFORE INSERT ON SceneChanges
             BEGIN SELECT RAISE(ABORT, 'join target write failed'); END;
             """, ct);
-        var creation = new { creationRequestId = Guid.NewGuid(), name = "回滚入会事实" };
+        var creation = new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "回滚入会事实" };
         using var rejected = await owner.PostAsJsonAsync("/api/meetings", creation, ct);
         Assert.False(rejected.IsSuccessStatusCode);
         Assert.False(await db.Set<Meeting>().AnyAsync(m => m.Name == creation.name, ct));

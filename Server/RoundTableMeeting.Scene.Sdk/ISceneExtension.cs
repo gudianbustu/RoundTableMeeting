@@ -16,13 +16,7 @@ public interface ISceneExtension : IDisposable
     /// <param name="input">动作参数。</param>
     /// <returns>可序列化的业务结果。</returns>
     object Invoke(SceneContext context, string action, JsonElement input);
-    /// <summary>一次性接收生命周期通知。</summary>
+    /// <summary>处理生命周期通知，重投同一通知时不得重复产生业务副作用。</summary>
     /// <param name="notice">场景和成员变化。</param>
     void Notify(SceneNotice notice);
-    /// <summary>读取等待宿主确认的定向事件。</summary>
-    /// <returns>稳定标识的待交接事件。</returns>
-    IReadOnlyList<SceneDelivery> Pending();
-    /// <summary>确认已接收或已失效的投递。</summary>
-    /// <param name="eventId">已处理的事件标识。</param>
-    void Acknowledge(Guid eventId);
 }

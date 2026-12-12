@@ -9,7 +9,7 @@ using RoundTableMeeting.Scene.Sdk;
 
 namespace RoundTableMeeting.RoomChat.Extension;
 
-public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource, ISceneBinaryExtension, ISceneOutboxNotifications
+public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource, ISceneBinaryExtension
 {
     /// <inheritdoc/>
     public event Action? OutboxChanged;
@@ -128,7 +128,8 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         if (action == "markConversationRead") return MarkConversationRead(db, context, input);
         if (action == "history") return AgentHistory(db, context, input);
 
-        if (action is "discussion" or "setDiscussion") return Discussion(db, context, action, input);
+        if (action is "discussion" or "setDiscussion") return Discussion(db, context, action, input,
+            deliveryRule as ISceneMeetingDiscussion ?? throw new ArgumentException("当前场景未启用讨论模式。"));
         if (action == "skip")
         {
             var taskId = input.GetProperty("taskId").GetGuid();
@@ -363,7 +364,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 var saved = JsonSerializer.Deserialize<RoutingSnapshot>(job.RoutingJson)!;
                 var rule = resolve(saved.PolicyId);
                 if (rule == null) continue;
-                var ctx = new SceneContext(job.Room, job.Generation, saved.Actor, saved.Agents, saved.IsCreator)
+                var ctx = new SceneContext(job.Room, job.Generation, saved.Actor, () => saved.Agents, saved.IsCreator)
                     { GetMembers = () => saved.Members };
                 var msg = db.MeetingMessages.Single(m => m.ID == job.MessageId);
                 var files = Attached(db, msg.ID);
@@ -396,8 +397,8 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             delivery.Guide = $"{label}：{authorName}：{content}";
             if (!string.IsNullOrWhiteSpace(target.Guide))
                 delivery.Guide += "\n" + target.Guide;
-            else if (!delivery.NotificationOnly && deliveryRule is ISceneMeetingDiscussion)
-                delivery.Guide += $"\n可调用 reply 回复，taskId={delivery.Id:D}。" + (target.Optional ? "也可调用 skip 跳过。" : "");
+            else if (!delivery.NotificationOnly && deliveryRule is ISceneMeetingDiscussion discussion)
+                delivery.Guide += "\n" + discussion.ReplyGuide(delivery.Id, target.Optional);
             if (manifest != null) delivery.Guide += $"\n消息附件：{manifest}";
             dispatches.Add(delivery);
             if (!delivery.NotificationOnly && !delivery.Optional)
@@ -410,20 +411,19 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         db.Set<MeetingDiscussionChange>().Where(c => c.MeetingId == room).OrderByDescending(c => c.Sequence)
             .Select(c => c.FreeDiscussion).FirstOrDefault();
 
-    private object Discussion(MeetingSceneDbContext db, SceneContext context, string action, JsonElement input)
+    private object Discussion(MeetingSceneDbContext db, SceneContext context, string action, JsonElement input, ISceneMeetingDiscussion policy)
     {
         if (action == "discussion") return new { mode = FreeDiscussion(db, context.Room) ? "free" : "directed" };
-        if (!context.IsCreator) throw new ArgumentException("只有房主可以切换讨论模式。");
-        var mode = input.GetProperty("mode").GetString();
-        if (mode is not ("free" or "directed")) throw new ArgumentException("未知讨论模式。");
+        var (free, description) = policy.ChangeMode(context, input.GetProperty("mode").GetString());
+        var mode = free ? "free" : "directed";
         using var tx = db.Database.BeginTransaction();
-        if ((mode == "free") != FreeDiscussion(db, context.Room))
+        if (free != FreeDiscussion(db, context.Room))
         {
             var sequence = (db.MeetingMessages.Where(m => m.MeetingId == context.Room).Max(m => (long?)m.Sequence) ?? 0) + 1;
-            var notice = MeetingMessage.CreateSystem(context.Room, sequence, "会议", mode == "free" ? "已切换为自由讨论。" : "已切换为点名讨论。",
+            var notice = MeetingMessage.CreateSystem(context.Room, sequence, "会议", description,
                 Guid.NewGuid(), DateTimeOffset.UtcNow);
             db.MeetingMessages.Add(notice);
-            db.Set<MeetingDiscussionChange>().Add(MeetingDiscussionChange.Create(context.Room, sequence, mode == "free"));
+            db.Set<MeetingDiscussionChange>().Add(MeetingDiscussionChange.Create(context.Room, sequence, free));
             db.Add(new MeetingDispatch { Room = context.Room, Generation = context.Generation, MessageId = notice.ID });
             db.Add(new MeetingDispatch { Room = context.Room, Generation = context.Generation, MessageId = notice.ID, DiscussionMode = mode });
             db.SaveChanges();
@@ -462,7 +462,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 x.e.NotificationOnly ? SceneDeliveryPurpose.Notification : SceneDeliveryPurpose.ActionRequired, x.e.Guide) {
                     ActivityRecipients = x.m.Visibility == "private" ? [x.m.AuthorParticipantId!.Value, x.m.RecipientParticipantId!.Value] : null
                 });
-        const string welcome = "欢迎进入默认会议。请通过 scene_tools(room) 查看当前场景的工具。通过 next 等待会议消息；收到点名或私聊后，用 scene_call 调用 reply，传入待办 taskId 和回复正文；可选接话也可以调用 skip。";
+        const string welcome = "欢迎进入会议讨论。请通过 scene_tools(room) 查看当前场景的工具。通过 next 等待会议消息；收到点名或私聊后，用 scene_call 调用 reply，传入待办 taskId 和回复正文；可选接话也可以调用 skip。";
         return db.Set<MeetingWelcome>().AsNoTracking().AsEnumerable()
             .Select(w => new SceneDelivery(w.Id, w.Room, w.Generation, w.Recipient, w.Epoch, SceneDeliveryPurpose.Notification, welcome))
             .Concat(tasks).ToArray();
@@ -500,7 +500,12 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         {
             using var welcomeDb = database.Open();
             foreach (var (recipient, epoch) in notice.Agents)
-                welcomeDb.Add(new MeetingWelcome { Room = notice.Room, Generation = notice.Generation, Recipient = recipient, Epoch = epoch });
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes($"{notice.Room:N}/{notice.Generation:N}/{recipient:N}/{epoch}");
+                var id = new Guid(System.Security.Cryptography.SHA256.HashData(key).AsSpan(0, 16));
+                if (!welcomeDb.Set<MeetingWelcome>().Any(item => item.Id == id))
+                    welcomeDb.Add(new MeetingWelcome { Id = id, Room = notice.Room, Generation = notice.Generation, Recipient = recipient, Epoch = epoch });
+            }
             welcomeDb.SaveChanges();
             OutboxChanged?.Invoke();
             return;

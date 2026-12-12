@@ -2,7 +2,7 @@
 
 ## 哪些操作发布事实
 
-| 事务入口 | 发布 ParticipantJoined 的条件 |
+| 事务入口 | 记录入会事实的条件 |
 | --- | --- |
 | 创建会议 | 在首次创建会议及创建者身份的事务里发布。创建请求命中既有回执时直接返回原会议。 |
 | 人类通过会议码入会 | 第一次创建本场成员或将已退出的成员恢复为在会。已在会成员重复提交直接返回原成员身份。 |
@@ -11,14 +11,10 @@
 
 ## 同一事务中的写入
 
-准入入口调用总线的 Publish。ParticipantJoinedPublisher 将 MeetingJoinFact 和逐身份 WebEventTarget 登记到准入事务的同一工作单元。数据库约束每场会议内同一成员的同一成员关系修订号只允许一条入会事实。首次入会与后来正式重入各有一个事实标识，历史记录可据此区分。
-
-发布器读取事务内本场的在会人类身份，并补入尚未写入数据库的新成员。对每个有权接收网页名单的身份，ParticipantJoinedHandler 派生一次 UpdateParticipant；投递保存接收人的成员关系代次。该事件携带已加入成员的标识，网页据此从授权快照刷新名单。普通 MCP 会话通过成员查询读取名单；本事件不会让该会话开始新一轮工作。
-
-会议、成员资格、事实与各接收目标共同提交。目标登记失败时整个准入事务回滚。同一入会请求再次成功后，提交前的失败不会产生孤立的更新。网页订阅、送达确认、代次校验与重连补投使用 [004 的服务端设计](../004-EventBus事件总线/Server/design.md)。
+SceneLifecycle.MembershipAsync 使用本次成员和房间场景代次登记 MeetingJoinFact 与 memberJoined。事务回滚时两者一起撤销。提交后 SceneRoomChanges 通知对应扩展并刷新在会网页名单。连接恢复不重复产生入会事实。
 
 ## 验证
 
-- [服务端入会测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)核对创建者、会议码入会者、签名邀请 Agent 与正式重入的事实数；对每一条事实核对接收人、接收代次及事件标识，并注入目标写入失败验证原请求可以重试。
-- [租约恢复测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs)让 Agent 的原连接到期后通过新传输恢复，核对连接代次递增且只有一次入会事实。
-- [浏览器用例](../../../Client/roundTableMeeting/tests/e2e/joinDelivery.spec.ts)在网页订阅成功后分别加入人类和 Agent，从 SignalR 实际接收的事件及网页名单两处核对效果。
+[入会测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)核对事实、通知与事务回滚。[生命周期测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SceneLifecycleTests.cs)覆盖交接恢复及场景切换。
+
+[总体设计](design.md) · [事件验收](../004-EventBus事件总线/testPlan.md)

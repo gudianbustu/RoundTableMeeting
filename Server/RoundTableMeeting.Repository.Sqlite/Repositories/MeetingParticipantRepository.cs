@@ -41,6 +41,16 @@ public sealed class MeetingParticipantRepository : IMeetingParticipantRepository
 		return dbContext.Set<MeetingParticipant>().AnyAsync((MeetingParticipant x) => x.MeetingId == meetingId && x.NormalizedDisplayName == normalizedDisplayName, cancellationToken);
 	}
 
+    /// <inheritdoc/>
+    public Task<MeetingParticipant> GetMemberAsync(Guid meetingId, Guid participantId, CancellationToken ct) =>
+        dbContext.MeetingParticipants.AsNoTracking().SingleAsync(p => p.MeetingId == meetingId && p.ID == participantId, ct);
+
+    /// <inheritdoc/>
+    public Task SaveHeartbeatAsync(MeetingParticipant member, CancellationToken ct) =>
+        dbContext.MeetingParticipants.Where(p => p.MeetingId == member.MeetingId && p.ID == member.ID &&
+            p.RemovalEpoch == member.RemovalEpoch)
+            .ExecuteUpdateAsync(update => update.SetProperty(p => p.PluginSeenAt, member.PluginSeenAt), ct);
+
 	/// <inheritdoc/>
 	public async Task<IReadOnlyList<MeetingParticipant>> ListAsync(Guid meetingId, CancellationToken cancellationToken = default(CancellationToken))
 	{

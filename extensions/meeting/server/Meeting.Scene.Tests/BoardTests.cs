@@ -13,7 +13,7 @@ public sealed class BoardTests
         try
         {
             Guid human = Guid.NewGuid(), agent = Guid.NewGuid(), message = Guid.NewGuid();
-            var host = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), human, new Dictionary<Guid,long>{{agent,1}}, true)
+            var host = new SceneContext(Guid.NewGuid(), Guid.NewGuid(), human, () => new Dictionary<Guid,long>{{agent,1}}, true)
             {
                 GetMembers = () => [new(human, "甲", SceneMemberType.Human),new(agent, "乙", SceneMemberType.Agent)],
                 ReadPublicMessage = id => id == message ? new("乙", "原始发言") : null

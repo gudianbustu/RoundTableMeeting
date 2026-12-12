@@ -1,7 +1,7 @@
 # Agent 活动状态实现
 
-AgentActivityTracker 从协议操作推断活动。AgentActivityNotifier 将公开投影、当事人投影和可见身份交给 MemberStateEvents，AgentActivityChangedHandler 处理独立的 AgentActivityChanged 事实，为每个有权网页身份保存一条相应的 ShowAgentActivity。
+AgentActivityTracker 根据协议操作维护公开和私聊活动及其修订。AgentActivityNotifier 交给 MemberStateEvents，SceneActivities 按房间、场景代次和可见成员过滤后推送 agentActivity。
 
-私聊引起的处理、续租、回复或超时回落仅向私聊对端发出更新。随后出现公开活动时，第三人得到连续的公开修订号。Web 使用相同的活动映射处理订阅快照和实时事件。
+行动待办的待领取、处理中和完成状态取自 SessionInboxEntries。重连后按当前身份读取快照。私聊引起的活动只发给获准成员，其他人只能取得公开投影。
 
-[总体设计](design.md) · [集成测试](../../../Server/Tests/RoundTableMeeting.IntegrationTests/AgentActivityInferenceAndPrivacyTests.cs)
+[总体设计](design.md) · [事件验收](../004-EventBus事件总线/testPlan.md)

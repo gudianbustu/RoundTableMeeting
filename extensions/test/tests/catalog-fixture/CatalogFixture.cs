@@ -11,9 +11,7 @@ public sealed class LargeCatalog : ISceneExtension
         .ToArray();
 
     public object Invoke(SceneContext context, string action, JsonElement input) => new { action };
-    public IReadOnlyList<SceneDelivery> Pending() => [];
     public void Initialize(string root) { }
     public void Notify(SceneNotice notice) { }
-    public void Acknowledge(Guid eventId) { }
     public void Dispose() { }
 }

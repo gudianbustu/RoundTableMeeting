@@ -36,11 +36,13 @@ async function checkPanelTurns(owner,other) {
       const bot = (name,input)=>runSceneTool(thread,'scene_call',{room,sceneGeneration:catalog.sceneGeneration,name:'doudizhu_'+name,input})
       const next = async () => {
         const signal = AbortSignal.timeout(20000)
-        if (mode==='wake') {
-          while (!wakeups.has(thread)) await delay(40,undefined,{signal})
-          wakeups.delete(thread)
+        if (mode!=='wake') return act(thread,'next',{},signal)
+        // 已经直接领取的事件也可能迟到一次唤醒。空读后按面板协议等下一次唤醒。
+        while (true) {
+          while (!wakeups.delete(thread)) await delay(40,undefined,{signal})
+          const event = await act(thread,'next',{},signal)
+          if (event.state!=='idle') return event
         }
-        return act(thread,'next',{},signal)
       }
       const welcome = await next()
       assert.equal(welcome.purpose,'Notification')

@@ -1,5 +1,3 @@
-using RoundTableMeeting.Abstraction.Contracts.EventBus;
-using RoundTableMeeting.Application.EventBus;
 using RoundTableMeeting.Abstraction.Enums;
 using RoundTableMeeting.Abstraction.Services;
 using RoundTableMeeting.Domain.Entities;
@@ -16,10 +14,9 @@ namespace RoundTableMeeting.Meetings;
 /// <param name="members">会议中的参会身份及成员状态仓储。</param>
 /// <param name="transactions">会议事务执行器。</param>
 /// <param name="unitOfWork">登记实体变更并提交的工作单元。</param>
-/// <param name="bus">在改名事务内登记网页投递。</param>
 /// <param name="notifications">通知当前房间的场景刷新成员名单。</param>
 public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeetingParticipantRepository members,
-    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, IEventBus bus, SceneRosterNotifications notifications)
+    IMeetingTransactionService transactions, IUnitOfWork unitOfWork, SceneRosterNotifications notifications)
 {
     /// <summary>修改真人参会者在会议中的显示名。</summary>
     /// <param name="meetingId">会议标识。</param>
@@ -56,7 +53,6 @@ public sealed class MeetingNicknameService(IMeetingRepository meetings, IMeeting
                 if (roster.Any(other => other.ID != self.ID && other.NormalizedDisplayName == self.NormalizedDisplayName))
                     return MeetingOperationStatus.DisplayNameTaken;
                 unitOfWork.RegisterEdit(self);
-                bus.Publish(new ParticipantRenamed(self, roster));
                 renamed = true;
                 return MeetingOperationStatus.Success;
             }, ct);

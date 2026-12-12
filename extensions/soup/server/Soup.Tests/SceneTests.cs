@@ -16,7 +16,7 @@ public sealed class SceneTests : IDisposable
     public void Dispose() { scene.Dispose(); root.Delete(true); }
 
     private SceneContext Context(Guid actor) => new(room, generation, actor,
-        new Dictionary<Guid,long> { [host] = 3, [player] = 4 }, actor == observer) { GetMembers = () => [] };
+        () => new Dictionary<Guid,long> { [host] = 3, [player] = 4 }, actor == observer) { GetMembers = () => [] };
 
     private JsonElement Call(Guid actor, string name, object data) => JsonSerializer.SerializeToElement(
         scene.Invoke(Context(actor), "soup_" + name, JsonSerializer.SerializeToElement(data)), JsonSerializerOptions.Web);

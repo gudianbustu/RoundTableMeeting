@@ -1,6 +1,5 @@
 using RoundTableMeeting.Abstraction.Contracts.EventBus;
 using RoundTableMeeting.Application.Avatars;
-using RoundTableMeeting.Application.EventBus;
 using RoundTableMeeting.Abstraction.Contracts.Meetings;
 using RoundTableMeeting.Domain.AgentCollaboration;
 using RoundTableMeeting.Abstraction.Contracts.RealtimeChat;
@@ -33,7 +32,7 @@ namespace RoundTableMeeting.AgentCollaboration;
 /// <param name="termination">会议实时终止服务。</param>
 /// <param name="presence">在线状态。</param>
 /// <param name="accounts">账号集合。</param>
-/// <param name="eventBus">从准入事实派生网页名单更新的总线。</param>
+/// <param name="changes">登记场景成员变更。</param>
 /// <param name="avatars">头像仓储。</param>
 /// <param name="tracker">纯内存 Agent 活动状态跟踪器。</param>
 public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeetingParticipantRepository participants,
@@ -43,7 +42,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     IAgentActivityService activity, TimeProvider time, IAgentJoinRateLimiter rateLimiter,
     IAgentRecoveryRepository recovery, IMeetingLifecycleRepository membershipLifecycle, IMeetingRealtimeTermination termination, RoundTableMeeting.RealtimeChat.MeetingPresenceRegistry presence,
     RoundTableMeeting.RealtimeChat.HumanAccountPresence accounts,
-    IEventBus eventBus, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
+    IRoomChangeWriter changes, IAvatarRepository avatars, AgentActivityTracker? tracker = null)
 {
     /// <summary>租约秒数。</summary>
     public const int LeaseSeconds = 300;
@@ -55,17 +54,17 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
     /// <returns>标识列表。</returns>
     public async Task<IReadOnlyList<Guid>> GetOnlineAsync(Guid meetingId, CancellationToken ct)
     {
-        var online = new List<Guid>();
-        foreach (var r in registry.ListRegistrations(meetingId))
-        {
-            var c = await agents.FindConnectionAsync(meetingId, r.ConnectionSessionId, ct);
-            var cursor = await agents.FindCursorAsync(meetingId, r.ParticipantId, ct);
-            if (c?.Transport == AgentConnectionSession.ParticipantSequenceTransport && c.State == AgentConnectionState.Connected
-                && c.LeaseExpiresAtUtc > time.GetUtcNow() && c.ConnectionGeneration == r.ConnectionGeneration
-                && cursor?.CurrentConnectionId == c.ID && c.McpTransportBinding == r.TransportBinding)
-                online.Add(r.ParticipantId);
-        }
-        return online;
+        var registrations = registry.ListRegistrations(meetingId);
+        if (registrations.Count == 0) return [];
+        var current = await agents.CurrentConnectionsAsync(meetingId, ct);
+        var now = time.GetUtcNow();
+        return registrations.Where(registration => current.TryGetValue(registration.ConnectionSessionId, out var session)
+            && session.ParticipantId == registration.ParticipantId
+            && session.Transport == AgentConnectionSession.ParticipantSequenceTransport
+            && session.State == AgentConnectionState.Connected && session.LeaseExpiresAtUtc > now
+            && session.ConnectionGeneration == registration.ConnectionGeneration
+            && session.McpTransportBinding == registration.TransportBinding)
+            .Select(registration => registration.ParticipantId).ToArray();
     }
         /// <summary>将参会身份加入会议。</summary>
         /// <param name="transport">传输会话。</param>
@@ -139,7 +138,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
                 throw new McpOperationException("connection_conflict");
             if (signedAdmission && inviterUserId is Guid inviter) p.AssignAgentInviter(inviter);
             p.Rejoin(); unitOfWork.RegisterEdit(p);
-            if (joiningMembership) eventBus.Publish(new ParticipantJoined(p, await participants.ListAsync(meeting.ID, token)));
+            if (joiningMembership) await changes.MembershipAsync(p, token);
             next.Activate(1, now, LeaseSeconds); unitOfWork.RegisterAdd(next);
             cursor.AssignConnection(next, now); unitOfWork.RegisterEdit(cursor);
             return (Connection: next, Participant: p);
@@ -319,7 +318,7 @@ public sealed class CurrentMcpSessionService(IMeetingRepository meetings, IMeeti
             p.Leave();
             c.DisconnectBinding(c.BindingVersion, "membership_left", time.GetUtcNow());
             unitOfWork.RegisterEdit(c); unitOfWork.RegisterEdit(p); unitOfWork.RegisterAdd(MeetingLeaveOperation.Create(p, operationId));
-            eventBus.Publish(new MembershipEnded(p, await participants.ListAsync(r.MeetingId, token), false));
+            await changes.MembershipAsync(p, token);
             return new MeetingMembershipDto(p.ID, "left", p.MembershipRevision);
         }, ct);
         using (tracker?.SuppressTerminationOffline(r.MeetingId, p.ID))

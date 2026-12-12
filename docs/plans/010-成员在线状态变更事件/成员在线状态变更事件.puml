@@ -1,30 +1,7 @@
 @startuml
-!pragma layout smetana
-skinparam classAttributeIconSize 0
-title 成员在线状态变更事件 · C# 类图
-hide empty members
-abstract class MeetingEvent <<abstract record>>
-interface "IEventHandler<TEvent>" as Handler
-class ParticipantPresenceChanged <<sealed record>> {
-  + ParticipantId: Guid
-  + IsOnline: bool
-}
-class ParticipantPresenceHandler <<sealed>>
-MeetingEvent <|-- ParticipantPresenceChanged
-Handler <|.. ParticipantPresenceHandler : TEvent = ParticipantPresenceChanged
-ParticipantPresenceHandler ..> ParticipantPresenceChanged : 处理
-note bottom of ParticipantPresenceHandler
-  以有效连接、断线宽限和租约确认在线状态，忽略过期连接迟报。
-  仅向有权查看名单者发 StateUpdate；保留身份、历史及待办。
-end note
-package "004 · 可复用出站事件" {
-  class UpdateParticipant <<出站事件>>
-}
-ParticipantPresenceHandler ..> UpdateParticipant : 按授权目标派生
-
-legend bottom
-  Web · 调整在线、离线分组
-  插件 · 更新面板连接状态；本人断线时恢复订阅
-  纯 MCP 会话 · 本人按租约恢复 next；他人状态变化不生成回复待办
-endlegend
+HumanAccountPresence -> MemberStateEvents : 人类连接变化
+Agent -> MemberStateEvents : 会话或租约变化
+MemberStateEvents -> SceneRosterNotifications : PublishAsync
+SceneRosterNotifications -> Web : membersChanged
+Web -> SceneEndpoints : 读取当前名单
 @enduml

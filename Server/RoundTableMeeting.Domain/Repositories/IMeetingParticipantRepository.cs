@@ -30,6 +30,18 @@ public interface IMeetingParticipantRepository
 	/// <returns>同一会议已存在该规范化名称时为 true。</returns>
 	Task<bool> IsNameTakenAsync(Guid meetingId, string normalizedDisplayName, CancellationToken cancellationToken = default(CancellationToken));
 
+    /// <summary>取得当前绑定在指定房间的成员记录。</summary>
+    /// <param name="meetingId">房间标识。</param>
+    /// <param name="participantId">参会成员标识。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>当前绑定的成员。</returns>
+    Task<MeetingParticipant> GetMemberAsync(Guid meetingId, Guid participantId, CancellationToken ct);
+
+    /// <summary>仅刷新现有插件的心跳，不触发会话控制指令。</summary>
+    /// <param name="member">已核对资格和模式的成员。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SaveHeartbeatAsync(MeetingParticipant member, CancellationToken ct);
+
 	/// <summary>列出指定会议的参会成员记录。</summary>
 	/// <param name="meetingId">会议标识。</param>
 	/// <param name="cancellationToken">用于取消本次操作的令牌。</param>
