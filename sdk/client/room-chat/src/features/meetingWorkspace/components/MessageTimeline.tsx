@@ -367,7 +367,7 @@ const MessageRow = memo(function MessageRow({ message, grouped, quoted, currentP
       {message.replyToMessageId && <ReplyQuote key={message.meetingId + message.replyToMessageId} meetingId={message.meetingId} id={message.replyToMessageId} loaded={quoted} onLocate={onLocate} />}
       {message.content && <div className={isCollapsed ? 'message-body-collapsible is-collapsed' : 'message-body-collapsible'}>
         <div ref={bodyHostRef} className="message-body-viewport">
-          <MessageBody diagrams content={message.content} mentions={message.mentions} />
+          <MessageBody diagrams cards messageId={message.messageId} content={message.content} mentions={message.mentions} />
         </div>
         {collapsible && <div className="message-collapse-bar">
           <button type="button" className="message-collapse-toggle" onClick={() => { if (!expanded) onBeforeExpand?.(); setExpanded(open => !open) }}>

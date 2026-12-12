@@ -28,7 +28,7 @@ internal static class SceneEndpoints
         chat.MapPost("/{action}", (Guid room, string action, JsonElement body, HttpContext http, SceneRuntime runtime, CancellationToken ct) =>
             Run(async () =>
             {
-                if (action is not ("send" or "historyPage" or "historyMessage" or "historyIndex" or "submissionResult"
+                if (action is not ("send" or "respond" or "response_changes" or "historyPage" or "historyMessage" or "historyIndex" or "submissionResult"
                     or "attachmentLimits" or "markConversationRead")) throw new BadHttpRequestException("未知聊天操作。",404);
                 var user = User(http);
                 var generation = await runtime.ChatGeneration(room,user,false,ct);

@@ -94,6 +94,14 @@ async function verifyPanelChat(owner,id,agent,privateId) {
     assert.ok(history.items.some(row=>row.id===dm.id))
     assert.ok(history.items.every(row=>row.id!==privateId))
     assert.ok((await agent.call('chat_history',{room:agent.room})).items.some(row=>row.id===dm.id))
+    const schema = listing.tools.find(t=>t.name==='chat_history').inputSchema.properties
+    for (const field of ['messageId','sequence','fromSequence','toSequence']) assert.ok(schema[field])
+    const position = history.items.find(row=>row.id===sent.id).sequence
+    for (const selector of [{messageId:sent.id},{sequence:position},{fromSequence:position,toSequence:position}]) {
+      const result = await call('chat_history',{room,...selector})
+      assert.deepEqual(result.items.map(m=>m.id),[sent.id])
+    }
+    assert.deepEqual((await call('chat_history',{room,messageId:privateId})).items,[])
     await call('meeting_leave',{bindingId:room})
   } finally {
     const exited = once(plugin,'exit')
@@ -178,6 +186,15 @@ try {
   const history = (await agentCall('chat_history',{})).items
   assert.ok(history.some(m=>m.id===pub.id))
   assert.ok(history.every(m=>m.id!==privateMessage.id))
+  const lookup = args=>agent.call('chat_history',{room:agent.room,...args})
+  assert.deepEqual((await lookup({messageId:privateMessage.id})).items,[])
+  assert.deepEqual((await lookup({messageId:randomUUID()})).items,[])
+  const otherRoom = await api(alice,'/api/meetings',{name:'隔离房间',sceneId:'meeting',creationRequestId:randomUUID()})
+  const outsider = await joinAgent(alice,otherRoom.meeting.meetingId,'旁听员')
+  assert.deepEqual((await outsider.call('chat_history',{room:outsider.room,messageId:pub.id})).items,[])
+  for (const args of [{sequence:0},{fromSequence:1},{toSequence:2},{fromSequence:2,toSequence:1},
+      {messageId:pub.id,sequence:1},{sequence:1,beforeSequence:3}])
+    await assert.rejects(lookup(args))
   const download = await agentCall('chat_download_attachment',{attachmentId:pub.attachments[0].attachmentId})
   const file = await fetch(download.url,{headers:{Authorization:'Bearer '+download.bearerToken}})
   assert.equal(file.status,200)
@@ -240,6 +257,86 @@ try {
   assert.equal((await direct('chat_send_private_message',privateInput)).id,dm.id)
   await assert.rejects(direct('chat_send_private_message',{...privateInput,content:'不同内容'}))
   await verifyPanelChat(alice,id,agent,dm.id)
+  const content = ['**方案对比**','~~~a2ui',JSON.stringify([{version:'1.0',createSurface:{
+    surfaceId:'proposal',catalogId:'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+    components:[{id:'root',component:'Card',child:'details'},
+      {id:'details',component:'Column',children:['title','divider','result']},
+      {id:'title',component:'Text',variant:'h2',text:'议题收敛'},
+      {id:'divider',component:'Divider'},
+      {id:'result',component:'Text',text:{'@path':'/decision'}}],
+    dataModel:{decision:'保留观点出处，确认后再分派任务。'}
+  }}]),'~~~'].join('\n')
+  const sent = await direct('chat_send_public_message',{clientSubmissionId:randomUUID(),content})
+  const card = a.locator('.message-a2ui .a2ui-card')
+  await expect(card).toContainText('保留观点出处')
+  await pages[0].reload()
+  await expect(card).toContainText('议题收敛',{timeout:15000})
+  const exact = await lookup({messageId:sent.id})
+  assert.equal(exact.items[0].content,content)
+  const last = exact.items[0].sequence
+  assert.equal((await lookup({sequence:last})).items[0].id,sent.id)
+  const range = {fromSequence:last-2,toSequence:last,limit:2}
+  const latest = await lookup(range)
+  assert.deepEqual(latest.items.map(m=>m.sequence),[last-1,last])
+  const older = await agentCall('chat_history',{...range,beforeSequence:latest.nextBeforeSequence})
+  assert.deepEqual(older.items.map(m=>m.sequence),[last-2])
+  assert.equal(older.hasMoreBefore,false)
+  const all = (await lookup({fromSequence:1,toSequence:last,limit:10})).items
+  assert.deepEqual(all.map(m=>m.sequence),Array.from({length:last},(_,i)=>i+1))
+  assert.ok(!all.some(m=>m.id===privateMessage.id))
+  const option = (id,text)=>[
+    {id,component:'Button',child:id+'Label',action:{event:{name:'respond',context:{blockId:'plan',value:id}}}},
+    {id:id+'Label',component:'Text',text}
+  ]
+  const ballot = ['~~~a2ui',JSON.stringify({version:'1.0',createSurface:{
+    surfaceId:'plan',catalogId:'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+    components:[{id:'root',component:'Card',child:'body'},
+      {id:'body',component:'Column',children:['question','options']},
+      {id:'question',component:'Text',variant:'h2',text:'先做哪一项？'},
+      {id:'options',component:'Row',children:['board','tasks']},
+      ...option('board','讨论白板'),...option('tasks','任务看板')]
+  }}),'~~~'].join('\n')
+  const poll = await direct('chat_send_public_message',{clientSubmissionId:randomUUID(),content:ballot})
+  const board = a.getByRole('button',{name:/讨论白板/})
+  const tasks = v.getByRole('button',{name:/任务看板/})
+  await Promise.all([board.click({timeout:12000}),tasks.click({timeout:12000})])
+  await expect(board).toHaveAttribute('aria-pressed','true')
+  await expect(tasks).toHaveAttribute('aria-pressed','true')
+  await expect(a.locator('.message-choice').last()).toContainText('1')
+  const snapshot = async()=> (await lookup({messageId:poll.id})).items[0]
+  assert.equal((await snapshot()).responses.length,2)
+  const beforeChanges = await agentCall('chat_response_changes',{})
+  assert.equal(beforeChanges.items.length,2)
+  const input = {messageId:poll.id,operationId:randomUUID(),blockId:'plan',value:'board',expectedRevision:0}
+  const respond = args=>agentCall('chat_respond',args)
+  const receipt = await respond(input)
+  assert.equal(receipt.accepted,true)
+  assert.deepEqual(await respond(input),receipt)
+  assert.equal((await respond({...input,operationId:randomUUID(),value:'tasks'})).accepted,false)
+  await assert.rejects(respond({...input,operationId:randomUUID(),value:'fake'}))
+  await assert.rejects(respond({...input,operationId:randomUUID(),participantId:agent.participantId}))
+  await assert.rejects(respond({...input,operationId:randomUUID(),messageId:privateMessage.id}))
+  await expect(board).toContainText('已选 · 2')
+  await pages[0].reload()
+  await expect(board).toContainText('已选 · 2',{timeout:15000})
+  const changes = await agentCall('chat_response_changes',{after:beforeChanges.nextCursor})
+  assert.deepEqual(changes.items.map(x=>x.messageId),[poll.id])
+  assert.equal((await snapshot()).content,ballot)
+  const directPoll = await direct('chat_send_private_message',{...privateInput,clientSubmissionId:randomUUID(),content:ballot})
+  await respond({...input,operationId:randomUUID(),messageId:directPoll.id})
+  const updated = await api(alice,base)
+  const prefix = base+'/meeting/'+updated.generation+'/'
+  assert.equal((await api(viewer,prefix+'chat_response_changes',{after:changes.nextCursor})).items.length,0)
+  await assert.rejects(api(viewer,prefix+'chat_respond',{...input,messageId:directPoll.id,operationId:randomUUID()}))
+  assert.equal((await api(bob,prefix+'chat_response_changes',{after:changes.nextCursor})).items.length,1)
+  await a.getByRole('button',{name:/任务看板/}).click()
+  await expect(board).toHaveAttribute('aria-pressed','false')
+  await expect(tasks).toContainText('已选 · 2')
+  const revised = (await snapshot()).responses
+  assert.equal(revised.length,3)
+  assert.equal(revised.filter(r=>r.revision===2 && r.value==='tasks').length,1)
+  console.log('PASS: response isolation, concurrent votes, retry, stale revision, live counts and cursor')
+  console.log('PASS: A2UI card reload, MCP history selectors, privacy, panel and interval pagination')
   console.log('PASS: real browser public chat, private access, cross-scene attachment, responsive drawer and unchanged game revision')
 } finally {
   for (const ctx of contexts) await ctx.close()

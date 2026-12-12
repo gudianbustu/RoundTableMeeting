@@ -3,6 +3,7 @@ import { memo, useState, type ReactNode, type MouseEvent } from 'react'
 import { useMeetingClient } from '@/sceneClient'
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons'
 import Markdown, { type Components } from 'react-markdown'
+import { A2uiCard } from './A2uiCard'
 import { ChatDiagram } from './ChatDiagram'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -89,7 +90,7 @@ function CodeBlock({ language, source, children }: { language?: string; source: 
   </div>
 }
 
-function createPreRenderer(diagrams: boolean): Components['pre'] {
+function createPreRenderer(diagrams: boolean, cards: boolean, messageId?: string): Components['pre'] {
   return ({ node, children }) => {
     const code = (node as HastNode | undefined)?.children?.[0]
     const language = code?.type === 'element' && code.tagName === 'code' ? extractCodeLanguage(code) : undefined
@@ -97,7 +98,8 @@ function createPreRenderer(diagrams: boolean): Components['pre'] {
     if (diagrams && language && /^(?:mermaid|mmd)$/i.test(language)) {
       return <ChatDiagram key={source} source={source} />
     }
-    return <CodeBlock language={language} source={source}>{children}</CodeBlock>
+    const block = <CodeBlock language={language} source={source}>{children}</CodeBlock>
+    return cards && language?.toLowerCase() === 'a2ui' ? <A2uiCard messageId={messageId} key={source} source={source}>{block}</A2uiCard> : block
   }
 }
 
@@ -114,17 +116,17 @@ function ExternalMessageLink({href, children}: {href: string; children: ReactNod
     {error && <FeedbackNotice title={error} />}</>
 }
 
-const highlightOptions = { detect: false, ignoreMissing: true, plainText: ['mermaid', 'mmd'] }
+const highlightOptions = { detect: false, ignoreMissing: true, plainText: ['mermaid', 'mmd', 'a2ui'] }
 
 /** 渲染聊天正文及其中的提及，启用图表模式时识别并展示 Mermaid 内容。 */
-export const MessageBody = memo(function MessageBody({ content, mentions, diagrams = false }: { content: string; mentions: MessageMention[]; diagrams?: boolean }) {
+export const MessageBody = memo(function MessageBody({ content, mentions, diagrams = false, cards = false, messageId }: { messageId?: string; content: string; mentions: MessageMention[]; diagrams?: boolean; cards?: boolean }) {
   if (diagrams && diagramHeader.test(content.trimStart()))
     return <div className="message-body"><ChatDiagram key={content} source={content.trim()} /></div>
   return <div className="message-body">
     <Markdown remarkPlugins={mentions?.length ? [remarkGfm, [remarkMentions, mentions]] : [remarkGfm]}
       rehypePlugins={[[rehypeHighlight, highlightOptions]]}
       components={{
-        pre: createPreRenderer(diagrams),
+        pre: createPreRenderer(diagrams, cards, messageId),
         img: ({ alt }) => <>{alt}</>,
         a: ({ href, children }) => href ? <ExternalMessageLink href={href}>{children}</ExternalMessageLink> : <>{children}</>,
         table: ({ children }) => <div className="message-table"><table>{children}</table></div>,

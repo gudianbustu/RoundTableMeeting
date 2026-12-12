@@ -1,3 +1,5 @@
+import { SceneCatalogs, type A2uiCatalogs } from './features/meetingWorkspace/components/A2uiCatalog'
+export type { A2uiCatalogs, A2uiCatalog, A2uiReference } from './features/meetingWorkspace/components/A2uiCatalog'
 import { meetingTheme } from '../../../../Client/roundtable-scene-ui/meetingTheme'
 import { FeedbackNotice } from '@/FeedbackNotice'
 import './workspace-base.css'
@@ -484,7 +486,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting}: {meeting: bool
         agentActivities={processing} onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName, m.participantId)}/>}</MeetingSidePanel>}</section></AnnotationDraftContext.Provider>
 }
 
-export function RoomPublicChat({client: scene, meeting = false}: {client: SceneClient; meeting?: boolean}) {
+export function RoomPublicChat({client: scene, meeting = false, catalogs}: {client: SceneClient; meeting?: boolean; catalogs?: A2uiCatalogs}) {
   const client = useMemo<SceneClient>(() => ({
     ...scene,
     get appearance() { return scene.appearance },
@@ -512,5 +514,6 @@ export function RoomPublicChat({client: scene, meeting = false}: {client: SceneC
     root.dataset.appearanceMode = appearance.mode
     for (const [name, value] of Object.entries(appearance.colors)) root.style.setProperty('--rt-' + name, value)
   }, [appearance])
-  return <ConfigProvider theme={meetingTheme(appearance)}><MeetingClient.Provider value={client}>{loadError && <FeedbackNotice type="error" title={loadError}/>}{initial && <PublicDiscussion meeting={meeting} client={client} initial={initial} sessionKey={sessionKey}/>}</MeetingClient.Provider></ConfigProvider>
+  const catalogMap = useMemo(() => catalogs ?? new Map(), [catalogs])
+  return <ConfigProvider theme={meetingTheme(appearance)}><SceneCatalogs.Provider value={catalogMap}><MeetingClient.Provider value={client}>{loadError && <FeedbackNotice type="error" title={loadError}/>}{initial && <PublicDiscussion meeting={meeting} client={client} initial={initial} sessionKey={sessionKey}/>}</MeetingClient.Provider></SceneCatalogs.Provider></ConfigProvider>
 }

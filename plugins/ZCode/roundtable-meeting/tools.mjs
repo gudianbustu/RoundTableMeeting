@@ -38,7 +38,9 @@ export const chatTools = [
   {name:'chat_send_private_message', description:'向一名在会成员发送私聊，用成员 ID 或唯一房间昵称指定对方。',
     inputSchema:{...sendSchema, properties:{...sendProperties, recipientParticipantId:uuid, recipientDisplayName:{type:'string'}},
       anyOf:[{required:['recipientParticipantId']},{required:['recipientDisplayName']}]}},
-  {name:'chat_history', description:'查看本成员可见的公屏和私聊历史。用 nextBeforeSequence 向前翻页。',
+  {name:'chat_history', description:'按 messageId、个人可见位序 sequence 或闭区间 fromSequence 和 toSequence 查询，三者选一。默认最近 5 条，每页最多 10 条。续页保留范围并将 nextBeforeSequence 传入 beforeSequence。',
     annotations:{readOnlyHint:true}, inputSchema:{type:'object', required:['room'], additionalProperties:false,
-      properties:{room,beforeSequence:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:10,default:5}}}}
+      properties:{room,messageId:uuid,sequence:{type:'integer',minimum:1},
+        fromSequence:{type:'integer',minimum:1},toSequence:{type:'integer',minimum:1},
+        beforeSequence:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:10,default:5}}}}
 ];

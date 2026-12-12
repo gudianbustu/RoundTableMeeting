@@ -19,7 +19,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         JsonSerializer.SerializeToElement(new { type = "object", properties = new {
             taskId = new { type = "string", format = "uuid" }, content = new { type = "string" }, attachmentIds = new { type = "array", items = new { type = "string", format = "uuid" }, uniqueItems = true }
         }, required = new[] { "taskId", "content" }, additionalProperties = false })),
-        SendTool(false), SendTool(true),
+        SendTool(false), SendTool(true), RespondTool, ChangesTool,
         new("upload_attachment", "取得上传票据。使用票据 POST 原始文件，响应中的 attachmentId 可随 reply 提交。",
             JsonSerializer.SerializeToElement(new { type = "object", properties = new { name = new { type = "string" }, uploadRequestId = new { type = "string", format = "uuid" } },
                 required = new[] { "name", "uploadRequestId" }, additionalProperties = false })),
@@ -41,8 +41,10 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 messageId = new { type = "string", format = "uuid" }, offsetBytes = new { type = "integer", minimum = 0 },
                 limitBytes = new { type = "integer", minimum = 4, maximum = 65536 } },
                 required = new[] { "messageId" }, additionalProperties = false })),
-        new("history", "分页查看本成员有权阅读的会议消息。默认最近 5 条，每页最多 10 条；用 nextBeforeSequence 继续向前翻页。",
+        new("history", "按 messageId、个人可见位序 sequence 或闭区间 fromSequence 和 toSequence 查询，三者选一。默认最近 5 条，每页最多 10 条。续页保留范围并将 nextBeforeSequence 传入 beforeSequence。",
             JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+                messageId = new { type = "string", format = "uuid" }, sequence = new { type = "integer", minimum = 1 },
+                fromSequence = new { type = "integer", minimum = 1 }, toSequence = new { type = "integer", minimum = 1 },
                 beforeSequence = new { type = "integer", minimum = 1 }, limit = new { type = "integer", minimum = 1, maximum = 10 }
             }, additionalProperties = false })),
         new("skip", "跳过发给自己的可选接话待办。", JsonSerializer.SerializeToElement(new {
@@ -112,6 +114,8 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             var saved = visible.SingleOrDefault(m => m.AuthorParticipantId == context.Actor && m.ClientSubmissionId == submissionId);
             return new { message = saved == null ? null : Present(db, saved, visible.LongCount(m => m.Sequence <= saved.Sequence)) };
         }
+        if (action == "respond") return Respond(db, context, input, sendRule);
+        if (action == "response_changes") return ResponseChanges(db, context, input);
         if (action == "historyIndex") return HistoryIndex(db, context, input);
         if (action == "historyMessage")
         {
@@ -436,6 +440,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
     private static object Present(MeetingSceneDbContext db, MeetingMessage m, long sequence) => new {
         mentions = db.MessageMentions.AsNoTracking().Where(row => row.MessageId == m.ID).OrderBy(row => row.StartOffset)
             .Select(row => new { participantId = row.TargetParticipantId, displayName = row.TargetDisplayName, row.StartOffset, row.Length, row.IsGroup }).ToArray(),
+        responses = Responses(db, m.ID),
         attachments = Attached(db,m.ID).Select(Describe).ToArray(), id = m.ID, sequence, visibility = m.Visibility, recipient = m.RecipientParticipantId, content = m.Content, originalTextAttachmentId = m.OriginalTextAttachmentId,
         createdAt = m.CreatedAtUtc, authorKind = m.AuthorKind.ToString().ToLowerInvariant(), authorDisplayName = m.AuthorDisplayName, authorParticipantId = m.AuthorParticipantId, replyToMessageId = m.ReplyToMessageId };
 
@@ -469,12 +474,13 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 ? SceneReminder.Create(x.e.Id, x.e.Room, x.e.Generation, [x.e.Recipient!.Value], "room.chat.mentioned", JsonSerializer.SerializeToElement(new { }))
                 : new SceneWebEvent(x.e.Id, x.e.Room, x.e.Generation,
                     x.m.Visibility == "private" ? [x.m.AuthorParticipantId!.Value, x.m.RecipientParticipantId!.Value] : null,
-                    "message.appended", JsonSerializer.SerializeToElement(new { id = x.m.ID, content = x.m.Content }))).ToArray();
+                    "message.appended", JsonSerializer.SerializeToElement(new { id = x.m.ID, content = x.m.Content }))).Concat(ResponseEvents(db)).ToArray();
     }
 
     public void Acknowledge(Guid eventId)
     {
         using var db = database.Open();
+        if (db.Set<MessageResponse>().Where(r => r.ChangeId == eventId).ExecuteUpdate(s => s.SetProperty(r => r.Delivered, true)) > 0) return;
         if (db.Set<MeetingWelcome>().Where(w => w.Id == eventId).ExecuteDelete() > 0) return;
         db.Set<MeetingDispatch>().Where(e => e.Id == eventId).ExecuteUpdate(s => s.SetProperty(e => e.HandedOff, true));
     }
@@ -493,6 +499,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         if (notice.Kind != "roomDeleted") return;
         using var db = database.Open();
         using var transaction = db.Database.BeginTransaction();
+        db.Set<MessageResponse>().Where(r => r.Room == notice.Room).ExecuteDelete();
         db.Set<MeetingWelcome>().Where(w => w.Room == notice.Room).ExecuteDelete();
         db.Set<MeetingDispatch>().Where(e => e.Room == notice.Room).ExecuteDelete();
         db.Set<MeetingDiscussionChange>().Where(c => c.MeetingId == notice.Room).ExecuteDelete();

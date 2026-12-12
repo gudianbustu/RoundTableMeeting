@@ -105,7 +105,7 @@ export function MeetingDocumentReader({ client, target, expanded, onExpand, onCl
   const title = target.kind === 'message' ? target.message.author.displayName : target.file.name
   const date = target.kind === 'message' ? target.message.createdAt : target.createdAt
   const content = target.kind === 'message'
-    ? <MessageBody diagrams content={target.message.content} mentions={target.message.mentions}/>
+    ? <MessageBody diagrams cards messageId={target.message.messageId} content={target.message.content} mentions={target.message.mentions}/>
     : loaded?.url ? <TextAttachmentPreview markdown url={loaded.url} sizeBytes={target.file.sizeBytes}/>
     : loaded?.error ? <FeedbackNotice type="error" title={loaded.error}/> : <Spin/>
   const document = <article><header><strong>{title}</strong>{date && <time dateTime={date.toISOString()}>

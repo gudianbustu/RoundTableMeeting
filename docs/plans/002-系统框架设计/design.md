@@ -389,3 +389,90 @@ Kiota 版本通过仓库内的 .NET Tool Manifest 固定。重新生成客户端
 房间、发送者与提交标识共同确定一次发送，相同参数重试返回原消息，冲突参数拒绝。每次查询、预览和下载都核验所属消息权限，文件标识本身不授予访问权。房间删除时清理双方会话、公屏及聊天附件。退出和重入按房间生命周期处理。
 
 发送与投递分别选择场景策略，详见[场景发送与投递规则](../004-EventBus事件总线/design.md#room-public-delivery)。已有房间切换到核心聊天后从空历史开始，原会议的公屏、私聊、附件与引用不导入。
+
+### 方案卡、成员表态与历史定位
+
+公共聊天前端只对已发送的消息正文识别 a2ui 围栏。采用 [A2UI v1.0](https://a2ui.org/guides/agent-integration/) 的部分组件，消息内自带 createSurface、基本目录、组件及所需数据。每个 Surface 独立解析 root、Card、Column、Row、Text、Divider，文字支持字面值及 @path。未知目录、不可解析引用、循环和不支持的交互退回代码块。Button 仅接受以 Text 为子组件的 respond 选项。服务端保存原文，提交时只核对围栏 JSON 中声明的通用事件和选项，不解释组件布局。
+
+chat_history 先按房间和成员过滤可见记录。messageId 和 sequence 分别精确定位，找不到可见记录时统一返回空列表。fromSequence、toSequence 成对指定闭区间。区间内从末尾分页，每页正序显示，续读时保留区间并把 nextBeforeSequence 传回 beforeSequence。精确查询、区间查询和普通分页互斥，沿用已有页大小规则。
+
+同一消息中 blockId 相同的按钮组成单选组，每个成员可独立改选。响应沿用原消息可见范围，私聊结果仅双方可查。表态不执行白板决议、认领或验收等会议插件业务。
+
+以下内容可以直接粘贴到聊天输入框，连同 a2ui 围栏一起发送。
+
+````markdown
+```a2ui
+{
+  "version": "1.0",
+  "createSurface": {
+    "surfaceId": "proposal",
+    "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+    "components": [
+      {"id":"root","component":"Card","child":"body"},
+      {"id":"body","component":"Column","children":["heading","summary"]},
+      {"id":"heading","component":"Text","variant":"h2","text":"议题收敛"},
+      {"id":"summary","component":"Text","text":{"@path":"/decision"}}
+    ],
+    "dataModel": {"decision":"保留观点出处，确认后再分派任务。"}
+  }
+}
+```
+````
+
+以下示例可直接发送，成员可以选择一项，也可以改选。
+
+````markdown
+```a2ui
+{
+  "version": "1.0",
+  "createSurface": {
+    "surfaceId": "plan",
+    "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+    "components": [
+      {"id":"root","component":"Card","child":"body"},
+      {"id":"body","component":"Column","children":["question","options"]},
+      {"id":"question","component":"Text","variant":"h2","text":"先做哪一项？"},
+      {"id":"options","component":"Row","children":["board","tasks"]},
+      {"id":"board","component":"Button","child":"boardLabel","action":{"event":{"name":"respond","context":{"blockId":"plan","value":"board"}}}},
+      {"id":"boardLabel","component":"Text","text":"讨论白板"},
+      {"id":"tasks","component":"Button","child":"tasksLabel","action":{"event":{"name":"respond","context":{"blockId":"plan","value":"tasks"}}}},
+      {"id":"tasksLabel","component":"Text","text":"任务看板"}
+    ]
+  }
+}
+```
+````
+
+#### 场景组件与操作
+
+场景向 RoomPublicChat 传入 catalogs。两层 Map 依次以目录 ID 和组件名为键。目录在本地匹配，不联网下载。基本目录保留给公共组件。插件可直接指定 createSurface.catalogId，也可在基本目录的布局内用 @catalogId 指定自定义叶节点。以下示例使用演示目录，只有注册该组件的场景能显示操作。
+
+```json
+{
+  "id": "ref",
+  "@catalogId": "urn:example:issues",
+  "component": "Issue",
+  "reference": "I7",
+  "snapshot": "议题 I7 · 先做哪一项？",
+  "action": {"event": {"name": "inspect"}}
+}
+```
+
+```tsx
+const catalogs: A2uiCatalogs = new Map([
+  ['urn:example:issues', new Map([
+    ['Issue', {
+      View: IssueView,
+      actions: new Map([['inspect', {
+        label: '查看议题',
+        run: async ({messageId, reference}) => {
+          await openIssue(messageId, reference)
+          return '已打开议题'
+        }
+      }]])
+    }]
+  ])]
+])
+```
+
+View 展示引用，动作由插件提供文案和处理函数。两者只接收 messageId、surfaceId、componentId、reference 和 snapshot。引用与快照均来自消息，不能作为授权凭证。插件需按当前成员核验可见性、消息绑定和操作权限，写入时处理版本与重试。未注册组件、未注册动作或渲染失败时显示只读快照。缺少引用、缺少快照或夹带额外动作参数时显示源码。respond 保留给通用表态。

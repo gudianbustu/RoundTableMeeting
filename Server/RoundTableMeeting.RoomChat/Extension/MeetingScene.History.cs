@@ -41,18 +41,32 @@ public sealed partial class MeetingScene
         if (input.TryGetProperty("limit", out var size) &&
             (size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out limit) || limit is < 1 or > 10))
             throw new ArgumentException("每页可读取 1 到 10 条消息。");
-        long? before = null;
-        if (input.TryGetProperty("beforeSequence", out var cursor))
+        long? Position(string name)
         {
-            if (cursor.ValueKind != JsonValueKind.Number || !cursor.TryGetInt64(out var sequence) || sequence < 1)
-                throw new ArgumentException("无效的历史消息序号。");
-            before = sequence;
+            if (!input.TryGetProperty(name, out var value)) return null;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) && n > 0) return n;
+            throw new ArgumentException($"无效的历史消息位序 {name}。");
         }
+
+        var before = Position("beforeSequence");
+        var sequence = Position("sequence");
+        var from = Position("fromSequence");
+        var to = Position("toSequence");
+        var messageId = ReadHistoryId(input, "messageId");
+        if (from.HasValue != to.HasValue || from > to)
+            throw new ArgumentException("请同时指定 fromSequence 和 toSequence，起点不能大于终点。");
+        if ((messageId.HasValue && sequence.HasValue) ||
+            ((messageId.HasValue || sequence.HasValue) && (before.HasValue || from.HasValue)))
+            throw new ArgumentException("消息 ID、单条位序和分页范围不能混用。");
 
         var visible = Visible(db, context).AsNoTracking();
         var rows = visible.Select(message => new {
             Message = message, Sequence = visible.LongCount(previous => previous.Sequence <= message.Sequence)
         });
+        // Rank against the full visible history, never against a filtered page or another member's positions.
+        if (messageId.HasValue) rows = rows.Where(row => row.Message.ID == messageId.Value);
+        if (sequence.HasValue) rows = rows.Where(row => row.Sequence == sequence.Value);
+        if (from.HasValue && to.HasValue) rows = rows.Where(row => row.Sequence >= from.Value && row.Sequence <= to.Value);
         if (before.HasValue) rows = rows.Where(row => row.Sequence < before.Value);
         var page = rows.OrderByDescending(row => row.Message.Sequence).Take(limit + 1).ToList();
         bool hasMoreBefore = page.Count > limit;

@@ -17,6 +17,29 @@ namespace RoundTableMeeting.RoomChat.Repository.Sqlite.Database.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("RoundTableMeeting.RoomChat.Repository.Sqlite.Database.MessageResponse", b =>
+                {
+                    b.Property<long>("Position").ValueGeneratedOnAdd().HasColumnType("INTEGER");
+                    b.Property<Guid>("Actor").HasColumnType("TEXT");
+                    b.Property<string>("BlockId").IsRequired().HasColumnType("TEXT");
+                    b.Property<Guid>("ChangeId").HasColumnType("TEXT");
+                    b.Property<bool>("Delivered").HasColumnType("INTEGER");
+                    b.Property<Guid>("Generation").HasColumnType("TEXT");
+                    b.Property<Guid>("MessageId").HasColumnType("TEXT");
+                    b.Property<Guid>("OperationId").HasColumnType("TEXT");
+                    b.Property<long>("Revision").HasColumnType("INTEGER");
+                    b.Property<Guid>("Room").HasColumnType("TEXT");
+                    b.Property<string>("Value").IsRequired().HasColumnType("TEXT");
+
+                    b.HasKey("Position");
+                    b.HasIndex("ChangeId").IsUnique();
+                    b.HasIndex("Delivered");
+                    b.HasIndex("Room", "Position");
+                    b.HasIndex("Room", "Actor", "OperationId").IsUnique();
+                    b.HasIndex("MessageId", "BlockId", "Actor", "Revision").IsUnique();
+                    b.ToTable("MessageResponses", (string)null);
+                });
+
             modelBuilder.Entity("RoundTableMeeting.RoomChat.Domain.Entities.MeetingAttachment", b =>
                 {
                     b.Property<Guid>("ID")

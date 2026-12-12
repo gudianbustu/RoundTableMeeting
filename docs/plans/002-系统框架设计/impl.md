@@ -319,3 +319,12 @@ node extensions/test/tests/installed.mjs Server/RoundTableMeeting/bin/Debug/net1
 | 5. 五子棋与跨场景联调 | 在共用抽屉挂载同一个公屏组件，保留顶部成员与标题栏对话两个入口，接入场景的公屏发送限制与对手通知。 | 真实 Web 和 MCP 在默认会议、五子棋间往返，公屏文字与附件接续可用，私聊隔离且聊天不推进棋局。见[五子棋计划](../101-五子棋/impl.md)。 |
 
 前两阶段完成后冻结房间聊天接口、消息标识与策略输入输出，供组件和两个场景接入。切换后从核心聊天库开始记录。原会议库中的公屏、私聊、附件和引用不导入，账号和房间继续沿用。
+
+### 方案卡与历史查询实施计划
+
+1. 在公共聊天组件解析 a2ui 代码块，仅渲染支持的本地组件和 respond 按钮。发送与存储沿用消息正文。同步宿主配色，保留原文复制入口。
+2. 在房间聊天服务统一处理消息 ID、可见位序、闭区间与续页。同步场景工具声明、原生 MCP 和面板的工具参数。精确查询不会标记已读。
+3. 通过场景工具 chat_respond 提交 messageId、blockId、value、operationId 和 expectedRevision。身份取自当前会话。初始版本为 0，重试复用同一个 operationId。版本冲突时读取最新记录，交由本人再次选择。
+4. 在聊天库的 MessageResponses 表中追加响应，查询历史时按消息、交互块、成员返回最新 responses。Web 端收到 message.responded 后按 ID 重读。Agent 用 chat_response_changes 获取可见变更，续查时将 nextCursor 传给 after，再用 chat_history 定位原消息。
+5. 重新构建使用公共组件的场景，在隔离宿主验证实际嵌入和刷新。
+6. 每个 RoomPublicChat 实例独立提供场景组件目录。A2uiCatalog 隔离插件渲染错误，显式点击才调用注册的处理函数。组件不从消息加载脚本或推断接口名。

@@ -102,7 +102,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
     {
         // Serialize the scene check and invocation against a concurrent room switch.
         using var tx = await db.Database.BeginTransactionAsync(ct);
-        var readChat = action is "chat_history" or "chat_historyPage" or "chat_historyMessage" or "chat_historyIndex"
+        var readChat = action is "chat_response_changes" or "chat_history" or "chat_historyPage" or "chat_historyMessage" or "chat_historyIndex"
             or "chat_read_message_text" or "chat_download_attachment" or "chat_attachmentLimits";
         var (extension,context,_) = await Resolve(room,identity,agent,id,generation,ct, readChat);
         if (agent && input.ValueKind != JsonValueKind.Object)

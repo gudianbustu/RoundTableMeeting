@@ -137,13 +137,18 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <summary>分页读取当前身份可见的公屏及私聊历史。用 nextBeforeSequence 向前翻页。</summary>
     /// <param name="room">入会取得的房间绑定。</param>
     /// <param name="ct">取消令牌。</param>
+    /// <param name="messageId">可见消息的标识。</param>
+    /// <param name="sequence">当前成员的可见消息位序，从 1 开始。</param>
+    /// <param name="fromSequence">闭区间起点，和 toSequence 一起使用。</param>
+    /// <param name="toSequence">闭区间终点。</param>
     /// <param name="beforeSequence">上一页返回的 nextBeforeSequence。</param>
     /// <param name="limit">每页消息数，默认 5，最多 10。</param>
     /// <returns>核心聊天操作结果。</returns>
     [McpServerTool(Name = "chat_history", ReadOnly = true)]
-    [Description("分页读取当前身份可见的公屏及私聊历史。用 nextBeforeSequence 向前翻页。")]
-    public Task<object> ChatHistory(string room, CancellationToken ct, long? beforeSequence = null, int? limit = null) =>
-        RouteChat(room, "chat_history", JsonSerializer.SerializeToElement(new { beforeSequence, limit }, ChatArguments), ct);
+    [Description("按 messageId、个人可见位序 sequence 或闭区间 fromSequence 和 toSequence 查询，三者选一。默认最近 5 条，每页最多 10 条。续页保留范围并将 nextBeforeSequence 传入 beforeSequence。")]
+    public Task<object> ChatHistory(string room, CancellationToken ct, long? beforeSequence = null, int? limit = null,
+        Guid? messageId = null, long? sequence = null, long? fromSequence = null, long? toSequence = null) =>
+        RouteChat(room, "chat_history", JsonSerializer.SerializeToElement(new { beforeSequence, limit, messageId, sequence, fromSequence, toSequence }, ChatArguments), ct);
 
     /// <summary>确认当前身份已处理指定事件。</summary>
     /// <param name="room">参会句柄。</param>
