@@ -444,7 +444,9 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
   }
   return <>
     {meeting.currentParticipant?.isCreator && status && selectorSlot && createPortal(<Select aria-label="切换场景" value={status.id ?? undefined} placeholder={status.scenes.length ? '选择场景' : '暂无场景'} disabled={saving || !status.scenes.length}
-      className="workspace-scene-selector" onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
+      className="workspace-scene-selector" classNames={{ popup: { root: 'workspace-scene-options' } }}
+      styles={{ content: { opacity: 1 } }}
+      onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
     {error && <FeedbackNotice type="error" title={error} />}
     {!error && !status && !displayed && <SceneLoadingIndicator label="正在获取场景" />}
     {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} onLeaveMeeting={onLeaveMeeting} base={base} id={displayed.id} generation={displayed.generation} context={context} />}

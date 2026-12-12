@@ -139,6 +139,15 @@
 .workspace-member-tools, .workspace-members-toggle, .workspace-member-faces { display: flex; align-items: center; }
 .workspace-scene-slot:empty { display: none; }
 .workspace-scene-selector { width: clamp(76px, 14vw, 160px); }
+.workspace-scene-selector.ant-select-disabled .ant-select-content,
+.workspace-scene-selector .ant-select-suffix { color: var(--rt-secondary); }
+.workspace-scene-options.ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background: var(--rt-subtle);
+}
+.workspace-scene-options.ant-select-dropdown .ant-select-item-option.ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background: var(--rt-primary);
+  color: var(--rt-surface);
+}
 .workspace-member-tools { flex-shrink: 0; gap: 9px; padding: 8px; background: var(--rt-subtle); border-radius: 9px; }
 .workspace-member-tools > .ant-btn { height: 42px; padding-inline: 18px; font-weight: 650; }
 .workspace-members-toggle { gap: 7px; padding: 2px; border: 0; background: transparent; color: var(--rt-text); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
