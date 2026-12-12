@@ -12,6 +12,7 @@ if (Test-Path $sdk) { dotnet pack $sdk -c Release -o $SdkPackages }
 $hash = (Get-FileHash (Join-Path $SdkPackages 'RoundTableMeeting.Scene.Sdk.0.1.0.nupkg')).Hash
 $restore = Join-Path $SdkPackages "restore/$hash"
 if ($Test) {
+    node --test (Join-Path $PSScriptRoot 'tests/hints.test.mjs')
     dotnet test (Join-Path $PSScriptRoot 'server/Doudizhu.Tests') -c $Configuration "-p:RestorePackagesPath=$restore" "-p:RestoreAdditionalProjectSources=$SdkPackages"
 }
 $runtimeArguments = @()

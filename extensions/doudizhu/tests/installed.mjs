@@ -48,6 +48,45 @@ async function ai(owner, roomId, name) {
   const {room,participantId} = await call('attend',{link:site+'/agent/invite?t='+invite.signedTicket})
   return { room, participantId, call }
 }
+async function verifyHints(contexts, path, read, roomId) {
+  let state = await read(contexts[0])
+  async function act(seat, name, fields = {}) {
+    state = await api(contexts[seat],path+name,{expectedRevision:state.revision,operationId:randomUUID(),...fields})
+  }
+  await act(0,'reset')
+  for (const seat of [0,1,2]) await act(seat,'seat',{seat})
+  await act(0,'start')
+  // 至少有一张 3 在底牌之外，选持有它的玩家领出，确保下家有多种选择。
+  const hands = await Promise.all(contexts.map(async ctx=>(await read(ctx)).hand))
+  const leader = hands.findIndex(hand=>hand.some(id=>id<4))
+  while (state.turn !== leader) await act(state.turn,'bid',{points:0})
+  await act(leader,'bid',{points:3})
+  await act(leader,'play_cards',{cards:[hands[leader].find(id=>id<4)]})
+  const hand = hands[state.turn]
+  const rank = id=>id<52 ? Math.floor(id/4) : id-39
+  const ranks = [...new Set(hand.map(rank))].filter(r=>r>0).sort((a,b)=>a-b)
+  const page = await contexts[state.turn].newPage()
+  await page.setViewportSize({width:375,height:667})
+  await page.goto(site+'/meetings/'+roomId)
+  const desk = page.frameLocator('iframe').last()
+  const hint = desk.getByRole('button',{name:'提示',exact:true})
+  const picked = desk.locator('.hand button[aria-pressed=true]')
+  for (const r of ranks.slice(0,2)) {
+    await hint.click()
+    await expect(picked).toHaveCount(1)
+    const index = await picked.evaluate(b=>[...b.closest('.hand').querySelectorAll('button')].indexOf(b))
+    assert.equal(rank(hand[index]),r)
+  }
+  await desk.getByRole('button',{name:'重选'}).click()
+  await expect(picked).toHaveCount(0)
+  await hint.click()
+  assert.equal((await read(contexts[0])).revision,state.revision)
+  await desk.getByRole('button',{name:'出牌',exact:true}).click()
+  await expect.poll(async()=> (await read(contexts[0])).last.shape.rank).toBe(ranks[0])
+  await expect(hint).toHaveCount(0)
+  await page.close()
+  console.log('Follow hints and manual confirmation passed')
+}
 async function startHost() {
   host = spawn('dotnet',[join(output,'RoundTableMeeting.dll'),'--urls',site],{cwd:output,windowsHide:true,stdio:'ignore',env:{
     ...process.env,ASPNETCORE_ENVIRONMENT:'Development',Database__ConnectionString:'Data Source='+join(dir,'test.db'),
@@ -121,6 +160,15 @@ try {
     assert.equal(observer.phase,'bidding')
     assert.deepEqual(observer.hand,[])
     assert.deepEqual(observer.kitty,[])
+    const spectator = await other.newPage()
+    await spectator.setViewportSize({width:375,height:667})
+    await spectator.goto(site+'/meetings/'+roomId)
+    const view = spectator.frameLocator('iframe').last()
+    await expect(view.locator('.ddz-identity')).toHaveText('观战中')
+    await expect(view.locator('.ddz-seat')).toHaveCount(3)
+    await expect(view.locator('.ddz-kitty .ddz-back')).toHaveCount(3)
+    await expect(view.locator('.hand,.ddz-actions')).toHaveCount(0)
+    await expect(view.locator('.ddz-counter dd')).toHaveCount(15)
     let s = await read(viewer)
     let chatted = false
     let opener, chatResponder
@@ -185,9 +233,27 @@ try {
         await bot.call('acknowledge_event',{room:bot.room,eventId:event.eventId})
       } else if (name === 'play_cards' && !chatted) {
         const first = desk.locator('.hand button').first()
-        await first.click()
+        await expect(desk.locator('.hand button')).toHaveCount(20)
+        await expect(desk.getByRole('button',{name:'提示',exact:true})).toHaveCount(0)
+        await page.setViewportSize({width:375,height:667})
         const picked = desk.locator('.hand [aria-pressed=true]')
+        const fits = () => desk.locator('.hand').evaluate(el =>
+          el.getBoundingClientRect().bottom <= innerHeight && document.body.scrollWidth <= innerWidth)
+        await expect.poll(fits).toBe(true)
+        const from = await first.boundingBox(), to = await desk.locator('.hand button').nth(2).boundingBox()
+        await page.mouse.move(from.x+from.width/2,from.y+from.height/2)
+        await page.mouse.down()
+        await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:6})
+        await page.mouse.up()
+        await expect(picked).toHaveCount(3)
+        await desk.getByRole('button',{name:'重选'}).click()
+        await expect(picked).toHaveCount(0)
+        await first.click()
         await expect(picked).toHaveCount(1)
+        await desk.getByRole('button',{name:'记牌器'}).click()
+        await expect(desk.locator('.ddz-counter')).toBeVisible()
+        await expect.poll(() => desk.locator('.ddz-counter').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
+        await page.setViewportSize({width:1280,height:720})
         await desk.getByRole('button',{name:/^对话/}).click()
         await desk.getByPlaceholder('发到公开讨论…').fill('不出')
         await desk.getByRole('button',{name:'发送',exact:true}).click()
@@ -196,6 +262,12 @@ try {
         assert.equal((await read(viewer)).revision,s.revision)
         await desk.getByRole('button',{name:'出牌',exact:true}).click()
         await expect.poll(async()=> (await read(viewer)).revision).toBe(s.revision+1)
+        await expect(view.locator('.ddz-played .ddz-card')).toHaveCount(1)
+        await spectator.reload()
+        await expect(view.locator('.ddz-played .ddz-card')).toHaveCount(1)
+        await expect(view.locator('.hand,.ddz-actions')).toHaveCount(0)
+        assert.equal(await view.locator('.ddz-counter dd').evaluateAll(cells =>
+          cells.reduce((total,cell) => total + Number(cell.textContent),0)),53)
         chatted = true
       } else await api(owner,path+name,input)
       if (name === 'play_cards') {
@@ -213,7 +285,10 @@ try {
       assert.deepEqual(heardReply,others(chatResponder))
     }
     await expect(desk.locator('.ddz-center')).toContainText('地主胜')
+    await expect(view.locator('.ddz-center')).toContainText('地主胜')
+    await spectator.close()
     await page.close()
+    if (mixed) await verifyHints(contexts,path,read,roomId)
     await api(owner,base,{id:'meeting'},'PUT')
     await assert.rejects(bots[0].action('read',{}))
     const tools = await bots[0].call('scene_tools',{room:bots[0].room})
