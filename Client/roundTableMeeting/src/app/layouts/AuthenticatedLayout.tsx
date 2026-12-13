@@ -36,7 +36,7 @@ export function AuthenticatedLayout() {
       {pathname.startsWith('/meetings/') && <div ref={setTopbar} id="workspace-topbar-content" />}
       {pathname === '/' && <SourceRepositoryLink />}
       {pathname.replace(/\/$/, '') === '/admin/avatars' ? <Link to="/settings/profile">返回个人设置 ›</Link> :
-        ['/settings/profile', '/users'].includes(pathname.replace(/\/$/, '')) ? <Link to={returnTo}>返回</Link> : <CurrentUserBar />}
+        ['/settings/profile', '/users', '/market'].includes(pathname.replace(/\/$/, '')) ? <Link to={returnTo}>返回</Link> : <CurrentUserBar />}
     </header>
     <Outlet context={{ navigation, topbar }} />
   </main>

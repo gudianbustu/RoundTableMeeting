@@ -22,6 +22,7 @@ function WelcomePage() {
 export const router = createBrowserRouter([
   { path: '/welcome', element: <WelcomePage /> },
   { path: '/plugins', element: <PluginsPage /> },
+  { path: '/community', lazy: async () => ({ Component: (await import('@/features/market/CommunityPage')).CommunityPage }) },
   { path: '/register', element: <LoginPage registration /> },
   { path: '/login', element: <LoginPage /> },
   {
@@ -33,7 +34,13 @@ export const router = createBrowserRouter([
   },
   {
     element: <AuthGate />,
-    children: [{ element: <AuthenticatedLayout />, children: [{ path: '/', element: <MeetingWorkspacePage /> }, { path: '/meetings/:meetingId', element: <MeetingWorkspacePage /> }, { path: '/settings/profile', element: <PersonalSettingsPage /> }, { element: <AdminGate />, children: [{ path: '/users', element: <UserManagementPage /> }, { path: '/admin/avatars', element: <AvatarLibraryPage /> }] }] }],
+    children: [{ element: <AuthenticatedLayout />, children: [
+      { path: '/', element: <MeetingWorkspacePage /> },
+      { path: '/meetings/:meetingId', element: <MeetingWorkspacePage /> },
+      { path: '/settings/profile', element: <PersonalSettingsPage /> },
+      { path: '/market', lazy: async () => ({ Component: (await import('@/features/market/MarketPage')).MarketPage }) },
+      { element: <AdminGate />, children: [{ path: '/users', element: <UserManagementPage /> }, { path: '/admin/avatars', element: <AvatarLibraryPage /> }] },
+    ] }],
   },
   { path: '*', element: <NotFoundPage /> },
 ])

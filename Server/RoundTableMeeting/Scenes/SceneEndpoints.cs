@@ -10,6 +10,26 @@ internal static class SceneEndpoints
 {
     internal static void MapScenes(this WebApplication app)
     {
+        var site = app.Services.GetRequiredService<SceneCatalog>();
+        app.Use(async (http, next) =>
+        {
+            var path = http.Request.Path;
+            if (!path.StartsWithSegments("/api/rooms") && !path.StartsWithSegments("/api/scenes")
+                && !path.StartsWithSegments("/api/meetings") && !path.StartsWithSegments("/api/scene-transfer"))
+            {
+                await next();
+                return;
+            }
+            using var lease = await site.Traffic.EnterAsync(http.RequestAborted);
+            if (path.StartsWithSegments("/api/rooms") && http.Request.RouteValues["id"] is string id
+                && site.Entries.TryGetValue(id, out var active) && active.Extension is Market.Worker.IWorkerStatus &&
+                http.Request.Headers["X-Scene-Version"] != active.Version)
+            {
+                await Results.Problem("场景版本已更新，请重新加载。", statusCode: 409).ExecuteAsync(http);
+                return;
+            }
+            await next();
+        });
         SceneTransferTickets.Map(app);
         app.MapHub<SceneWebHub>("/hubs/scene-events", options => options.CloseOnAuthenticationExpiration = true)
             .RequireAuthorization()

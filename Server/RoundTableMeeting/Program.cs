@@ -1,4 +1,5 @@
 using RoundTableMeeting.Scenes;
+using RoundTableMeeting.Market;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,6 +16,12 @@ using RoundTableMeeting.OpenApi;
 using RoundTableMeeting.RealtimeChat;
 using Serilog;
 using Serilog.Context;
+
+if (args.FirstOrDefault() == "--scene-worker")
+{
+    Environment.ExitCode = RoundTableMeeting.Market.Worker.SceneWorker.Run(args);
+    return;
+}
 
 Activity.DefaultIdFormat = ActivityIdFormat.W3C;
 Activity.ForceDefaultIdFormat = true;
@@ -62,6 +69,7 @@ try
 
     builder.Services.AddSingleton(sp => new SceneCatalog(Path.Combine(AppContext.BaseDirectory, "extensions"), sp.GetRequiredService<ILogger<SceneCatalog>>(),
         Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(builder.Configuration["Database:ConnectionString"]).DataSource, AppContext.BaseDirectory) + ".chat"));
+    builder.Services.AddMarket();
     builder.Services.AddSingleton<SceneRoomChanges>();
     builder.Services.AddSingleton<RoundTableMeeting.Domain.Repositories.IRoomChangeListener>(sp => sp.GetRequiredService<SceneRoomChanges>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SceneRoomChanges>());
@@ -81,6 +89,7 @@ try
     using (var scope = app.Services.CreateScope())
     {
         await scope.ServiceProvider.GetRequiredService<IDatabaseInitializer>().InitializeAsync();
+        await scope.ServiceProvider.GetRequiredService<MarketStartup>().StartAsync(app.Lifetime);
         await scope.ServiceProvider.GetRequiredService<RoundTableMeeting.Avatars.PublicAvatarLibrary>().InitializeAsync();
         var authenticationOptions = scope.ServiceProvider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
         await scope.ServiceProvider.GetRequiredService<IAccountSeeder>().SeedAsync(
@@ -122,6 +131,7 @@ try
     app.MapGet(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Path, () => Results.Text(RoundTableMeeting.AgentCollaboration.NativeMeetingGuide.Text, "text/plain; charset=utf-8")).AllowAnonymous();
     app.MapControllers();
     app.MapScenes();
+    app.MapMarket();
     app.MapMcp("/mcp").AllowAnonymous();
     app.MapHub<RoomDirectoryHub>("/hubs/room-directory", options => options.CloseOnAuthenticationExpiration = true)
         .RequireAuthorization()

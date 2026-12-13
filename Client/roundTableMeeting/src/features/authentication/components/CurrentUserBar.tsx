@@ -17,6 +17,8 @@ export function CurrentUserBar() {
       { type: 'group', label: <div className="account-menu-identity"><strong>{name}</strong><small>{state.user.isAdmin ? '管理员' : '普通用户'}</small></div> },
       { type: 'divider' },
       { key: 'profile', label: <Link to="/settings/profile" state={settingsOrigin}>个人设置</Link> },
+      { key: 'market', label: <Link to="/market" state={settingsOrigin}>插件市场</Link> },
+      { key: 'community', label: <Link to="/community" state={settingsOrigin}>插件社区</Link> },
       ...(state.user.isAdmin ? [
         { key: 'avatars', label: <Link to="/admin/avatars" state={settingsOrigin}>头像管理</Link> },
         { key: 'users', label: <Link to="/users" state={settingsOrigin}>用户管理</Link> },

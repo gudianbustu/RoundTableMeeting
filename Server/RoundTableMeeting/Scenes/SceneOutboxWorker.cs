@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using RoundTableMeeting.Scene.Sdk;
+using static RoundTableMeeting.RoomChat.Extension.MeetingScene;
 
 namespace RoundTableMeeting.Scenes;
 
@@ -17,10 +18,26 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
             .Where(s => s.MeetingId == room && s.Generation == generation).Select(s => s.ExtensionId).SingleOrDefaultAsync(ct);
 
     /// <inheritdoc/>
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(catalog.Entries.Values.Where(entry => entry.Extension is ISceneOutbox)
-            .Select(entry => RunAsync(entry.Id, (ISceneOutbox)entry.Extension, stoppingToken))
-            .Append(RunAsync(null, catalog.Chat, stoppingToken)));
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            using var run = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var changed = catalog.Changed.Next;
+            var pumps = catalog.Entries.Values
+                .Select(entry => (entry.Id, Box: Feature<ISceneOutbox>(entry.Extension)))
+                .Where(item => item.Box != null)
+                .Select(item => RunAsync(item.Id, item.Box!, run.Token))
+                .Append(RunAsync(null, catalog.Chat, run.Token)).ToArray();
+            try { await changed.WaitAsync(stoppingToken); }
+            finally
+            {
+                await run.CancelAsync();
+                try { await Task.WhenAll(pumps); }
+                catch (OperationCanceledException) when (run.IsCancellationRequested) { }
+            }
+        }
+    }
 
     private async Task RunAsync(string? id, ISceneOutbox extension, CancellationToken stoppingToken)
     {
@@ -32,38 +49,42 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
             {
                 var next = changed.Next;
                 bool failed = false;
-                try
+                using (await catalog.Traffic.EnterAsync(stoppingToken))
                 {
-                    if (id == null)
-                        catalog.Chat.RoutePending(key => catalog.Entries.GetValueOrDefault(key)?.Extension as ISceneChatDeliveryRule,
-                            ex => { failed = true; logger.LogWarning(ex, "房间聊天投递策略失败，将重试"); });
-                    foreach (var delivery in extension.Pending())
+                    if (id != null && !ReferenceEquals(extension, Feature<ISceneOutbox>(catalog.Entries.GetValueOrDefault(id)?.Extension))) return;
+                    try
                     {
-                        await using var scope=scopes.CreateAsyncScope();
-                        var owner = id ?? await SceneId(scope.ServiceProvider, delivery.Room, delivery.Generation, stoppingToken);
-                        if (owner != null) await scope.ServiceProvider.GetRequiredService<SceneInbox>().Receive(owner,delivery,stoppingToken);
-                        extension.Acknowledge(delivery.Id);
-                    }
-                }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-                { failed = true; logger.LogWarning(ex,"扩展 {Id} 收件箱交接失败",id); }
-                try
-                {
-                    if (extension is ISceneWebEventSource web)
-                    {
-                        foreach (var message in web.PendingWebEvents())
+                        if (id == null)
+                            catalog.Chat.RoutePending(key => Feature<ISceneChatDeliveryRule>(catalog.Entries.GetValueOrDefault(key)?.Extension),
+                                ex => { failed = true; logger.LogWarning(ex, "房间聊天投递策略失败，将重试"); });
+                        foreach (var delivery in extension.Pending())
                         {
-                            await using var scope = scopes.CreateAsyncScope();
-                            var owner = id ?? await SceneId(scope.ServiceProvider, message.Room, message.Generation, stoppingToken);
-                            if (owner != null) await SceneWebHub.DeliverAsync(scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>(),
-                                scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(),
-                                scope.ServiceProvider.GetRequiredService<IHubContext<RoundTableMeeting.RealtimeChat.RoomDirectoryHub>>(), owner, message, stoppingToken);
-                            extension.Acknowledge(message.Id);
+                            await using var scope=scopes.CreateAsyncScope();
+                            var owner = id ?? await SceneId(scope.ServiceProvider, delivery.Room, delivery.Generation, stoppingToken);
+                            if (owner != null) await scope.ServiceProvider.GetRequiredService<SceneInbox>().Receive(owner,delivery,stoppingToken);
+                            extension.Acknowledge(delivery.Id);
                         }
                     }
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    { failed = true; logger.LogWarning(ex,"扩展 {Id} 收件箱交接失败",id); }
+                    try
+                    {
+                        if (extension is ISceneWebEventSource web)
+                        {
+                            foreach (var message in web.PendingWebEvents())
+                            {
+                                await using var scope = scopes.CreateAsyncScope();
+                                var owner = id ?? await SceneId(scope.ServiceProvider, message.Room, message.Generation, stoppingToken);
+                                if (owner != null) await SceneWebHub.DeliverAsync(scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>(),
+                                    scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(),
+                                    scope.ServiceProvider.GetRequiredService<IHubContext<RoundTableMeeting.RealtimeChat.RoomDirectoryHub>>(), owner, message, stoppingToken);
+                                extension.Acknowledge(message.Id);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    { failed = true; logger.LogWarning(ex,"扩展 {Id} 发件箱交接失败",id); }
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-                { failed = true; logger.LogWarning(ex,"扩展 {Id} 发件箱交接失败",id); }
                 if (failed) await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                 else await next.WaitAsync(stoppingToken);
             }

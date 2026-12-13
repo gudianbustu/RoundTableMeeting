@@ -16,7 +16,14 @@ public sealed partial class MeetingScene
         or "chat_historyPage" or "chat_historyMessage" or "chat_historyIndex" or "chat_read_message_text"
         or "chat_download_attachment" or "chat_attachmentLimits" or "chat_download";
 
-    public static bool UsesDiscussion(ISceneExtension? scene) => scene is ISceneMeetingDiscussion;
+    /// <summary>解析本地扩展或独立工作进程实际声明的能力。</summary>
+    /// <typeparam name="T">场景能力契约。</typeparam>
+    /// <param name="scene">当前扩展。</param>
+    /// <returns>已实现的能力，未声明时为空。</returns>
+    public static T? Feature<T>(ISceneExtension? scene) where T : class =>
+        scene as T ?? (scene as IServiceProvider)?.GetService(typeof(T)) as T;
+
+    public static bool UsesDiscussion(ISceneExtension? scene) => Feature<ISceneMeetingDiscussion>(scene) != null;
 
     public IReadOnlyList<SceneTool> ToolsFor(ISceneExtension? scene) => Tools
         .Where(tool => UsesDiscussion(scene) || !DiscussionTool(tool.Name))
@@ -39,8 +46,8 @@ public sealed partial class MeetingScene
             result = null!;
             return false;
         }
-        result = Invoke(context, name, input, scene as ISceneChatSendRule, scene as ISceneChatDeliveryRule,
-            scene is ISceneChatDeliveryRule ? policyId : null);
+        var delivery = Feature<ISceneChatDeliveryRule>(scene);
+        result = Invoke(context, name, input, Feature<ISceneChatSendRule>(scene), delivery, delivery != null ? policyId : null);
         if (prefixed && result is SceneTransferIntent transfer)
             result = transfer with { Operation = "chat_" + transfer.Operation };
         return true;

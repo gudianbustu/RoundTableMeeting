@@ -110,8 +110,8 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
             {
                 var catalog = new SceneCatalog(Path.Combine(databaseDirectory, "extensions"),
                     provider.GetRequiredService<ILogger<SceneCatalog>>(), DatabasePath + ".chat");
-                catalog.Entries.Add("meeting", new("meeting", "会议", "1", [], "", Scene, null));
-                catalog.Entries.Add("other", new("other", "其他", "1", [], "", new SceneProbe(), null));
+                catalog.Entries.TryAdd("meeting", new("meeting", "会议", "1", [], "", Scene, null));
+                catalog.Entries.TryAdd("other", new("other", "其他", "1", [], "", new SceneProbe(), null));
                 return catalog;
             });
             var mvcBuilder = services.AddControllers();

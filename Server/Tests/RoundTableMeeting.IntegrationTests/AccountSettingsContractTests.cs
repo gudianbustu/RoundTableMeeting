@@ -28,7 +28,7 @@ public sealed class AccountSettingsContractTests
     {
         using var factory = new TestApplicationFactory(); using var admin = Client(factory); using var member = Client(factory);
         await Login(admin, "alice"); await Login(member, "bob");
-        var created = await Send(member, HttpMethod.Post, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Private", description = "Only member" });
+        var created = await Send(member, HttpMethod.Post, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Private", description = "Only member", sceneId = "meeting" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/meetings/{id}", TestContext.Current.CancellationToken)).StatusCode);

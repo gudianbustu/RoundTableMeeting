@@ -50,6 +50,8 @@ internal sealed class SceneRoomChanges(SceneCatalog catalog, SceneRosterNotifica
 
     private async Task<bool> DeliverAsync(Guid room, CancellationToken ct, bool refreshRoster)
     {
+        using var traffic = catalog.Traffic.TryEnter();
+        if (traffic == null) return false; // 核心事务已有通知记录，切换后由现有交接流程重试。
         try
         {
             await using var lease = await rooms.AcquireAsync(room, ct);

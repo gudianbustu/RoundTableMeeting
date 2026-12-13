@@ -19,10 +19,10 @@ import { getMeetingInvitation } from '../api/getMeetingInvitation'
 import { getMeetingDetails } from '../api/getMeetingDetails'
 import type { MeetingDetails } from '../types/meetingWorkspace'
 
-type Status = { id: string | null; generation: string; scenes: { id: string; name: string }[] }
+type Status = { id: string | null; generation: string; scenes: { id: string; name: string; version: string }[] }
 const documentSource = createSceneDocument()
 
-function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }: { onLeaveMeeting: () => void; frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; context: SceneContext }) {
+function SceneFrame({ base, id, generation, sceneVersion, context, frameRef, onLeaveMeeting }: { onLeaveMeeting: () => void; frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; sceneVersion: string; context: SceneContext }) {
   const { palette, mode, colors } = useAppearance()
   const [visible, setVisible] = useState(false)
   const navigate = useNavigate()
@@ -82,7 +82,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
   }, [palette, mode, colors])
   useEffect(() => {
     const abort = new AbortController()
-    void request(`${base}/${id}/client`, { signal: abort.signal, cache: 'no-cache' }).then(async response => {
+    void request(`${base}/${id}/client`, { signal: abort.signal, cache: 'no-cache', headers: { 'X-Scene-Version': sceneVersion } }).then(async response => {
       const total = Number(response.headers.get('X-Scene-Script-Bytes'))
       if (!response.body || !Number.isSafeInteger(total) || total <= 0) return response.text()
       const reader = response.body.getReader()
@@ -109,7 +109,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
     }
     window.addEventListener('roundtable:room-header-click', click)
     return () => { abort.abort(); window.removeEventListener('roundtable:room-header-click', click); disposeBridge.current(); port.current = null }
-  }, [base, id, context.meetingId])
+  }, [base, id, context.meetingId, sceneVersion])
   useEffect(() => {
     const query = new URLSearchParams({ room: context.meetingId, generation })
     const hub = new HubConnectionBuilder().withUrl('/hubs/scene-events?' + query).withAutomaticReconnect().build()
@@ -168,7 +168,7 @@ function SceneFrame({ base, id, generation, context, frameRef, onLeaveMeeting }:
       const channel = new MessageChannel()
       port.current = channel.port1
       disposeBridge.current = bindSceneBridge(channel.port1, {
-        base, room: context.meetingId, scene: id, generation, storagePrefix,
+        base, room: context.meetingId, scene: id, generation, sceneVersion, storagePrefix,
         user: account.status === 'authenticated' ? account.user.userId : undefined,
         broadcast: () => storageChannel.current,
         navigate: path => { void navigate(path) },
@@ -228,13 +228,14 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
   const [saving, setSaving] = useState(false)
   const version = useRef(0)
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const [displayed, setDisplayed] = useState<Pick<Status, 'id' | 'generation'>>()
+  const [displayed, setDisplayed] = useState<Pick<Status, 'id' | 'generation'> & { sceneVersion: string }>()
   const nextId = status?.id
   const nextGeneration = status?.generation
+  const sceneVersion = status?.scenes.find(scene => scene.id === nextId)?.version ?? ''
   useLayoutEffect(() => {
     if (nextId === undefined || nextGeneration === undefined ||
-        (displayed?.id === nextId && displayed.generation === nextGeneration)) return
-    const next = { id: nextId, generation: nextGeneration }
+        (displayed?.id === nextId && displayed.generation === nextGeneration && displayed.sceneVersion === sceneVersion)) return
+    const next = { id: nextId, generation: nextGeneration, sceneVersion }
     const frame = frameRef.current
     if (!frame?.classList.contains('is-visible') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setDisplayed(next)
@@ -246,7 +247,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
     let current = true
     fade.finished.then(() => { if (current) setDisplayed(next) }, () => {})
     return () => { current = false; fade.cancel(); frame.inert = false }
-  }, [nextId, nextGeneration, displayed])
+  }, [nextId, nextGeneration, sceneVersion, displayed])
   useEffect(() => {
     const abort = new AbortController()
     const refresh = async () => {
@@ -290,6 +291,6 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
       onChange={select} options={status.scenes.map(s => ({ value: s.id, label: s.name }))} />, selectorSlot)}
     {error && <FeedbackNotice type="error" title={error} />}
     {!error && !status && !displayed && <SceneLoadingIndicator label="正在获取场景" />}
-    {displayed?.id && <SceneFrame key={displayed.generation + JSON.stringify(context)} frameRef={frameRef} onLeaveMeeting={onLeaveMeeting} base={base} id={displayed.id} generation={displayed.generation} context={context} />}
+    {displayed?.id && <SceneFrame key={displayed.generation + displayed.sceneVersion + JSON.stringify(context)} frameRef={frameRef} onLeaveMeeting={onLeaveMeeting} base={base} id={displayed.id} generation={displayed.generation} sceneVersion={displayed.sceneVersion} context={context} />}
   </>
 }

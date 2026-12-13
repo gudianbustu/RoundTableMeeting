@@ -17,6 +17,7 @@ type BridgeOptions = {
   room: string
   scene: string
   generation: string
+  sceneVersion: string
   user?: string
   storagePrefix?: string
   broadcast: () => BroadcastChannel | null
@@ -30,6 +31,7 @@ type BridgeOptions = {
 /** 绑定一个场景端口，返回销毁浏览器资源和取消传输的函数。 */
 export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
   const { base, room, scene, generation, user, storagePrefix } = options
+  const versionHeader = { 'X-Scene-Version': options.sceneVersion }
   const browser = sceneBrowserCapabilities(() => port.postMessage({ kind: 'recordingInterrupted' }))
   const transfers = new Map<string, AbortController>()
   let disposed = false
@@ -38,7 +40,7 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
     switch (data.kind) {
       case 'readAsset': {
         if (typeof data.name !== 'string' || !/^[\w-][\w.-]*$/.test(data.name)) throw Error('无效的场景资源名。')
-        const response = await request(`${base}/${scene}/assets/${encodeURIComponent(data.name)}`, { cache: 'default' })
+        const response = await request(`${base}/${scene}/assets/${encodeURIComponent(data.name)}`, { cache: 'default', headers: versionHeader })
         return response.blob()
       }
       case 'openExternal': {
@@ -100,7 +102,7 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
         const name = chat ? data.name.slice(5) : data.name
         if (data.kind === 'action') {
           const response = await request(`${root}/${name}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data.input),
+            method: 'POST', headers: { ...versionHeader, 'Content-Type': 'application/json' }, body: JSON.stringify(data.input),
           })
           return response.json()
         }
@@ -110,7 +112,7 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
           const { body, parameters, range } = data.input
           const response = await request(`${root}/binary/${name}?${new URLSearchParams(parameters)}`, {
             method: body instanceof Blob ? 'POST' : 'GET', body, signal: transfer.signal,
-            headers: range ? { Range: range } : undefined,
+            headers: range ? { ...versionHeader, Range: range } : versionHeader,
           })
           return { status: response.status, body: response.body,
             contentType: response.headers.get('Content-Type') ?? 'application/octet-stream',

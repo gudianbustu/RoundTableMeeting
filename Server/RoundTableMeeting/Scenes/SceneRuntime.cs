@@ -86,6 +86,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
 
     internal async Task<object> AgentTools(Guid room, Guid member, CancellationToken ct)
     {
+        using var traffic = await catalog.Traffic.EnterAsync(ct);
         await Member(room,member,true,ct);
         var state=await db.Set<RoomScene>().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
         var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? ChatTools(entry.Extension).ToArray() : [];
@@ -96,6 +97,7 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
 
     internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct)
     {
+        using var traffic = agent ? await catalog.Traffic.EnterAsync(ct) : null;
         using var lease = agent ? null : await gate.AcquireSharedAsync(room, ct)
             ?? throw new BadHttpRequestException("房间不可用。", 404);
         var (extension, context, _, policyId) = await Resolve(room, identity, agent, id, generation, ct, MeetingScene.IsIndependentRead(action));
@@ -145,7 +147,8 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
             operation = operation[5..];
         }
         else if (MeetingScene.UsesDiscussion(extension)) extension = catalog.Chat;
-        if (extension is not ISceneBinaryExtension binary) throw new BadHttpRequestException("场景没有二进制通道。",404);
+        var binary = MeetingScene.Feature<ISceneBinaryExtension>(extension)
+            ?? throw new BadHttpRequestException("场景没有二进制通道。",404);
         return await binary.TransferAsync(context, operation, request, Commit, ct);
 
         async Task Commit(Action write)

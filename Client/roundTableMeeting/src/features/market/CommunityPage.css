@@ -1,0 +1,23 @@
+.app-shell.community-shell { padding: 0; }
+.community-shell .app-header { padding: 12px clamp(16px, 3vw, 48px); flex-direction: row; align-items: center; background: var(--rt-surface); }
+.community-shell .app-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--rt-text); text-decoration: none; font-size: 20px; font-weight: 700; }
+.community-shell .market-head .ant-input-affix-wrapper { max-width: 340px; }
+.community-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px; align-items: start; }
+.community-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 22px; border-radius: 14px; border: 1px solid var(--rt-border); background: var(--rt-surface); }
+.community-card h2 { margin: 0; font-size: 19px; color: var(--rt-text); }
+.community-card p { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
+.community-card footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--rt-border); padding-top: 12px; font-size: 14px; }
+.community-card .community-featured { margin-left: auto; color: var(--rt-primary); }
+.community-card .community-featured .anticon { color: var(--rt-accent); }
+.community-reason { padding-left: 12px; border-left: 3px solid var(--rt-accent); }
+.community-reviews { font-size: 14px; }
+.community-reviews summary { cursor: pointer; }
+.community-reviews > div { padding-top: 12px; }
+.community-reviews > div + div { margin-top: 10px; border-top: 1px solid var(--rt-border); }
+.community-reviews span { margin-left: 10px; font-size: 13px; }
+@media (max-width: 680px) {
+  .community-card { padding: 16px; }
+  .community-shell .market-head .ant-input-affix-wrapper { max-width: none; }
+  .community-shell .app-header { gap: 8px; }
+  .community-items { gap: 12px; }
+}
