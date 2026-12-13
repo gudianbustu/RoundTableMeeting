@@ -17,6 +17,7 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
     internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
     {
         SessionInboxEntry? inserted = null;
+        SessionInboxEntry? withdrawn = null;
         using var tx=await db.Database.BeginTransactionAsync(ct);
         if (await db.Set<RoomScene>().AnyAsync(scene => scene.MeetingId == delivery.Room &&
             scene.Generation == delivery.Generation && scene.ExtensionId == id &&
@@ -24,7 +25,18 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
         {
             var recipient=await db.MeetingParticipants.FirstOrDefaultAsync(m=>m.ID==delivery.Recipient && m.MeetingId==delivery.Room &&
                 m.RemovalEpoch==delivery.Epoch && m.MembershipState==MeetingMembershipState.Joined && m.ParticipantType==ParticipantType.Agent,ct);
-            if (recipient!=null && !await db.Set<SessionInboxEntry>().AnyAsync(e=>e.ID==delivery.Id,ct))
+            if (recipient != null && delivery.WithdrawActionId is Guid actionId)
+            {
+                var target = db.Set<SessionInboxEntry>().Where(e => e.ID == actionId &&
+                    e.MeetingId == delivery.Room && e.SceneGeneration == delivery.Generation &&
+                    e.ParticipantId == delivery.Recipient && e.RemovalEpoch == delivery.Epoch &&
+                    e.Purpose == "ActionRequired" && !e.Withdrawn && !e.Completed);
+                withdrawn = await target.AsNoTracking().SingleOrDefaultAsync(ct);
+                if (withdrawn != null)
+                    await target.ExecuteUpdateAsync(s => s.SetProperty(e => e.Completed, true)
+                        .SetProperty(e => e.Withdrawn, true), ct);
+            }
+            else if (recipient!=null && !await db.Set<SessionInboxEntry>().AnyAsync(e=>e.ID==delivery.Id,ct))
             {
                 inserted = new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) {
                     SceneGeneration=delivery.Generation,
@@ -36,6 +48,8 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
             }
         }
         await tx.CommitAsync(ct);
+        if (withdrawn != null)
+            await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(withdrawn, "completed", 3));
         if (inserted != null) notifications.Member(delivery.Recipient);
         if (inserted != null && delivery.Purpose == SceneDeliveryPurpose.ActionRequired)
             await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(inserted,"pending",1));

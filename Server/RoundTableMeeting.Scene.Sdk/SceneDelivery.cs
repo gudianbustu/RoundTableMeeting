@@ -10,6 +10,9 @@ namespace RoundTableMeeting.Scene.Sdk;
 /// <param name="Guide">交给收件人的指引。</param>
 public sealed record SceneDelivery(Guid Id, Guid Room, Guid Generation, Guid Recipient, long Epoch, SceneDeliveryPurpose Purpose, string Guide)
 {
+    /// <summary>指定后仅撤回本场景中该成员的原行动待办。Id 仍是本条撤回记录的独立回执标识。</summary>
+    public Guid? WithdrawActionId { get; init; }
+
     /// <summary>事件发生时的结构化场景数据。</summary>
     public System.Text.Json.JsonElement? SceneData { get; init; }
 
