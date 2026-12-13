@@ -18,7 +18,7 @@ public sealed class SoupScene : ISceneExtension, ISceneOutbox, ISceneChatDeliver
     {
         var properties = new Dictionary<string, object>();
         var required = new List<string>();
-        if (name != "state") fields = ["roundId","operationId",..fields];
+        if (name is not ("state" or "clues")) fields = ["roundId","operationId",..fields];
         foreach (var field in fields)
         {
             string key = field.TrimEnd('?');
@@ -39,6 +39,7 @@ public sealed class SoupScene : ISceneExtension, ISceneOutbox, ISceneChatDeliver
     public IReadOnlyList<SceneTool> Tools { get; } =
     [
         Tool("state","读取本人视图。actions 是可用动作后缀。写入携带 roundId、新 UUID operationId，轮次动作带 turnId。"),
+        Tool("clues","只读本局公开问答、关联猜想和历史裁定。传 text 查找同文问题，不传则核对当前待答题。题号从 1 起。","roundId","text?"),
         Tool("host","担任主持人，需私下准备题目。"),
         Tool("join","候场时加入推理。"),
         Tool("leave","退出候场席位。"),
@@ -62,6 +63,14 @@ public sealed class SoupScene : ISceneExtension, ISceneOutbox, ISceneChatDeliver
             return store.Change(context.Room, context.Generation, g => g, read:true).View(actor);
         if (input.ValueKind != JsonValueKind.Object || !Tools.Any(t => t.Name == action))
             throw new ArgumentException("无效的海龟汤动作。");
+        if (action == "soup_clues")
+        {
+            var roundId = Fields.Id(input, "roundId");
+            var draft = input.TryGetProperty("text", out _) ? Fields.Text(input, "text") : null;
+            var game = store.Read(context.Room, context.Generation);
+            if (game == null || game.Id != roundId) throw new ArgumentException("本局已结束，请刷新。");
+            return SoupClues.Build(game.Id, game.Revision, game.Questions, game.Guesses, game.Pins, draft);
+        }
         var request = Fields.Id(input, "operationId");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(action + input.GetRawText())));
         var result = store.Change(context.Room, context.Generation, game =>
@@ -103,9 +112,33 @@ public sealed class SoupScene : ISceneExtension, ISceneOutbox, ISceneChatDeliver
         if (privateRecipient.HasValue) throw new ArgumentException("海龟汤场景仅支持公屏讨论。");
     }
 
-    public IReadOnlyList<ChatDeliveryTarget> RouteChat(SceneContext context, ChatRoutingMessage message) =>
-        message.PrivateRecipient.HasValue ? [] : message.Mentions.Distinct()
-            .Where(id => id != context.Actor && context.Agents.ContainsKey(id))
-            .Select(id => new ChatDeliveryTarget(id, SceneDeliveryPurpose.Notification, false)
-            { Guide = "公屏点名。用 soup_state 核对可用动作。受邀时可加入或主持，聊天请勿泄露汤底。" }).ToArray();
+    public IReadOnlyList<ChatDeliveryTarget> RouteChat(SceneContext context, ChatRoutingMessage message)
+    {
+        if (message.PrivateRecipient.HasValue) return [];
+        var game = store.Read(context.Room, context.Generation);
+        var recipients = message.Mentions.ToHashSet();
+        if (game != null && game.Phase != "setup" &&
+            (game.Players.Contains(context.Actor) || game.Phase == "finished" && game.Host == context.Actor))
+        {
+            recipients.UnionWith(game.Players);
+            if (game.Phase == "finished" && game.Host is Guid host && !game.Absent) recipients.Add(host);
+        }
+        var agents = context.Agents;
+        return recipients.Where(id => id != context.Actor && agents.ContainsKey(id))
+            .Select(id => new ChatDeliveryTarget(id, SceneDeliveryPurpose.Notification, !message.Mentions.Contains(id))
+            { Guide = ChatGuide(game, id) }).ToArray();
+    }
+
+    private static string ChatGuide(SoupRound? game, Guid recipient)
+    {
+        if (game == null || game.Phase == "setup")
+            return "公屏点名。用 soup_state 核对可用动作。受邀时可加入或主持，勿泄露题目。";
+        var role = game.Phase == "finished" ? "按已揭晓的公开内容复盘。" :
+            game.Host == recipient ? "你是主持人，只解释流程，不暗示猜想对错，正式裁定按待办提交。" :
+            game.Players.Contains(recipient) ? "你是玩家，可引用公开题号回应新观点、修正猜想或邀请同伴验证。" :
+            "你正在旁观，回应点名即可，不抢答。";
+        return $"海龟汤 {game.Id} 公屏讨论。先用 soup_state 核对局号和角色，过期则忽略。{role}"
+            + "获准发言时用当前 room 调用 chat_send_public_message。只谈已公开内容，不透露未采纳推理或私有反馈。"
+            + "无需等待行动轮次，客套、重复或话题结束就不再接话。聊天不推进轮次。";
+    }
 }

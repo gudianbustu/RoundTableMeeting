@@ -106,6 +106,60 @@ public class SceneTests : IDisposable
         Assert.Equal(played.GetProperty("remainingByRank").GetRawText(),Read(3).GetProperty("remainingByRank").GetRawText());
     }
     [Fact]
+    public void SimulatingIsPrivateAndIndependentOfHowUnseenCardsAreDealt()
+    {
+        SeatAll();
+        Invoke(3,"start",new { expectedRevision=3, operationId=Guid.NewGuid() });
+        int actor = Read(0).GetProperty("turn").GetInt32(), next = (actor+1)%3, other = (actor+2)%3;
+        Assert.All(scene.Pending(),e => Assert.Equal(JsonValueKind.Null,e.SceneData!.Value.GetProperty("analysis").ValueKind));
+        Invoke(actor,"bid",new { expectedRevision=4,operationId=Guid.NewGuid(),points=3 });
+        var pending = scene.Pending();
+        var turn = Assert.Single(pending,e=>e.SceneData!.Value.GetProperty("analysis").ValueKind == JsonValueKind.Object);
+        Assert.Equal(members[actor].ParticipantId,turn.Recipient);
+        Assert.Contains("勿透露手牌",turn.Guide);
+        var data = turn.SceneData!.Value;
+        Assert.Contains("成为地主",string.Join(" ",data.GetProperty("events").Deserialize<string[]>()!));
+        var analysis = data.GetProperty("analysis");
+        Assert.False(analysis.GetProperty("canPass").GetBoolean());
+        Assert.Equal(34,analysis.GetProperty("outside").GetProperty("byRank").EnumerateObject().Sum(p=>p.Value.GetInt32()));
+        var first = analysis.GetProperty("legal").EnumerateArray().First(p=>p.GetProperty("cards").GetArrayLength()==1);
+        var cards = Cards(first,"cards");
+        var input = new { expectedRevision=5,cards };
+        var before = Read(actor);
+        var trial = Invoke(actor,"simulate",input);
+        Assert.Equal(first.GetProperty("minimumPlays").GetInt32(),trial.GetProperty("minimumPlays").GetInt32());
+        Assert.Equal(next,trial.GetProperty("turn").GetInt32());
+        Assert.Equal(19,Cards(trial,"remainingHand").Length);
+        Assert.Throws<ArgumentException>(()=>Invoke(actor,"simulate",new { expectedRevision=4,cards }));
+        Assert.Throws<ArgumentException>(()=>Invoke(actor,"simulate",new { expectedRevision=5,cards=Array.Empty<int>() }));
+        Assert.Throws<ArgumentException>(()=>Invoke(actor,"simulate",new { expectedRevision=5,cards=new[]{ Cards(Read(next),"hand")[0] } }));
+        Assert.Throws<ArgumentException>(()=>Invoke(next,"simulate",input));
+        Assert.Throws<ArgumentException>(()=>Invoke(3,"simulate",input));
+        Assert.Equal(before.GetRawText(),Read(actor).GetRawText());
+        Assert.Equal(pending.Select(e=>e.Id),scene.Pending().Select(e=>e.Id));
+
+        // 只更换临时数据库里两位农民的暗牌，地主看到的试出结果必须完全一致。
+        using (var db = new SqliteConnection($"Data Source={Path.Combine(root,"doudizhu.db")}"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT state FROM tables";
+            var table = JsonSerializer.Deserialize<Table>((string)cmd.ExecuteScalar()!)!;
+            (table.Hands[next],table.Hands[other]) = (table.Hands[other],table.Hands[next]);
+            cmd.CommandText = "UPDATE tables SET state=$state";
+            cmd.Parameters.AddWithValue("$state",JsonSerializer.Serialize(table));
+            Assert.Equal(1,cmd.ExecuteNonQuery());
+        }
+        Assert.Equal(trial.GetRawText(),Invoke(actor,"simulate",input).GetRawText());
+        var played = Invoke(actor,"play_cards",new { expectedRevision=5,operationId=data.GetProperty("operationId").GetGuid(),cards });
+        Assert.Equal(Cards(played,"hand").Order(),Cards(trial,"remainingHand").Order());
+        var pass = Invoke(next,"simulate",new { expectedRevision=6,cards=Array.Empty<int>() });
+        Assert.True(pass.GetProperty("passed").GetBoolean());
+        Assert.Equal(other,pass.GetProperty("turn").GetInt32());
+        Assert.Equal(next,Read(3).GetProperty("turn").GetInt32());
+        Assert.Equal(6,Revision(Read(3)));
+    }
+    [Fact]
     public void ChatMentionsAreDeduplicatedAndLeaveGameUntouched()
     {
         SeatAll();

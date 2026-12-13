@@ -33,6 +33,47 @@ public sealed class SceneTests : IDisposable
     private static object Move(int rev,int x,int y,Guid? id=null) => new{operationId=id??Guid.NewGuid(),expectedRevision=rev,x,y};
 
     [Fact]
+    public void SimulationReusesLiveTurnsAndNeverConsumesTheAction()
+    {
+        var state = Start();
+        var move = Act(human, "gomoku_move", Move(state.Revision, 5, 8));
+        var turn = Assert.Single(scene.Pending());
+        Assert.Contains("gomoku_simulate", turn.Guide);
+        Assert.True(turn.SceneData!.Value.TryGetProperty("analysis", out _));
+        Assert.Null(move.Analysis);
+        var context = Context(bot);
+        var changes = 0;
+        scene.OutboxChanged += () => changes++;
+        GameSnapshot Simulate(params string[] moves) => (GameSnapshot)scene.Invoke(context, "gomoku_simulate",
+            JsonSerializer.SerializeToElement(new { expectedRevision = move.Revision, moves }));
+        var line = Simulate("E6", "F8", "F6", "G8", "H6", "A1", "I6");
+        Assert.True(line.Simulation);
+        Assert.Null(line.Action);
+        Assert.Equal("black", line.Turn);
+        Assert.Equal(["G6"], line.Analysis!.MustBlock);
+        Assert.Contains(line.Analysis.Events, text => text.Contains("跳四"));
+        var end = Simulate("A1", "F8", "A2", "G8", "A3", "H8", "A4", "I8");
+        Assert.Equal("black", end.Result);
+        Assert.Single(end.Lines);
+        Assert.Null(end.Analysis);
+        Assert.Throws<ArgumentException>(() => Simulate("A1", "F8", "A2", "G8", "A3", "H8", "A4", "I8", "A5"));
+        Assert.Throws<ArgumentException>(() => Simulate("A1", "A1"));
+        Assert.Throws<ArgumentException>(() => Simulate("E8"));
+        Assert.Throws<ArgumentException>(() => Simulate());
+        foreach (var point in new[] { "P15", "A0", "B16", "A01", "H" })
+            Assert.Throws<ArgumentException>(() => Simulate(point));
+        foreach (var actor in new[] { viewer, human })
+            Assert.Throws<ArgumentException>(() => Act(actor, "gomoku_simulate", new { expectedRevision = move.Revision, moves = new[] { "H8" } }));
+        Assert.False(context.StateChanged);
+        Assert.Equal(0, changes);
+        Assert.Equal(turn.Id, Assert.Single(scene.Pending()).Id);
+        Assert.Equal(move.Revision, Read().Revision);
+        Assert.Single(Read().Moves);
+        Act(bot, "gomoku_move", Move(move.Revision, 5, 6, turn.Id));
+        Assert.Throws<ArgumentException>(() => Simulate("B1"));
+    }
+
+    [Fact]
     public void PublicTableTalkReachesTheOpponentOnceAndPrivateChatIsUnavailable()
     {
         Start();

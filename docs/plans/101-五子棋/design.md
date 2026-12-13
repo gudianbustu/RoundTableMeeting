@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 安装与发现 | 默认会议和计数器各自提供 `extension.json`。宿主启动时由 `SceneCatalog` 读取安装目录的清单并加载扩展。 | 源码规划在 `extensions/gomoku/`，按计数器的构建方式将清单、客户端入口 `client/index.js` 和服务端入口 `server/Gomoku.Extension.dll` 放在同一安装包。 |
 | WebUI | 计数器导出 `mount(root, client)`，通过场景 SDK 获取成员、调用动作，卸载时清理订阅和定时器。 | 一个挂载入口按棋局阶段展示开局或下棋 UI。用 `client.room('members')` 和 `onMembersChanged` 更新选人名单，用 `client.action` 读取和操作棋局。 |
-| 服务端与 MCP | 扩展实现 `ISceneExtension`。Web 请求经 `SceneRuntime.Invoke` 调用扩展；AI 用 `scene_tools(room)` 取得当前代次和工具定义，再用 `scene_call(room, sceneGeneration, name, input)` 调用同一扩展。 | `GomokuScene.Invoke` 分发场景动作。向 MCP 声明读棋局、落子和投降动作。服务端以宿主核实的 `SceneContext.Room / Generation / Actor` 确定房间、代次和操作人。 |
+| 服务端与 MCP | 扩展实现 `ISceneExtension`。Web 请求经 `SceneRuntime.Invoke` 调用扩展；AI 用 `scene_tools(room)` 取得当前代次和工具定义，再用 `scene_call(room, sceneGeneration, name, input)` 调用同一扩展。 | `GomokuScene.Invoke` 分发场景动作。向 MCP 声明读棋局、私下推演、落子和投降动作。服务端以宿主核实的 `SceneContext.Room / Generation / Actor` 确定房间、代次和操作人。 |
 | 状态与通知 | 计数器使用扩展自己的 SQLite 库，借助 `Pending()` 和 `Acknowledge(eventId)` 向宿主交接定向事件。 | 扩展库保存棋局、棋步和待投递的 AI 回合提醒。宿主继续负责成员身份和事件投递。 |
 
 接入依据：[计数器清单](../../../extensions/test/extension.json)、[客户端入口](../../../extensions/test/client/src/index.ts)、[服务端入口](../../../extensions/test/server/Test.Extension/CounterScene.cs)、[宿主场景运行时](../../../Server/RoundTableMeeting/Scenes/SceneRuntime.cs)、[MCP 工具入口](../../../Server/RoundTableMeeting/AgentCollaboration/MultiMeetingTools.cs)。
@@ -48,12 +48,17 @@ WebUI 挂载时读取快照，写操作成功时立即采用返回的快照。�
 | `gomoku_unseat` | `participantId, expectedRevision` | 开始前，本人可离开棋位，任意在会人类可移出已入座 AI。按当前版本释放目标棋位并递增版本。 |
 | `gomoku_resign` | `expectedRevision` | 任一在局棋手可投降。按版本原子终局，记录投降方 `resigned`、对手胜和终局通知，棋步不变。 |
 | `gomoku_move` | `operationId, expectedRevision, x, y` | 仅当前执棋者可落子。操作人取自上下文，执色取自棋位。WebUI 与 MCP 使用同一动作名和输入结构。 |
+| `gomoku_simulate` | `expectedRevision, moves` | 仅当前执棋者可基于实盘版本私下推演。按顺序输入双方交替的落点，如 `["H8","I8"]`。返回带 `simulation: true` 的假想棋盘、棋谱和结果，保留实盘版本，无行动凭据。 |
 
 开局期间若已占位成员离会，处理成员变化时释放其棋位并更新版本，其他人可重新入场。开始后棋位始终绑定原参会者；暂时断线保留棋局及当前轮次。
 
 ## 5. 共用的落子与判定流程
 
 AI 的 `next` 按阶段投递。欢迎通知只含场景和规则。开局事件告知双方各自的棋色、对手和目标，附空棋盘；黑方收到行动任务，白方收到等待通知。普通回合事件包含对方最后一手和完整 15×15 棋盘。读盘、操作响应和事件共用棋局字段：阶段、双方席位 players、执色、版本、场景代次、结果、最后一手、棋谱 moves、按颜色分组的坐标 stones、棋盘和全部胜线 lines。行动事件另附 sceneData.action，包含 sceneGeneration、动作 name 及预填 operationId 和 expectedRevision 的 input；使用本次 room，补入 x、y 即可执行。重新投递同一事件时操作 ID 固定。`board.columns` 标出 x 列，`board.rows` 逐行标出 y 行，坐标从 1 开始。终局向双方发送只读结果通知及最终棋盘。
+
+轮到 AI 的行动事件和未终局的推演结果附 `analysis`，以该棋盘接下来要落子的一方为视角。黑白双方分别列出棋形 `patterns`、交叉威胁 `forks` 和成五点 `winningPoints`。己方无法立即获胜且对方只有一个成五点时，`mustBlock` 给出该点。对方有多个成五点时，一手无法全防。按行列给出有战术变化的 `analysis.moves`，包括形成与阻挡的棋形、胜和、双方后续成五点和对方能否立即获胜。其余空点仍可下。分析不给分、不排名、不代选招法。
+
+获准聊棋的棋手可在开局主动招呼对手，实盘落子成功后结合 `analysis.events` 中上一手造成的变化聊棋，终局按真实棋谱回应对手。平淡时允许留白。只谈公开棋局，不透露推演或下一手，不因聊天等候或重复落子。
 
 1. **提交。** WebUI 将交点转换为棋盘坐标，调用 `client.action('gomoku_move', input)`。AI 根据读到的快照，通过 `scene_call` 提交同名动作。双方都携带所读版本和本手唯一操作 ID；响应丢失时重试原输入。
 2. **定位与去重。** 宿主校验房间成员身份和场景代次。扩展用同一个应用层落子处理函数开启 SQLite 写事务，按房间、代次、操作者和操作 ID 查询。已成功的相同请求直接返回当前快照；同 ID 携带不同参数则拒绝。

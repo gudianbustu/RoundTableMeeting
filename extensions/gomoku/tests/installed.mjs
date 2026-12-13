@@ -69,7 +69,7 @@ async function ai(owner, roomId, name) {
   const invite = await api(owner,'/api/meetings/'+roomId+'/agent-invitations',{displayName:name,avatarId:'/Avatars/%E6%A8%A1%E5%9E%8B/Claude.png'})
   const {room,participantId} = await call('attend',{link:site+'/agent/invite?t='+invite.signedTicket})
   const tools = await call('scene_tools',{room})
-  assert.deepEqual(tools.tools.map(t=>t.name).filter(name=>name.startsWith('gomoku_')).sort(),['gomoku_move','gomoku_read','gomoku_resign'])
+  assert.deepEqual(tools.tools.map(t=>t.name).filter(name=>name.startsWith('gomoku_')).sort(),['gomoku_move','gomoku_read','gomoku_resign','gomoku_simulate'])
   const scene = (name,input) => call('scene_call',{room,name,input,sceneGeneration:tools.sceneGeneration})
   await assert.rejects(scene('gomoku_start',{}))
   const welcome = await call('next',{room,waitAttempt:0})
@@ -112,10 +112,23 @@ async function ai(owner, roomId, name) {
     assert.equal(event.purpose,'ActionRequired')
     if (!moves.length) assert.match(event.guide,/你执黑，.*对手.*目标/)
     checkBoard(event,moves)
-    const {action,...snapshot} = event.sceneData
+    const {action,analysis,...snapshot} = event.sceneData
+    assert.match(event.guide,/gomoku_simulate/)
+    assert.ok(Array.isArray(analysis.black.patterns) && Array.isArray(analysis.white.patterns))
+    assert.ok(Array.isArray(analysis.moves))
     assert.deepEqual(snapshot,await scene('gomoku_read',{}))
     assert.equal(action.input.expectedRevision,snapshot.revision)
     assert.equal(action.input.operationId,event.eventId)
+    if (!moves.length) {
+      const expectedRevision = snapshot.revision
+      const trial = await scene('gomoku_simulate',{expectedRevision,moves:['E8','E6','F8','F6','G8','H6','A1','I6']})
+      assert.equal(trial.simulation,true)
+      assert.deepEqual(trial.analysis.mustBlock,['G6'])
+      assert.equal(trial.analysis.moves.find(m=>m.position==='H8').opponentCanWin,true)
+      await assert.rejects(scene('gomoku_simulate',{expectedRevision,moves:['H8','H8']}))
+      await assert.rejects(scene('gomoku_simulate',{expectedRevision:expectedRevision-1,moves:['H8']}))
+      assert.deepEqual(snapshot,await scene('gomoku_read',{}))
+    }
     const args = {room,...action,input:{...action.input,x,y}}
     const result = await call('scene_call',args)
     assert.deepEqual(await call('scene_call',args),result)

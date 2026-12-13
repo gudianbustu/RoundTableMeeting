@@ -132,6 +132,7 @@ try {
       const tools = await bot.call('scene_tools',{room:bot.room})
       assert.equal(tools.sceneGeneration,generation)
       assert.ok(tools.tools.some(t=>t.name==='doudizhu_play_cards'))
+      assert.ok(tools.tools.some(t=>t.name==='doudizhu_simulate'))
       bot.action = (name,input) => bot.call('scene_call',{room:bot.room,name:'doudizhu_'+name,sceneGeneration:generation,input})
       await assert.rejects(bot.action('start',{}))
       bot.waitAttempt = 0
@@ -178,6 +179,7 @@ try {
     const say = (bot,content)=>bot.call('chat_send_public_message',{room:bot.room,clientSubmissionId:randomUUID(),content})
     const ranks = ['3','4','5','6','7','8','9','10','J','Q','K','A','2','小王','大王']
     const remaining = Object.fromEntries(ranks.map((r,i)=>[r,i<13 ? 4 : 1]))
+    const simulated = new Set()
     while (s.phase !== 'finished') {
       const turn = s.turn
       const bot = bots[turn]
@@ -198,13 +200,49 @@ try {
             }
           }
           if (event.guide?.includes(replyLine)) heardReply.add(turn)
-          if (event.purpose !== 'ActionRequired' && event.eventId)
+          if (event.purpose !== 'ActionRequired' && event.eventId) {
+            assert.ok(event.sceneData?.analysis == null)
             await bot.call('acknowledge_event',{room:bot.room,eventId:event.eventId})
+          }
         } while (event.purpose !== 'ActionRequired')
         assert.equal(event.sceneData.table.revision,s.revision)
         assert.match(event.guide,/chat_send_public_message/)
         assert.deepEqual(event.sceneData.table.hand,hand)
         assert.deepEqual(event.sceneData.table.remainingByRank,remaining)
+        const { events, analysis } = event.sceneData
+        assert.ok(Array.isArray(events) && events.every(e=>typeof e === 'string'))
+        if (s.phase === 'bidding') {
+          assert.ok(analysis == null)
+        } else {
+          assert.equal(analysis.canPass,Boolean(s.last))
+          assert.ok(Number.isInteger(analysis.minimumPlays) && analysis.minimumPlays > 0)
+          for (const move of analysis.legal) {
+            assert.ok(move.cards.length && move.cards.every(card=>hand.includes(card)))
+            assert.equal(move.shape.length,move.cards.length)
+            assert.equal(move.canFinish,move.cards.length === hand.length)
+            assert.equal(typeof move.canBeBeaten,'boolean')
+            assert.ok(Array.isArray(move.breaks))
+          }
+          const kind = s.last ? 'pass' : 'play'
+          if (!mixed && !simulated.has(kind)) {
+            const move = s.last ? null : analysis.legal.find(m=>m.shape.name==='单张')
+            if (!s.last) assert.ok(move)
+            const cards = move?.cards ?? []
+            const input = { expectedRevision:s.revision, cards }
+            const before = await bot.action('read',{})
+            await assert.rejects(bot.action('simulate',{...input,expectedRevision:s.revision-1}))
+            await assert.rejects(bots[(turn+1)%3].action('simulate',input))
+            const preview = await bot.action('simulate',input)
+            assert.equal(preview.simulation,true)
+            assert.equal(preview.revision,s.revision)
+            assert.equal(preview.minimumPlays,move?.minimumPlays ?? analysis.minimumPlays)
+            assert.equal(preview.canFinish,move?.canFinish ?? false)
+            assert.deepEqual([...preview.remainingHand].sort((a,b)=>b-a),hand.filter(c=>!cards.includes(c)))
+            assert.deepEqual(await bot.action('read',{}),before)
+            assert.deepEqual(await read(viewer),s)
+            simulated.add(kind)
+          }
+        }
         for (const seat of s.seats) {
           assert.ok(event.guide.includes(seat.name))
           assert.ok(event.guide.includes('余'+seat.count+'张'))
@@ -276,10 +314,12 @@ try {
       }
       s = await read(viewer)
       assert.deepEqual(s.hand,[])
+      assert.ok(s.analysis == null)
       assert.deepEqual(s.remainingByRank,remaining)
     }
     assert.equal(chatted,mixed)
     if (!mixed) {
+      assert.deepEqual(simulated,new Set(['play','pass']))
       const others = speaker=>new Set([0,1,2].filter(i=>i!==speaker))
       assert.deepEqual(heardOpening,others(opener))
       assert.deepEqual(heardReply,others(chatResponder))

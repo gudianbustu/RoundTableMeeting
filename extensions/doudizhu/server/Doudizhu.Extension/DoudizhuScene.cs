@@ -16,7 +16,7 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
         var properties = new Dictionary<string, object>();
         if (name != "read")
         {
-            properties["operationId"] = new { type = "string", format = "uuid" };
+            if (name != "simulate") properties["operationId"] = new { type = "string", format = "uuid" };
             properties["expectedRevision"] = new { type = "integer", minimum = 0 };
         }
         if (field != null) properties[field] = schema!;
@@ -28,6 +28,8 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
         Tool("read", "读取公共桌面和自己的手牌。seat 为 0–2，turn=-1 表示等待。"),
         Tool("unseat", "候场时离开自己的席位。"),
         Tool("bid", "轮到自己叫分时，不叫填 0，否则叫更高的 1 至 3 分。", "points", new { type="integer", minimum=0, maximum=3 }),
+        Tool("simulate", "当手按当前版本私下试出 cards 中的牌号，跟牌时 [] 表示不出。返回余牌、最少剩余手数与可能压制，不改变牌桌。",
+            "cards", new { type="array", items=new { type="integer", minimum=0, maximum=53 }, uniqueItems=true }),
         Tool("play_cards", "提交手牌中的牌号。0–51 按每四张一个点数（3 至 A、2），52、53 为小王、大王。",
             "cards", new { type="array", items=new { type="integer", minimum=0, maximum=53 }, minItems=1, uniqueItems=true }),
         Tool("pass", "跟牌时不出，将回合交给下一席。")
@@ -35,19 +37,22 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
     public object Invoke(SceneContext context, string action, JsonElement input)
     {
         if (action == "doudizhu_read") return store.Read(context.Room, context.Generation).View(context.Actor);
-        if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("operationId", out var token) ||
-            token.ValueKind != JsonValueKind.String || !token.TryGetGuid(out var operation) || operation == Guid.Empty)
-            throw new ArgumentException("请提供有效的 operationId。");
+        if (input.ValueKind != JsonValueKind.Object) throw new ArgumentException("请提供斗地主操作参数。");
         int revision = Number(input, "expectedRevision");
         int value = action switch { "doudizhu_seat" or "doudizhu_assign_ai" => Number(input, "seat"), "doudizhu_bid" => Number(input, "points"), _ => 0 };
         int[] cards = [];
-        if (action == "doudizhu_play_cards")
+        if (action is "doudizhu_play_cards" or "doudizhu_simulate")
         {
             if (!input.TryGetProperty("cards", out var list) || list.ValueKind != JsonValueKind.Array)
                 throw new ArgumentException("请提供本次要出的牌号列表。");
             cards = list.EnumerateArray().Select(c => c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var n)
                 ? n : throw new ArgumentException("牌号必须是整数。")).Order().ToArray();
+            if (action == "doudizhu_simulate")
+                return store.Read(context.Room, context.Generation).Simulate(context.Actor, revision, cards);
         }
+        if (!input.TryGetProperty("operationId", out var token) ||
+            token.ValueKind != JsonValueKind.String || !token.TryGetGuid(out var operation) || operation == Guid.Empty)
+            throw new ArgumentException("请提供有效的 operationId。");
         string signature = JsonSerializer.Serialize(new { action, revision, value, cards });
         Guid target = Guid.Empty;
         if (action == "doudizhu_assign_ai")
@@ -117,7 +122,8 @@ public sealed class DoudizhuScene : ISceneExtension, ISceneChatDeliveryRule, ISc
             foreach (var player in table.Seats.OfType<Player>()) recipients.Add(player.Id);
         return recipients.Where(id => id != context.Actor && context.Agents.ContainsKey(id))
             .Select(id => new ChatDeliveryTarget(id, SceneDeliveryPurpose.Notification, !message.Mentions.Contains(id))
-            { Guide = "这是同桌在公屏说的话。想回应时就用当前 room 调用 chat_send_public_message 接着聊，不用等轮到自己；只谈已经公开的牌面。" }).ToArray();
+            { Guide = "同桌公屏消息。获准聊牌时，按自己的角色回应问题、玩笑或新观点，其他人已经接住话题就不必附和。客套结束无需追答。"
+                + "用当前 room 调用 chat_send_public_message，只谈公开牌面，不透露手牌、试出结果或传递暗号。聊天不替代叫分或出牌，不必等回复。" }).ToArray();
     }
     public void Notify(SceneNotice notice)
     {

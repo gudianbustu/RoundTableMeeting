@@ -11,6 +11,83 @@ public class GameTests
         Black = new(Guid.NewGuid(),"B"), White = new(Guid.NewGuid(),"W")
     };
 
+    private static GomokuAnalysis Analyze(string black, string white = "")
+    {
+        var game = Playing();
+        foreach (var (color, stones) in new[] { ("black", black), ("white", white) })
+            foreach (var text in stones.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                game.Moves.Add(new(color, text[0] - 'A' + 1, int.Parse(text.AsSpan(1))));
+        return GomokuAnalysis.From(game);
+    }
+
+    [Theory]
+    [InlineData("G8 H8", "活二")]
+    [InlineData("E8 F8 G8", "活三")]
+    [InlineData("A8 B8 C8", "眠三")]
+    [InlineData("E8 G8 H8", "跳三")]
+    [InlineData("H5 H6 H7 H8", "活四")]
+    [InlineData("A1 B2 C3 D4", "冲四")]
+    [InlineData("E9 F8 H6 I5", "跳四")]
+    public void RecognizesLineShapesWithoutCountingTheirSubsets(string stones, string expected)
+    {
+        var side = Analyze(stones).Black;
+        Assert.Equal(expected, Assert.Single(side.Patterns).Kind);
+        Assert.Empty(side.Forks);
+    }
+
+    [Theory]
+    [InlineData("F8 G8 H6 H7", "双三")]
+    [InlineData("E8 F8 G8 H6 H7", "四三")]
+    [InlineData("E8 F8 G8 H5 H6 H7", "双四")]
+    public void IntersectingThreatsAreReportedBothBeforeAndAfterPlay(string stones, string expected)
+    {
+        var candidate = Assert.Single(Analyze(stones).Moves, m => m.Position == "H8");
+        Assert.Contains(expected, candidate.CreatedPatterns);
+        Assert.Contains(new Fork("H8", expected), Analyze(stones + " H8").Black.Forks);
+    }
+
+    [Fact]
+    public void JumpThreeCanAlsoBeStoppedOnEitherFlank()
+    {
+        var analysis = Analyze("", "E8 G8 H8");
+        Assert.Equal(["F8"], Assert.Single(analysis.White.Patterns).Extensions);
+        Assert.Equal(["D8", "F8", "I8"], analysis.Moves.Where(m => m.BlockedPatterns.Contains("跳三")).Select(m => m.Position));
+        Assert.Contains(Analyze("E8 G8 H8", "I8").Events, e => e.Contains("封住了你的跳三"));
+    }
+
+    [Fact]
+    public void ForcingAnOpenFourStillAllowsAnImmediateWinElsewhere()
+    {
+        var state = Analyze("E8 F8 G8", "E6 F6 H6 I6");
+        Assert.Equal(["G6"], state.MustBlock);
+        var open = Assert.Single(state.Moves, m => m.Position == "H8");
+        Assert.Equal(["活四"], open.CreatedPatterns);
+        Assert.Equal(["D8", "I8"], open.WinningPoints);
+        Assert.True(open.OpponentCanWin);
+        Assert.Equal(["G6"], open.OpponentWinningPoints);
+        var defense = Assert.Single(state.Moves, m => m.Position == "G6");
+        Assert.Equal(["跳四"], defense.BlockedPatterns);
+        Assert.False(defense.OpponentCanWin);
+        Assert.Empty(Analyze("A1 B1 C1 D1", "E6 F6 H6 I6").MustBlock);
+    }
+
+    [Fact]
+    public void OverlineAndMultipleDirectionsMatchTheLiveRules()
+    {
+        var game = Playing();
+        foreach (var offset in new[] { -3,-2,-1,1,2 })
+        {
+            game.Moves.Add(new("black", 8 + offset, 8));
+            game.Moves.Add(new("black", 8, 8 + offset));
+        }
+        var analysis = GomokuAnalysis.From(game);
+        Assert.Equal(["H8"], analysis.Black.WinningPoints);
+        var win = Assert.Single(analysis.Moves, m => m.Win);
+        Assert.False(win.OpponentCanWin);
+        game.Place(game.Black!.ParticipantId, game.Revision, win.X, win.Y);
+        Assert.Equal(2, game.Lines.Count);
+    }
+
     [Theory]
     [InlineData(1,0)]
     [InlineData(0,1)]

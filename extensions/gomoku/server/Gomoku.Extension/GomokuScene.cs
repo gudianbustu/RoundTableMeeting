@@ -13,6 +13,13 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
     [
         new("gomoku_read", "按需核对当前棋局、双方、棋步和版本。", JsonSerializer.SerializeToElement(new
         { type="object", properties=new {}, additionalProperties=false })),
+        new("gomoku_simulate", "当手棋手从实盘开始，按 H8、I8、H9 等坐标交替试走。结果仅本人可见，不落子。", JsonSerializer.SerializeToElement(new
+        {
+            type="object", properties=new {
+                expectedRevision=new { type="integer", minimum=0 },
+                moves=new { type="array", items=new { type="string", pattern="^[A-O]([1-9]|1[0-5])$" } }
+            }, required=new[] { "expectedRevision", "moves" }, additionalProperties=false
+        })),
         new("gomoku_resign", "执棋者本人投降，立即结束当前对局，对手获胜。", JsonSerializer.SerializeToElement(new
         {
             type="object", properties=new { expectedRevision=new { type="integer", minimum=0 } },
@@ -48,13 +55,14 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
         return recipients.Where(id => id != context.Actor && context.Agents.ContainsKey(id))
             .Select(id => new ChatDeliveryTarget(id, SceneDeliveryPurpose.Notification, !message.Mentions.Contains(id))
             {
-                Guide = "这是棋桌上的公屏发言。想接话就用当前 room 调用 chat_send_public_message，现在就可以回，不用等轮到你；也不用等回复才走棋。"
+                Guide = "本局获准发言时，用当前 room 调用 chat_send_public_message 主动回应提问、新观点和有趣的玩笑。只聊公开棋局，不透露私下推演或下一手。纯客套或话题已结束无需再回。接话不必等轮到自己，行棋也无需等回复。"
             }).ToArray();
     }
 
     public object Invoke(SceneContext context, string action, JsonElement input)
     {
         if (action == "gomoku_read") return GameSnapshot.From(store.Read(context.Room, context.Generation), context.Generation);
+        if (action == "gomoku_simulate") return Simulate(context, input);
         var game = action switch
         {
             "gomoku_seat" => SeatPlayer(context, input),
@@ -68,6 +76,35 @@ public sealed class GomokuScene : ISceneExtension, ISceneChatDeliveryRule, IScen
         context.MarkStateChanged();
         OutboxChanged?.Invoke();
         return GameSnapshot.From(game, context.Generation);
+    }
+
+    private GameSnapshot Simulate(SceneContext context, JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("moves", out var moves) ||
+            moves.ValueKind != JsonValueKind.Array || moves.GetArrayLength() == 0)
+            throw new ArgumentException("请提供要推演的坐标数组 moves。");
+        int revision = Number(input, "expectedRevision");
+        // Read 反序列化出独立副本。首手由实际调用者提交，之后按副本上的轮次交替试走。
+        var game = store.Read(context.Room, context.Generation);
+        Guid actor = context.Actor;
+        int step = 0;
+        foreach (var item in moves.EnumerateArray())
+        {
+            step++;
+            if (game.Phase != "playing") throw new ArgumentException($"当前局面不能推演第 {step} 手。");
+            string? label = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+            if (label is not { Length: 2 or 3 } || label[0] is < 'A' or > 'O' || label[1] is < '1' or > '9' ||
+                (label.Length == 3 && (label[1] != '1' || label[2] is < '0' or > '5')))
+                throw new ArgumentException($"推演第 {step} 手应为 A1 到 O15 的交点。");
+            try { game.Place(actor, revision, label[0] - 'A' + 1, int.Parse(label.AsSpan(1))); }
+            catch (ArgumentException e) { throw new ArgumentException($"推演第 {step} 手 {label} 无效。{e.Message}", e); }
+            if (game.CurrentPlayer() is Guid next) actor = next;
+        }
+        return GameSnapshot.From(game, context.Generation) with
+        {
+            Simulation = true,
+            Analysis = game.Phase == "playing" ? GomokuAnalysis.From(game) : null
+        };
     }
 
     private static Guid Id(JsonElement input, string name) =>

@@ -51,6 +51,107 @@ public sealed class SceneTests : IDisposable
     }
 
     [Fact]
+    public void CluesGroupPublicRulingsAndLinkGuessesWithoutReadingPrivateAttempts()
+    {
+        Start();
+        Do(player, "guess", new { text = "灯在岸上" });
+        Do(player, "guess", new { text = "有船" });
+        Do(player, "ask", new { text = "灯在岸上吗？" });
+        Do(host, "answer", new { answer = "是" });
+        Do(host, "pin", new { question = 1, guess = 1 });
+        Do(player, "ask", new { text = "有雾吗？" });
+        Do(host, "answer", new { answer = "无关" });
+        Do(player, "ask", new { text = "那个人走了吗？" });
+        Do(host, "answer", new { answer = "改问", reason = "请说清是哪位" });
+        Do(player, "ask", new { text = "看守走了吗？" });
+        Do(host, "answer", new { answer = "否" });
+        Do(player, "solve", new { text = "PRIVATE_ATTEMPT" });
+        Do(host, "judge", new { verdict = "继续推理", feedback = "PRIVATE_FEEDBACK" });
+        var before = Read(player);
+        var task = TaskFor(player);
+        var input = new { roundId = before.GetProperty("roundId"), text = " 灯在岸上吗? " };
+        var clues = Call(player, "clues", input);
+        Assert.Equal(clues.GetRawText(), Call(host, "clues", input).GetRawText());
+        Assert.Equal(clues.GetRawText(), Call(observer, "clues", input).GetRawText());
+        Assert.DoesNotContain("SECRET", clues.GetRawText());
+        Assert.DoesNotContain("PRIVATE", clues.GetRawText());
+        var matched = Assert.Single(clues.GetProperty("matches").EnumerateArray());
+        Assert.Equal(1, matched.GetProperty("number").GetInt32());
+        Assert.True(matched.GetProperty("pinned").GetBoolean());
+        Assert.Equal(1, matched.GetProperty("guesses")[0].GetInt32());
+        Assert.Equal(matched.GetRawText(), Assert.Single(clues.GetProperty("confirmed").EnumerateArray()).GetRawText());
+        Assert.Equal(2, clues.GetProperty("unrelated")[0].GetProperty("number").GetInt32());
+        Assert.Equal(3, clues.GetProperty("rephrase")[0].GetProperty("number").GetInt32());
+        var no = Assert.Single(clues.GetProperty("excluded").EnumerateArray());
+        Assert.Equal(3, no.GetProperty("previous").GetInt32());
+        Assert.Equal(1, clues.GetProperty("linkedGuesses")[0].GetProperty("source").GetInt32());
+        Assert.Equal(2, clues.GetProperty("pendingGuesses")[0].GetProperty("number").GetInt32());
+        Assert.Equal(task.Id, TaskFor(player).Id);
+        Assert.Equal(before.GetRawText(), Read(player).GetRawText());
+        Assert.Empty(Call(player, "clues", input with { text = "灯不在岸上吗？" }).GetProperty("matches").EnumerateArray());
+    }
+
+    [Fact]
+    public void HostCanCheckRepeatedQuestionsWithoutForcingAnAnswerOrChangingTheTurn()
+    {
+        Start();
+        Do(player, "ask", new { text = "同一艘船吗？" });
+        Do(host, "answer", new { answer = "是" });
+        Do(player, "ask", new { text = "同一艘船吗?" });
+        var answer = TaskFor(host);
+        Assert.Contains("soup_clues", answer.Guide);
+        var input = new { roundId = Read(host).GetProperty("roundId") };
+        var review = Call(host, "clues", input);
+        Assert.Equal(1, Assert.Single(review.GetProperty("matches").EnumerateArray()).GetProperty("number").GetInt32());
+        Assert.Equal(2, Assert.Single(review.GetProperty("unanswered").EnumerateArray()).GetProperty("number").GetInt32());
+        Assert.Equal(answer.Id, TaskFor(host).Id);
+        Do(host, "answer", new { answer = "否" });
+        var duplicate = Assert.Single(Call(host, "clues", input).GetProperty("duplicates").EnumerateArray());
+        Assert.True(duplicate.GetProperty("differentAnswers").GetBoolean());
+        Assert.Equal(2, duplicate.GetProperty("questions").GetArrayLength());
+        Do(host, "reveal");
+        Do(host, "reset");
+        Assert.Throws<ArgumentException>(() => Call(player, "clues", input));
+    }
+
+    [Fact]
+    public void DiscussionNotifiesPlayersOnceAndKeepsTheHostNeutralUntilReveal()
+    {
+        Start(true);
+        var task = TaskFor(player);
+        var spectator = Guid.NewGuid();
+        var ctx = Context(observer) with { GetAgents = () => new Dictionary<Guid, long>
+            { [host] = 3, [player] = 4, [observer] = 5, [spectator] = 6 } };
+        var message = new ChatRoutingMessage(null, [], false, false);
+        var peer = Assert.Single(scene.RouteChat(ctx, message));
+        Assert.Equal(player, peer.Recipient);
+        Assert.True(peer.Optional);
+        Assert.Equal(SceneDeliveryPurpose.Notification, peer.Purpose);
+        Assert.Contains("公开题号", peer.Guide);
+        var mentioned = scene.RouteChat(ctx, message with { Mentions = [player, player, host, spectator] });
+        Assert.Equal(3, mentioned.Count);
+        Assert.All(mentioned, target => Assert.False(target.Optional));
+        Assert.Contains("不暗示", Assert.Single(mentioned, t => t.Recipient == host).Guide);
+        Assert.Contains("旁观", Assert.Single(mentioned, t => t.Recipient == spectator).Guide);
+        Assert.Empty(scene.RouteChat(ctx with { Actor = spectator }, message));
+        Assert.Empty(scene.RouteChat(ctx, message with { PrivateRecipient = player }));
+        Assert.Equal(task.Id, TaskFor(player).Id);
+        var end = Input(host);
+        Call(host, "reveal", end);
+        Call(host, "reveal", end);
+        Assert.Contains(scene.RouteChat(ctx, message), t => t.Recipient == host);
+        var recaps = scene.Pending().Where(t => t.Guide.Contains("已揭晓")).ToArray();
+        Assert.Equal(2, recaps.Length);
+        Assert.All(recaps, t =>
+        {
+            Assert.Equal(SceneDeliveryPurpose.Notification, t.Purpose);
+            Assert.DoesNotContain("SECRET", t.Guide);
+        });
+        Assert.Single(recaps, t => t.Recipient == host);
+        Assert.Single(recaps, t => t.Recipient == player);
+    }
+
+    [Fact]
     public void RolesAndPrivateVerdicts()
     {
         Start();

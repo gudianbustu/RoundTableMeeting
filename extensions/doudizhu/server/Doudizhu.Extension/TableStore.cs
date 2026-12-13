@@ -65,6 +65,8 @@ internal sealed class TableStore
         var table = Load(db, tx, ctx.Room, ctx.Generation);
         if (revision != table.Revision) throw new ArgumentException("桌面已变化，请读取最新状态再行动。");
         var previousPhase = table.Phase;
+        int previousTurn = table.Turn;
+        var previousTrick = table.Last;
         table = apply(table);
         bool started = previousPhase == "setup" && table.Phase == "bidding";
         Save(db, tx, ctx.Room, ctx.Generation, table);
@@ -72,37 +74,76 @@ internal sealed class TableStore
         using var insert = Command(db, tx, "INSERT INTO receipts VALUES($r,$g,$a,$o,$q,$s)",
             [..keys, ("$q", request), ("$s", result.GetRawText())]);
         insert.ExecuteNonQuery();
+        var events = PublicEvents(table, previousPhase, previousTurn, previousTrick);
         foreach (var (id, epoch) in ctx.Agents)
         {
             bool active = table.Turn >= 0 && table.Seats[table.Turn]?.Id == id;
             if (active || table.Phase == "finished" || (started && table.Position(id) >= 0))
-                Enqueue(db, tx, ctx.Room, ctx.Generation, id, epoch, table, false, active, started);
+                Enqueue(db, tx, ctx.Room, ctx.Generation, id, epoch, table, false, active, started, events);
         }
         tx.Commit();
         ctx.MarkStateChanged();
         return result;
     }
+    private static string[] PublicEvents(Table table, string previousPhase, int seat, Trick? previous)
+    {
+        if (table.Phase == "setup") return [];
+        if (previousPhase == "setup") return ["三席已开局，等待首叫"];
+        string Name(int i) => table.Seats[i]!.Name;
+        var events = new List<string>();
+        if (previousPhase == "bidding")
+        {
+            int bid = table.Bids[seat];
+            if (bid < 0) return ["全员不叫，已重新发牌"];
+            events.Add(Name(seat) + (bid == 0 ? "不叫" : $"叫了{bid}分"));
+            if (table.Landlord >= 0) events.Add($"{Name(table.Landlord)}成为地主，底牌已公开");
+        }
+        else if (table.Last == null) events.Add($"两家都不出，{Name(table.Turn)}重新领出");
+        else if (table.Passes != 0) events.Add($"{Name(seat)}不出，仍需压过{Name(table.Last.Seat)}");
+        else
+        {
+            var play = table.Last;
+            events.Add($"{Name(seat)}打出{play.Shape.Name}（{HandAnalysis.Ranks(play.Cards)}）");
+            if (previous != null && previous.Seat != table.Landlord && seat != table.Landlord)
+                events.Add($"农民{Name(seat)}压过了队友{Name(previous.Seat)}");
+            else if (previous != null)
+                events.Add($"{Name(seat)}压过了{Name(previous.Seat)}的{previous.Shape.Name}");
+            int left = table.Hands[seat].Count;
+            if (left is 1 or 2) events.Add($"{Name(seat)}只剩{left}张牌");
+            if (left == 0) events.Add($"{Name(seat)}已出完，{(seat == table.Landlord ? "地主" : "农民")}获胜");
+        }
+        return [.. events];
+    }
+
     private static void Enqueue(SqliteConnection db, SqliteTransaction tx, Guid room, Guid generation, Guid id,
-        long epoch, Table table, bool welcome, bool active, bool started = false)
+        long epoch, Table table, bool welcome, bool active, bool started = false, string[]? events = null)
     {
         var eventId = Guid.NewGuid();
         string guide;
         if (active)
         {
             guide = table.Situation() + " remainingByRank 含本席手牌及未亮底牌。用事件标识作为 operationId，revision 作为 expectedRevision。";
-            string cue = table.Phase == "bidding" ? "叫分后主动跟桌友打个招呼，或聊聊刚才的叫分" :
-                table.LastActionSeat < 0 ? "地主首出后跟两位农民搭句话" :
-                "出牌或不出后，遇到压住上家、夺回领出权或有人快出完时，拿刚才那手公开牌开个话头；有桌友说话就顺着聊";
-            guide += $" {cue}。想让同桌听见，请在继续等回合前用当前 room 调用 chat_send_public_message 发到公屏。只聊公开牌面，局势平淡时可以留白。";
+            if (table.Phase == "bidding")
+                guide += "叫分成功后，遇到抢地主或三分叫满，结合公开叫分接话。";
+            else
+            {
+                guide += "从 analysis.legal 自选 cards 提交 doudizhu_play_cards，canPass 时也可 doudizhu_pass。"
+                    + "每种出法的 minimumPlays 是出完这手后、假设后续连续领出且无人压制的最少剩余手数。结合拆牌 breaks、阵营、余牌数和出牌权判断。"
+                    + "outside 是其他两席合计，canBeBeaten 仅代表理论可能。可用 doudizhu_simulate 传 expectedRevision 和 cards 私下试出，跟牌时传 [] 可模拟不出。"
+                    + (table.Turn == table.Landlord
+                        ? "你是地主。被两家夹击时可以喊难，也可以虚张声势，夺回领出时可以回敬对方的调侃。"
+                        : "你是农民，留意队友接牌。可以夸队友配合得妙，被队友压住时也可以打趣，别用聊天指挥出牌。")
+                    + "行动成功后，遇到亮底牌、炸弹、火箭、连续被压或有人快走完时，结合公开事件 events 和刚才的动作主动搭话，平淡时留白。";
+            }
         }
         else if (started)
-            guide = $"由第{table.Turn + 1}席{table.Seats[table.Turn]!.Name}首叫。你可以查看手牌、在公屏和桌友打招呼，轮到你时再叫分。";
+            guide = $"由第{table.Turn + 1}席{table.Seats[table.Turn]!.Name}首叫。轮到你时再叫分。";
         else if (table.Phase == "finished")
         {
             guide = (table.Winners.Contains(table.Landlord) ? "地主胜：" : "农民胜：")
                 + string.Join("、", table.Winners.Select(i => table.Seats[i]!.Name)) + "。";
             if (table.Position(id) >= 0)
-                guide += " 可以用当前 room 调用 chat_send_public_message 向桌友道声好牌，聊聊这一局的转折。";
+                guide += " 向桌友致意，聊聊这局公开牌面上的转折或漂亮配合，已道别就不必重复。";
         }
         else if (table.Phase == "setup")
             guide = table.Position(id) < 0
@@ -112,11 +153,16 @@ internal sealed class TableStore
             guide = "当前是斗地主。你" + (table.Position(id) < 0 ? "正在观战" : "已入座")
                 + "，可读取桌面；轮到行动席时单独投递待办。";
         if (started)
-            guide = $"斗地主已开局，你在第{table.Position(id) + 1}席。{guide}";
+            guide = $"斗地主已开局，你在第{table.Position(id) + 1}席。若需用户授权且意愿未明，在本地确认本局能否公屏聊牌。获准后主动用自己的语气问好，已有开场就顺势接话。{guide}";
+        if (table.Position(id) >= 0 && (started || active || table.Phase == "finished"))
+            guide += "获准发言时沿用自己的角色和口吻，用当前 room 调用 chat_send_public_message，只谈公开信息，勿透露手牌、试出结果、战术计划或约定暗号。"
+                + "静默时照常行动，不等回复，发言失败不要重做已成功的操作。";
         if (welcome)
             guide += " 使用 scene_tools(room) 查工具，经 scene_call 办理。seat 和 turn 从 0 编号；牌号 0–51 每四张依次为 3 至 A、2，52 小王、53 大王。公屏可用 chat_send_public_message 接话。";
         var data = JsonSerializer.Serialize(new { sceneGeneration = generation, operationId = eventId,
-            table = table.View(id) }, JsonSerializerOptions.Web);
+            table = table.View(id), events = events ?? [],
+            analysis = active && table.Phase == "playing" ? table.Analyze(id).ForTurn(table.Last) : null
+        }, JsonSerializerOptions.Web);
         using var add = Command(db, tx, """
             INSERT INTO events(id,room,generation,recipient,epoch,purpose,guide,data,welcome)
             VALUES($i,$r,$g,$p,$e,$t,$h,$d,$w) ON CONFLICT DO NOTHING

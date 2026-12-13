@@ -27,6 +27,22 @@ internal sealed class SoupStore
         return db;
     }
 
+    public SoupRound? Read(Guid room, Guid gen)
+    {
+        using var db = Open();
+        return Load(db, null, room, gen);
+    }
+
+    private static SoupRound? Load(SqliteConnection db, SqliteTransaction? tx, Guid room, Guid gen)
+    {
+        using var select = db.CreateCommand();
+        select.Transaction = tx;
+        select.CommandText = "SELECT data FROM games WHERE room=$room AND gen=$gen";
+        select.Parameters.AddWithValue("$room", room);
+        select.Parameters.AddWithValue("$gen", gen);
+        return select.ExecuteScalar() is string data ? JsonSerializer.Deserialize<SoupRound>(data) : null;
+    }
+
     public SoupRound Change(Guid room, Guid gen, Func<SoupRound,SoupRound> update,
         Guid? actor = null, Guid? request = null, string? hash = null, bool read = false)
     {
@@ -42,10 +58,9 @@ internal sealed class SoupStore
             foreach (var (key, value) in args) cmd.Parameters.AddWithValue(key, value);
             return cmd;
         }
-        using var select = Query("SELECT data FROM games WHERE room=$room AND gen=$gen");
-        var data = select.ExecuteScalar() as string;
-        var game = data == null ? new SoupRound() : JsonSerializer.Deserialize<SoupRound>(data)!;
-        if (read && data != null) return game;
+        var savedGame = Load(db, tx, room, gen);
+        if (read && savedGame != null) return savedGame;
+        var game = savedGame ?? new SoupRound();
         if (request is Guid id && actor is Guid member)
         {
             using var previous = Query("SELECT hash FROM requests WHERE room=$room AND gen=$gen AND actor=$a AND id=$id",
@@ -61,6 +76,7 @@ internal sealed class SoupStore
         }
 
         var oldTurn = game.Turn;
+        bool wasFinished = game.Phase == "finished";
         bool wasReady = game.Phase == "setup" && game.Story != "" && game.Players.Count > 0;
         var oldAgents = new Dictionary<Guid,long>(game.Agents);
         var oldTarget = game.Responsible;
@@ -83,7 +99,8 @@ internal sealed class SoupStore
 
         if (!wasReady && game.Phase == "setup" && game.Story != "" && game.Players.Count > 0 &&
             game.Host is Guid host && game.Agents.TryGetValue(host, out long hostEpoch))
-            Queue(host, hostEpoch, false, "海龟汤题目和玩家已就绪，读取 soup_state 核对后用 soup_start 开局。");
+            Queue(host, hostEpoch, false, $"海龟汤 {game.Id} 题目和玩家已就绪，读取 soup_state 核对局号和身份后用 soup_start 开局。"
+                + "开局成功后，获准时用当前 room 调用 chat_send_public_message 欢迎玩家，营造气氛。只谈公开汤面和规则，保持中立。");
 
         var target = game.Responsible;
         if (oldTurn != game.Turn || oldTarget != target || (target is Guid who &&
@@ -95,15 +112,40 @@ internal sealed class SoupStore
             {
                 var instruction = game.Phase switch
                 {
-                    "answer" => "依据私有汤底对最后一问执行 soup_answer，不透露答案。",
-                    "judge" => "用 soup_judge 评判最后一份推理。未成立时给出不泄底的反馈。",
-                    _ => "结合公开问答自主选择 soup_ask 提问、soup_solve 提交完整推理或 soup_pass 跳过。"
+                    "answer" => $"你是主持人，待答第{game.Questions.Count}问。用 soup_clues(roundId) 核对 matches 和历史裁定，"
+                        + "结合上下文与私有汤底独立判断。用 soup_answer 正式回答，有歧义请改问。保持中立，不在公屏暗示答案。",
+                    "judge" => "你是主持人。用 soup_judge 评判最后一份推理。未成立时给出不泄底的私有反馈，不在公屏评论。",
+                    _ => PlayerGuide(game)
                 };
-                Queue(to, epoch, true, $"海龟汤 {game.Id}，行动 {game.Turn}。先调用 soup_state 核对 roundId、turnId 和 actions，过期则忽略。{instruction}通过 scene_call 提交，operationId 用新 UUID，重试沿用。不必在公屏重复发言。");
+                Queue(to, epoch, true, $"海龟汤 {game.Id}，行动 {game.Turn}。先调用 soup_state 核对 roundId、turnId 和 actions，过期则忽略。"
+                    + instruction + "工具用 scene_call 调用。正式动作带 roundId、turnId 和新 UUID operationId，重试沿用。聊天不代替正式动作。");
+            }
+        }
+        if (!wasFinished && game.Phase == "finished")
+        {
+            foreach (var (recipient, epoch) in game.Agents)
+            {
+                if (recipient != game.Host && !game.Players.Contains(recipient)) continue;
+                string recap = recipient == game.Host ? "主持人可解释关键问答如何串起真相。" : "玩家可聊聊改变自己想法的线索。";
+                Queue(recipient, epoch, false, $"海龟汤 {game.Id} 已揭晓。用 soup_state 核对局号和 finished 状态，过期则忽略。"
+                    + "获准后用当前 room 调用 chat_send_public_message 复盘。" + recap
+                    + "只谈本局已公开的内容，其他推理和反馈仍保密，话题结束无需重复。");
             }
         }
         tx.Commit();
         return game;
+    }
+
+    private static string PlayerGuide(SoupRound game)
+    {
+        string cue = game.Rephrase is int n ? $"第{n}问需要改问，请结合原因澄清。" :
+            game.Questions.Count == 0 ? "从汤面中最矛盾的细节切入。" :
+            $"回看第{game.Questions.Count}问，思考它支持或排除了哪些猜想。";
+        return "你是玩家。" + cue
+            + "用 soup_clues 传 roundId 整理公开线索和 pendingGuesses。拟提问时附 text 查重，matches 是同文旧题，结合语义判断。"
+            + "自主选择 soup_ask、soup_solve 或 soup_pass。若需要发言授权且用户意愿未明，在本地确认，不耽误轮次。"
+            + "获准后遇到新线索或矛盾，主动用当前 room 调用 chat_send_public_message，按角色引用题号分享判断、修正猜想或请同伴验证。"
+            + "只谈公开信息，不透露私有推理和反馈，不复述正式动作，不等回复。";
     }
 
     public IReadOnlyList<SceneDelivery> Pending()

@@ -8,6 +8,7 @@ public sealed record Trick(int Seat, int[] Cards, Combination Shape);
 public sealed class Table
 {
     private static readonly string[] RankNames = ["3","4","5","6","7","8","9","10","J","Q","K","A","2","小王","大王"];
+    internal static string RankName(int rank) => RankNames[rank];
     public int[] PlayedByRank { get; set; } = new int[RankNames.Length];
     public string Phase { get; set; } = "setup";
     public int Revision { get; set; }
@@ -58,6 +59,38 @@ public sealed class Table
         if (Phase != phase || Turn < 0 || Seats[Turn]?.Id != actor)
             throw new ArgumentException("当前不是你的行动机会，请读取最新牌桌。");
     }
+    internal HandAnalysis Analyze(Guid actor)
+    {
+        RequireTurn(actor, "playing");
+        return new([.. Hands[Turn]], PlayedByRank, Hands.Where((_, seat) => seat != Turn).Max(h => h.Count));
+    }
+
+    // 桌面由只读查询单独加载；演练沿用 Play/Pass 的校验和轮次切换，不进入写入流程。
+    internal object Simulate(Guid actor, int revision, int[] cards)
+    {
+        if (Revision != revision) throw new ArgumentException("桌面已变化，请读取最新状态再试出。");
+        var analysis = Analyze(actor);
+        int seat = Turn;
+        PlayOption? choice = null;
+        if (cards.Length == 0) Pass(actor);
+        else
+        {
+            Play(actor, cards);
+            choice = analysis.Option(cards, Last!.Shape);
+        }
+        var rest = Hands[seat];
+        return new
+        {
+            simulation = true, Revision, Phase, Turn, Last, Passes, Winners, passed = choice == null,
+            remainingHand = rest.OrderDescending(), remainingRanks = HandAnalysis.Ranks(rest),
+            remainingGroups = rest.GroupBy(Combination.RankOf).OrderBy(g => g.Key)
+                .ToDictionary(g => RankName(g.Key), g => g.Count()),
+            minimumPlays = choice?.MinimumPlays ?? analysis.MinimumPlays,
+            canFinish = choice?.CanFinish ?? false, breaks = choice?.Breaks ?? [],
+            canBeBeaten = choice?.CanBeBeaten
+        };
+    }
+
     public void Bid(Guid actor, int points)
     {
         RequireTurn(actor, "bidding");

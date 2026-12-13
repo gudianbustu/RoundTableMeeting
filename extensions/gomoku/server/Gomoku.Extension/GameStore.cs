@@ -81,7 +81,8 @@ internal sealed class GameStore
                     var eventId = Guid.NewGuid();
                     var payload = act ? snapshot with
                     {
-                        Action = new(generation, "gomoku_move", new(eventId,game.Revision))
+                        Action = new(generation, "gomoku_move", new(eventId,game.Revision)),
+                        Analysis = GomokuAnalysis.From(game)
                     } : snapshot;
                     using var insert = Command(db, tx, """
                         INSERT INTO game_events(id,room,generation,recipient,epoch,revision,actionable,guide,scene_data)
