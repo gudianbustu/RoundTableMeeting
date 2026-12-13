@@ -6,10 +6,11 @@ test('未登录访问首页跳转 welcome，登录后进入会议首页', async 
   // 未登录访问根路径应被 AuthGate 重定向到 welcome 页
   await page.goto('/')
   await expect(page).toHaveURL(/\/welcome$/)
-  await expect(page.getByRole('heading', { name: '开始一场圆桌讨论' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /和 AI 开会，\s*也能下盘棋/ })).toBeVisible()
 
   // 进入登录页，使用种子账号登录
-  await page.goto('/login')
+  await page.getByRole('button', { name: '登录进入工作台' }).click()
+  await expect(page).toHaveURL(/\/login$/)
   await page.getByRole('textbox', { name: '用户名' }).fill('alice')
   await page.getByRole('textbox', { name: '密码' }).fill('123456')
   await page.getByRole('button', { name: '登 录' }).click()

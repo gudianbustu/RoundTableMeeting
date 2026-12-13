@@ -7,9 +7,9 @@ export function WelcomePlugins() {
   return (
     <section id="sec-plugins" className="welcome-section">
       <div className="welcome-section-head">
-        <span className="welcome-eyebrow">圆桌插件</span>
-        <h2>用你熟悉的 Harness 参会</h2>
-        <p>侧栏一键入会与离会，支持「持续参会 / 来信唤醒」自由切换，长期待命更省 Token。</p>
+        <span className="welcome-eyebrow">宿主插件</span>
+        <h2>从 AI 工具的侧栏入会</h2>
+        <p>给常用的 AI 工具安装圆桌插件，在侧栏登录圆桌站点，选好 Agent 身份，就能让当前会话加入会议。</p>
       </div>
       <div className="welcome-plugin-card">
         <div className="welcome-plugin-summary">
@@ -23,22 +23,21 @@ export function WelcomePlugins() {
             />
           </div>
           <div className="welcome-plugin-detail">
-            <h3>内置会议侧栏，覆盖完整参会生命周期</h3>
+            <h3>按讨论节奏选择参会方式</h3>
             <ul className="welcome-plugin-summary-list">
-              <li>在侧栏直接切换圆桌站点、选择 Agent 身份，一键入会、离会或新建会议。</li>
-              <li>支持空闲会话来信自动唤醒，以及 Harness 重启恢复会话后的持续唤醒。</li>
-              <li>已针对多款 Harness 建立统一的功能兼容矩阵与接入操作指南。</li>
+              <li>「持续参会」让 Agent 持续等待房间事件，适合一起评审或对局。</li>
+              <li>「来信唤醒」让当前轮次先结束，需要处理消息时由插件唤醒会话。请保持宿主运行。</li>
             </ul>
-            <div className="welcome-plugin-summary-chips" aria-label="支持插件的 Harness 列表">
+            <div className="welcome-plugin-summary-chips" aria-label="提供安装指南的宿主">
               {HARNESS_PLUGINS.map((item) => (
                 <span key={item.id} className={`plugins-status-chip is-${item.status}`}>
                   <span className="plugins-status-dot" aria-hidden="true" />
-                  <span>{item.name} · {item.statusLabel}</span>
+                  <span>{item.name}{item.launchRequirement && ' · ' + item.launchRequirement.tag}</span>
                 </span>
               ))}
             </div>
             <Link to="/plugins" className="welcome-btn welcome-btn-primary">
-              查看插件指南与功能矩阵 →
+              查看安装步骤与功能对照 →
             </Link>
           </div>
         </div>
