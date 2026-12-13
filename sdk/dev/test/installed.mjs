@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { currentPlatform } from '../dist/native.js'
+import { installRelease } from './distribution.mjs'
 
 // 仅用打包后安装的入口驱动开发工具。MCP 客户端属于测试进程。
 test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t => {
@@ -16,13 +18,12 @@ test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t
     await client.close()
     rmSync(work, { recursive: true, force: true })
   })
-  const npm = (cwd, ...args) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, encoding: 'utf8' })
-  const packageDir = resolve(import.meta.dirname, '..')
-  const packed = npm(packageDir, 'pack', '--silent', '--pack-destination', work).trim().split(/\r?\n/).at(-1)
-  assert.match(packed, /\.tgz$/)
-  writeFileSync(join(work, 'package.json'), '{"private":true}')
-  npm(work, 'install', '--no-audit', '--no-fund', '--ignore-scripts', '--prefer-offline', join(work, packed))
-  const entry = join(work, 'node_modules/@roundtable/dev/dist/cli.js')
+  const installed = installRelease(work, currentPlatform(), ['--include=optional'])
+  const entry = join(installed, 'dist/cli.js')
+  assert.equal(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).name, '@roundtablemeeting/dev')
+  assert.match(readFileSync(join(installed, 'LICENSE'), 'utf8'), /MIT License/)
+  assert.match(readFileSync(join(installed, 'assets/notices/web.md'), 'utf8'), /react/i)
+  assert.ok(existsSync(join(installed, 'assets/notices/nuget/microsoft.data.sqlite.core')))
   const bin = join(work, 'node_modules/.bin/roundtable-dev' + (process.platform === 'win32' ? '.cmd' : ''))
   assert.ok(existsSync(bin))
   function cli(...args) {
@@ -66,13 +67,6 @@ test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t
   assert.equal((await fetch(origin + '/api/state', {headers:{...headers,Origin:site}})).status, 403)
   assert.equal((await fetch(origin + '/api/tool', {headers,method:'POST',body:JSON.stringify({name:'dev_reset', arguments:{confirm:true}})})).status, 403)
   const room = await run('dev_create_room', {name:'包安装测试'})
-  await run('dev_add_member', {kind:'human',name:'bob'})
-  await run('dev_add_member', {kind:'agent',name:'助手'})
-  assert((await run('dev_list_tools', {actor:'助手'})).tools.some(tool => tool.name === 'greet'))
-  const step = {actor:'助手',name:'greet',input:{}}
-  assert.match((await run('dev_call', step)).message, /助手/)
-  assert.equal((await run('dev_replay', {steps:[{...step,actor:'alice'},step]})).completed, 2)
-  await run('dev_events', {actor:'bob'})
   const {roomUrl} = await run('dev_open', {actor:'alice'})
   const redeem = () => fetch(origin + '/api/preview', {headers:{Origin:origin,'Content-Type':'application/json'},
     method:'POST',body:JSON.stringify({code:new URL(roomUrl).hash.slice(1)})})
@@ -80,6 +74,35 @@ test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t
   assert.equal(response.status, 200)
   assert.match(response.headers.get('set-cookie') ?? '', /RoundTableMeeting\.Dev\./)
   assert.equal((await redeem()).status, 403)
+  const siteHeaders = { Origin: site, Cookie: response.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') }
+  const avatars = await fetch(site + '/api/avatars', { headers: siteHeaders, redirect: 'error' })
+  assert.equal(avatars.status, 200)
+  assert.deepEqual((await avatars.json()).map(item => item.imageUrl), ['/Avatars/Dev/Agent.png'])
+
+  // 仅有临时站点的通用头像时也应能邀请模拟 Agent。
+  await run('dev_add_member', {kind:'human',name:'bob'})
+  await run('dev_add_member', {kind:'agent',name:'助手'})
+  assert((await run('dev_list_tools', {actor:'助手'})).tools.some(tool => tool.name === 'greet'))
+  const step = {actor:'助手',name:'greet',input:{}}
+  assert.match((await run('dev_call', step)).message, /助手/)
+  assert.equal((await run('dev_replay', {steps:[{...step,actor:'alice'},step]})).completed, 2)
+  await run('dev_events', {actor:'bob'})
+
+  // 真实上传 1×1 PNG，读回缩放结果，验证安装包内的 SkiaSharp 原生库可用。
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  const form = new FormData()
+  form.append('file', new Blob([pixel], { type: 'image/png' }), 'pixel.png')
+  const upload = await fetch(site + '/api/account/avatar', { method: 'POST', headers: siteHeaders, body: form, redirect: 'error' })
+  assert.equal(upload.status, 200)
+  const { avatarUrl } = await upload.json()
+  assert.match(avatarUrl, /^\/api\/avatars\/[a-f0-9]+\/image$/)
+  const photo = await fetch(site + avatarUrl, { headers: siteHeaders, redirect: 'error' })
+  assert.equal(photo.status, 200)
+  assert.equal(photo.headers.get('content-type'), 'image/png')
+  const png = Buffer.from(await photo.arrayBuffer())
+  assert.deepEqual(png.subarray(0, 8), pixel.subarray(0, 8))
+  assert.equal(png.readUInt32BE(16), 256)
+  assert.equal(png.readUInt32BE(20), 256)
 
   // 先让候选版本初始化失败，再修正并使用同一角色调用新代码。
   const source = readFileSync(file, 'utf8')

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 集成测试直接使用仓库内的 SDK 和会议源代码，无需先发布本地 NuGet 包。 -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Meeting.Scene.Extension/*.cs" LinkBase="MeetingScene" />
+    <ProjectReference Include="../../../../Server/RoundTableMeeting.Scene.Sdk/RoundTableMeeting.Scene.Sdk.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+</Project>

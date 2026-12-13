@@ -15,7 +15,7 @@ public sealed class MeetingInformationTests
         using var login = await owner.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, cancellationToken: TestContext.Current.CancellationToken);
         login.EnsureSuccessStatusCode();
         var creationRequestId = Guid.NewGuid();
-        var original = new { creationRequestId, name = "Original", description = "Before" };
+        var original = new { creationRequestId, sceneId = "meeting", name = "Original", description = "Before" };
         using var created = await owner.PostAsJsonAsync("/api/meetings", original, cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
         var data = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
@@ -29,7 +29,7 @@ public sealed class MeetingInformationTests
         var result = (await replay.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken)).GetProperty("meeting");
         Assert.Equal("Updated", result.GetProperty("name").GetString());
         Assert.False(result.TryGetProperty("description", out var description) && description.ValueKind == JsonValueKind.String);
-        using var mismatch = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId, name = "Updated" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var mismatch = await owner.PostAsJsonAsync("/api/meetings", original with { name = "Updated" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
     }
 }

@@ -9,6 +9,8 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.157.0" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
     <PackageVersion Include="Materal.Extensions.DependencyInjection" Version="1.4.4" />
+    <!-- 圆桌仅用 Materal 注册服务，移除未使用且跨平台再分发授权不明确的拼音组件。 -->
+    <PrunePackageReference Include="PinYinConverterCore" Version="1.0.2" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />

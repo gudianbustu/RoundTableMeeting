@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { checkAssets } from '../scripts/check-assets.mjs'
 import {
   buildProject, createProject, environment, generateKey, inspectProject,
   packageRelease, validateProject, verifyRelease,
@@ -13,6 +14,24 @@ async function workspace(t) {
   t.after(() => rm(cwd, { recursive: true, force: true }))
   return { root: join(cwd, '问候'), output: join(cwd, 'release'), key: join(cwd, 'author.pem') }
 }
+
+test('开发工具禁止分发拼音组件或残留的宿主依赖声明', async t => {
+  const { output } = await workspace(t)
+  const assets = join(import.meta.dirname, '../assets')
+  await cp(assets, output, { recursive: true, filter: file => file !== join(assets, 'runtimes') })
+  checkAssets(output)
+
+  const dll = join(output, 'host/PinYinConverterCore.dll')
+  await writeFile(dll, '')
+  assert.throws(() => checkAssets(output), /PinYinConverterCore/)
+  await rm(dll)
+
+  const file = join(output, 'host/RoundTableMeeting.deps.json')
+  const deps = JSON.parse(await readFile(file, 'utf8'))
+  deps.libraries['PinYinConverterCore/1.0.2'] = { type: 'package' }
+  await writeFile(file, JSON.stringify(deps))
+  assert.throws(() => checkAssets(output), /PinYinConverterCore/)
+})
 
 test('从包内模板创建独立工程，按同一 SDK 构建并使用市场规则校验', async t => {
   const { root } = await workspace(t)

@@ -47,6 +47,14 @@ internal static class MeetingHttpTestHelpers
 		Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
 	}
 
+	internal static async Task<JsonElement> ReadChatPageAsync(HttpClient client, Guid meetingId, object? query = null)
+	{
+		var ct = TestContext.Current.CancellationToken;
+		using var response = await client.PostAsJsonAsync($"/api/rooms/{meetingId}/chat/historyPage", query ?? new { }, ct);
+		response.EnsureSuccessStatusCode();
+		return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+	}
+
 	internal static async Task PostHumanMessageAsync(HttpClient client, Guid meetingId, string content)
 	{
 		using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, $"/api/meetings/{meetingId}/messages")

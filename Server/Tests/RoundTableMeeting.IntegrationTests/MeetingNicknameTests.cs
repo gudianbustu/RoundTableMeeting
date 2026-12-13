@@ -34,7 +34,7 @@ public sealed class MeetingNicknameTests
         login.EnsureSuccessStatusCode();
         async Task<(Guid Id, string Code)> Create(string name)
         {
-            using var response = await human.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name });
+            using var response = await human.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name });
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadFromJsonAsync<JsonElement>();
             return (json.GetProperty("meeting").GetProperty("meetingId").GetGuid(), json.GetProperty("invitation").GetProperty("meetingCode").GetString()!);
@@ -69,9 +69,9 @@ public sealed class MeetingNicknameTests
         var agentId = initial.Single(m => m.GetProperty("type").GetString() == "agent").GetProperty("participantId").GetGuid();
         var person = initial.Single(m => m.GetProperty("type").GetString() == "human");
         var humanId = person.GetProperty("participantId").GetGuid();
-        await Call("send_public_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "Public before rename" });
-        await Call("send_private_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["recipientParticipantId"] = humanId, ["content"] = "Private before rename" });
-        using var posted = await human.PostAsJsonAsync($"/api/meetings/{first.Id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "Human before rename" }, cancellationToken: TestContext.Current.CancellationToken);
+        await Call("chat_send_public_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "Public before rename" });
+        await Call("chat_send_private_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["recipientParticipantId"] = humanId, ["content"] = "Private before rename" });
+        using var posted = await human.PostAsJsonAsync($"/api/rooms/{first.Id}/chat/send", new { submissionId = Guid.NewGuid(), content = "Human before rename" }, cancellationToken: TestContext.Current.CancellationToken);
         posted.EnsureSuccessStatusCode();
         var endpoint = $"/api/meetings/{first.Id}/participants/me/display-name";
         using (var foreignRequest = new HttpRequestMessage(HttpMethod.Put, endpoint) { Content = JsonContent.Create(new { displayName = "Denied name" }) })
@@ -93,23 +93,32 @@ public sealed class MeetingNicknameTests
         var elsewhere = await Members(other);
         Assert.Contains(elsewhere, p => p.GetProperty("displayName").GetString() == "Agent one");
         Assert.DoesNotContain(elsewhere, p => p.GetProperty("displayName").GetString() == "Alice here");
-        var history = JsonDocument.Parse(await Call("history", new() { ["room"] = room, ["limit"] = 10 })).RootElement.GetProperty("items").EnumerateArray().ToArray();
-        Assert.All(history.Where(m => m.GetProperty("content").GetString()!.EndsWith("before rename")), m =>
-            Assert.Equal(m.GetProperty("author").GetProperty("participantId").GetGuid() == agentId ? "Agent renamed" : "Alice here",
-                m.GetProperty("author").GetProperty("displayName").GetString()));
-        Assert.Contains(history, m => m.GetProperty("visibility").GetString() == "private" && m.GetProperty("recipient").GetProperty("participantId").GetGuid() == humanId);
-        Assert.Contains(history, m => m.GetProperty("content").GetString() == "Human before rename");
+        // 历史消息保留发送时的昵称，收发双方始终按成员标识关联。
+        var history = JsonDocument.Parse(await Call("chat_history", new() { ["room"] = room, ["limit"] = 10 })).RootElement.GetProperty("items").EnumerateArray().ToArray();
+        var publicMessage = Assert.Single(history, m => m.GetProperty("content").GetString() == "Public before rename");
+        var privateMessage = Assert.Single(history, m => m.GetProperty("content").GetString() == "Private before rename");
+        Assert.All(new[] { publicMessage, privateMessage }, m =>
+        {
+            Assert.Equal(agentId, m.GetProperty("authorParticipantId").GetGuid());
+            Assert.Equal("Agent one", m.GetProperty("authorDisplayName").GetString());
+        });
+        Assert.Equal("public", publicMessage.GetProperty("visibility").GetString());
+        Assert.Equal("private", privateMessage.GetProperty("visibility").GetString());
+        Assert.Equal(humanId, privateMessage.GetProperty("recipient").GetGuid());
+        var humanMessage = Assert.Single(history, m => m.GetProperty("content").GetString() == "Human before rename");
+        Assert.Equal(humanId, humanMessage.GetProperty("authorParticipantId").GetGuid());
+        Assert.Equal(person.GetProperty("displayName").GetString(), humanMessage.GetProperty("authorDisplayName").GetString());
         var replacement = await Attend(first.Id, "Agent one");
         Assert.Contains(await Members(replacement), p => p.GetProperty("displayName").GetString() == "Agent one" && p.GetProperty("participantId").GetGuid() != agentId);
         clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Contains(await Members(room), person => person.GetProperty("participantId").GetGuid() == agentId);
         clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal("renamed", await Call("rename_self", new() { ["room"] = room, ["displayName"] = "Agent renamed" }));
-        await Call("send_public_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "After reconnect" });
-        var latest = JsonDocument.Parse(await Call("history", new() { ["room"] = room })).RootElement.GetProperty("items").EnumerateArray()
-            .Single(item => item.GetProperty("content").GetString() == "After reconnect").GetProperty("author");
-        Assert.Equal(agentId, latest.GetProperty("participantId").GetGuid());
-        Assert.Equal("Agent renamed", latest.GetProperty("displayName").GetString());
+        await Call("chat_send_public_message", new() { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "After reconnect" });
+        var latest = JsonDocument.Parse(await Call("chat_history", new() { ["room"] = room })).RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("content").GetString() == "After reconnect");
+        Assert.Equal(agentId, latest.GetProperty("authorParticipantId").GetGuid());
+        Assert.Equal("Agent renamed", latest.GetProperty("authorDisplayName").GetString());
         Assert.Equal("left", await Call("leave", new() { ["room"] = room }));
         Assert.True((await client.CallToolAsync("rename_self", new Dictionary<string, object?> { ["room"] = room, ["displayName"] = "Invalid" }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
 

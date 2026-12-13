@@ -50,152 +50,256 @@ public sealed class CurrentMcpTests
         Assert.True(response.IsSuccessStatusCode, result.ToString()); return result;
     }
     private static HttpClient Client(TestApplicationFactory f) => f.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true, AllowAutoRedirect = false });
+    private static async Task<string> RoomTool(HttpClient client, string session, string name, object arguments, bool success = true)
+    {
+        using var response = await Rpc(client, session, "tools/call", new { name, arguments });
+        var rpc = await Json(response);
+        Assert.True(rpc.TryGetProperty("result", out var result), rpc.ToString());
+        var text = Assert.Single(result.GetProperty("content").EnumerateArray()).GetProperty("text").GetString()!;
+        Assert.True((result.TryGetProperty("isError", out var error) && error.GetBoolean()) != success, text);
+        return text;
+    }
+
+    private static async Task<JsonElement> RoomResult(HttpClient client, string session, string name, object arguments) =>
+        JsonSerializer.Deserialize<JsonElement>(await RoomTool(client, session, name, arguments));
+
+    private static async Task<(string Session, string Room, Guid Participant)> Attend(
+        HttpClient client, HttpClient human, Guid id, string displayName)
+    {
+        var session = (await Initialize(client)).Session;
+        var link = await SignedAgentInvite.Link(human, id, displayName);
+        var result = await RoomResult(client, session, "attend", new { link });
+        Assert.Equal("joined", result.GetProperty("state").GetString());
+        return (session, result.GetProperty("room").GetString()!, result.GetProperty("participantId").GetGuid());
+    }
+
+    private static Task<JsonElement> Next(HttpClient client, (string Session, string Room, Guid Participant) agent, int waitAttempt) =>
+        RoomResult(client, agent.Session, "next", new { room = agent.Room, waitAttempt })
+            .WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+
+    private static async Task Acknowledge(HttpClient client, (string Session, string Room, Guid Participant) agent, JsonElement delivery)
+    {
+        var eventId = delivery.GetProperty("eventId").GetGuid();
+        Assert.True(bool.Parse(await RoomTool(client, agent.Session, "acknowledge_event", new { room = agent.Room, eventId })));
+    }
+
+    private static HttpRequestMessage Transfer(JsonElement ticket, HttpMethod method)
+    {
+        Assert.Equal(method.Method, ticket.GetProperty("method").GetString());
+        var request = new HttpRequestMessage(method, ticket.GetProperty("url").GetString());
+        request.Headers.Authorization = new("Bearer", ticket.GetProperty("bearerToken").GetString());
+        return request;
+    }
+
     [Fact]
     public async Task ToolsExposeCurrentConcreteSchemasAndNoTaskProtocol()
     {
-        using var f = new TestApplicationFactory(); using var c = Client(f);
-        var init = await Initialize(c); Assert.Equal("mcp-preview-v2", init.Result.GetProperty("serverInfo").GetProperty("version").GetString());
+        using var f = new TestApplicationFactory();
+        using var c = Client(f);
+        var init = await Initialize(c);
+        Assert.Equal("mcp-preview-v2", init.Result.GetProperty("serverInfo").GetProperty("version").GetString());
         using var response = await Rpc(c, init.Session, "tools/list", new { });
         var tools = (await Json(response)).GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
         string[] connectionTools = [
-            "join_meeting", "get_meeting_info", "read_messages", "wait_messages",
-            "send_message", "get_message", "get_submission", "list_attachments",
-            "renew_agent_lease", "disconnect_agent", "leave_meeting", "get_meeting_status",
-            "prepare_attachment_transfer"
+            "join_meeting", "get_meeting_info", "renew_agent_lease", "disconnect_agent", "leave_meeting", "get_meeting_status"
         ];
         string[] roomTools = [
-            "attend", "next", "stage_text_part", "submit_staged_text",
-            "read_message_text", "rename_self", "list_participants", "history",
-            "reply", "send_public_message", "send_private_message", "skip",
-            "attachment_transfer", "leave"
+            "attend", "next", "acknowledge_event", "rename_self", "list_participants", "leave",
+            "scene_tools", "scene_call", "room_chat_tools", "room_chat_call",
+            "chat_history", "chat_send_public_message", "chat_send_private_message"
         ];
         var names = tools.Select(t => t.GetProperty("name").GetString()!).ToArray();
         Assert.Equal(connectionTools.Concat(roomTools).Order(), names.Order());
         Assert.DoesNotContain(tools, t => t.GetProperty("name").GetString() is "wait_for_mention" or "reply_to_mention" or "confirm_context");
+        Assert.All(tools, tool => Assert.Equal("object", tool.GetProperty("inputSchema").GetProperty("type").GetString()));
         Assert.All(tools.Where(t => connectionTools.Contains(t.GetProperty("name").GetString())), t => Assert.True(t.TryGetProperty("outputSchema", out _), t.ToString()));
     }
+
     [Fact]
     public async Task JoinPrivateVisibilityReplayFragmentWaitTakeoverFilesAndLeave()
     {
-        using var f = new TestApplicationFactory(); using var human = Client(f); using var c = Client(f);
-        await Post(human, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
-        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "MCP preview" });
-        var meetingId = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
-        var workspace = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
+        using var f = new TestApplicationFactory();
+        using var human = Client(f);
+        using var c = Client(f);
+        await MeetingHttpTestHelpers.LoginAsync(human, "alice", "test-password-alice");
+        var (meetingId, _) = await MeetingHttpTestHelpers.CreateMeetingAsync(human, "MCP preview");
+        var ct = TestContext.Current.CancellationToken;
+        var workspace = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", ct);
         var humanId = workspace.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
-        var a = await Initialize(c); var b = await Initialize(c);
+        var a = await Initialize(c);
+        var b = await Initialize(c);
         var ja = await Call(c, a.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA") });
-        using var roomResponse = await Rpc(c, a.Session, "tools/call", new { name = "attend",
-            arguments = new { link = await SignedAgentInvite.Link(human, meetingId, "Room agent") } });
-        var roomContent = (await Json(roomResponse)).GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString();
-        using var admission = JsonDocument.Parse(roomContent!);
-        Assert.Equal("joined", admission.RootElement.GetProperty("state").GetString());
         var jb = await Call(c, b.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentB") });
-        var aid = ja.GetProperty("connectionSessionId").GetGuid(); var ap = ja.GetProperty("participantId").GetGuid();
+        var aid = ja.GetProperty("connectionSessionId").GetGuid();
+        var ap = ja.GetProperty("participantId").GetGuid();
         var bid = jb.GetProperty("connectionSessionId").GetGuid();
         var repeated = await Call(c, a.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA") });
         Assert.Equal(aid, repeated.GetProperty("connectionSessionId").GetGuid());
-        var humanPrivate = await Post(human, $"/api/meetings/{meetingId}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "secret😀", visibility = "private", recipientParticipantId = ap });
-        var hiddenId = humanPrivate.GetProperty("message").GetProperty("messageId").GetGuid();
-        var hidden = await Call(c, b.Session, "read_messages", new { connectionSessionId = bid });
+
+        // 聊天由 attend 取得的私有房间句柄授权。连接会话只管理身份和租约。
+        var author = await Attend(c, human, meetingId, "Room agent");
+        var outsider = await Attend(c, human, meetingId, "Another agent");
+        var room = author.Room;
+        Task<JsonElement> ChatCall(string name, object input) =>
+            RoomResult(c, author.Session, "room_chat_call", new { room, name, input });
+        var operations = await RoomResult(c, author.Session, "room_chat_tools", new { room });
+        var names = operations.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("chat_upload_attachment", names);
+        Assert.Contains("chat_download_attachment", names);
+        Assert.Contains("chat_read_message_text", names);
+        var submissionId = Guid.NewGuid();
+        var path = $"/api/rooms/{meetingId}/chat";
+        var humanPrivate = await Post(human, path + "/send", new { submissionId, content = "secret😀", recipient = author.Participant });
+        var hiddenId = humanPrivate.GetProperty("id").GetGuid();
+        var saved = await Post(human, path + "/submissionResult", new { submissionId });
+        Assert.Equal(hiddenId, saved.GetProperty("message").GetProperty("id").GetGuid());
+        var hidden = await RoomResult(c, outsider.Session, "chat_history", new { room = outsider.Room });
         Assert.Empty(hidden.GetProperty("items").EnumerateArray());
-        Assert.Equal(0, hidden.GetProperty("visibleThroughSequence").GetInt64());
-        var denied = await Call(c, b.Session, "get_message", new { connectionSessionId = bid, messageId = hiddenId }, false);
-        Assert.Equal("message_not_found", denied.GetProperty("errorCode").GetString());
-        var first = await Call(c, a.Session, "read_messages", new { connectionSessionId = aid, characterBudget = 6 });
-        Assert.Equal("secret", first.GetProperty("items")[0].GetProperty("message").GetProperty("content").GetString());
-        Assert.Equal(0, first.GetProperty("nextCursor").GetProperty("afterSequence").GetInt64());
-        var last = await Call(c, a.Session, "read_messages", new { connectionSessionId = aid, contentOffset = 6, characterBudget = 1 });
-        Assert.Equal("😀", last.GetProperty("items")[0].GetProperty("message").GetProperty("content").GetString());
-        Assert.True(last.GetProperty("items")[0].GetProperty("complete").GetBoolean());
+        Assert.False(hidden.GetProperty("hasMoreBefore").GetBoolean());
+        var denied = await RoomResult(c, outsider.Session, "chat_history", new { room = outsider.Room, messageId = hiddenId });
+        Assert.Empty(denied.GetProperty("items").EnumerateArray());
+        var visible = await RoomResult(c, author.Session, "chat_history", new { room, messageId = hiddenId });
+        Assert.Equal("secret😀", Assert.Single(visible.GetProperty("items").EnumerateArray()).GetProperty("content").GetString());
+        var notice = await Next(c, author, 0);
+        Assert.Equal("event", notice.GetProperty("state").GetString());
+        Assert.Equal("Notification", notice.GetProperty("purpose").GetString());
+        Assert.Contains("secret😀", notice.GetProperty("guide").GetString());
+        await Acknowledge(c, author, notice);
+        await using (var scope = f.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+            Assert.False(await db.Set<SessionInboxEntry>().AnyAsync(row =>
+                row.MeetingId == meetingId && row.ParticipantId == author.Participant && !row.Completed && !row.Withdrawn, ct));
+        }
+
         var submission = Guid.NewGuid();
-        var payload = new { connectionSessionId = aid, request = new { clientSubmissionId = submission, content = "private reply", replyToMessageId = hiddenId } };
-        var sent = await Call(c, a.Session, "send_message", payload);
+        var payload = new { room, clientSubmissionId = submission, content = "private reply", recipientParticipantId = humanId, replyToMessageId = hiddenId };
+        var sent = await RoomResult(c, author.Session, "chat_send_private_message", payload);
         Assert.Equal("private", sent.GetProperty("visibility").GetString());
-        Assert.Equal("agent", sent.GetProperty("author").GetProperty("kind").GetString());
-        Assert.Equal(humanId, sent.GetProperty("recipient").GetProperty("participantId").GetGuid());
-        var replay = await Call(c, a.Session, "send_message", payload);
-        Assert.Equal(sent.GetProperty("messageId").GetGuid(), replay.GetProperty("messageId").GetGuid());
-        var mismatch = await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { visibility = "public", clientSubmissionId = submission, content = "changed" } }, false);
-        Assert.Equal("submission_mismatch", mismatch.GetProperty("errorCode").GetString());
-        var status = await Call(c, a.Session, "get_submission", new { connectionSessionId = aid, clientSubmissionId = submission });
-        Assert.Equal("saved", status.GetProperty("status").GetString());
+        Assert.Equal("agent", sent.GetProperty("authorKind").GetString());
+        Assert.Equal(humanId, sent.GetProperty("recipient").GetGuid());
+        Assert.Equal(hiddenId, sent.GetProperty("replyToMessageId").GetGuid());
+        var replay = await RoomResult(c, author.Session, "chat_send_private_message", payload);
+        Assert.Equal(sent.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
+        await RoomTool(c, author.Session, "chat_send_private_message", payload with { content = "changed" }, false);
+        var unchanged = await RoomResult(c, author.Session, "chat_history", new { room });
+        var snapshot = unchanged.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "secret😀", "private reply" }, snapshot.Select(message => message.GetProperty("content").GetString()));
+
+        // 短消息一次完整返回。长文本的偏移量按 UTF-8 字节计，分片不能切开表情。
+        var body = "secret😀" + new string('x', 1_000_000);
+        var longMessage = await RoomResult(c, author.Session, "chat_send_private_message", new
+        {
+            room, clientSubmissionId = Guid.NewGuid(), recipientParticipantId = humanId, content = body
+        });
+        var messageId = longMessage.GetProperty("id").GetGuid();
+        var first = await ChatCall("chat_read_message_text", new { messageId, limitBytes = 8 });
+        Assert.Equal("secret", first.GetProperty("content").GetString());
+        Assert.Equal(6, first.GetProperty("nextOffsetBytes").GetInt64());
+        var last = await ChatCall("chat_read_message_text", new { messageId, offsetBytes = 6, limitBytes = 4 });
+        Assert.Equal("😀", last.GetProperty("content").GetString());
+        Assert.Equal(10, last.GetProperty("nextOffsetBytes").GetInt64());
+        var end = await ChatCall("chat_read_message_text", new { messageId, offsetBytes = 1_000_006, limitBytes = 4 });
+        Assert.Equal("xxxx", end.GetProperty("content").GetString());
+        Assert.Equal(JsonValueKind.Null, end.GetProperty("nextOffsetBytes").ValueKind);
+
+        var ticket = await ChatCall("chat_upload_attachment", new { name = "hello.txt", uploadRequestId = Guid.NewGuid() });
+        using var upload = Transfer(ticket, HttpMethod.Post);
+        upload.Content = new StringContent("hello attachment");
+        using var uploaded = await c.SendAsync(upload, ct);
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        var fileId = (await Json(uploaded)).GetProperty("attachmentId").GetGuid();
+        var withFile = await RoomResult(c, author.Session, "chat_send_private_message", new
+        {
+            room, clientSubmissionId = Guid.NewGuid(), content = "file", recipientParticipantId = humanId, attachmentIds = new[] { fileId }
+        });
+        Assert.Equal(fileId, Assert.Single(withFile.GetProperty("attachments").EnumerateArray()).GetProperty("attachmentId").GetGuid());
+        var ownDownload = await ChatCall("chat_download_attachment", new { attachmentId = fileId });
+        using var ownRequest = Transfer(ownDownload, HttpMethod.Get);
+        using var ownResponse = await c.SendAsync(ownRequest, ct);
+        Assert.Equal(HttpStatusCode.OK, ownResponse.StatusCode);
+        Assert.Equal("hello attachment", await ownResponse.Content.ReadAsStringAsync(ct));
+        using var rangeRequest = Transfer(ownDownload, HttpMethod.Get);
+        rangeRequest.Headers.Range = new(0, 4);
+        using var rangeResponse = await c.SendAsync(rangeRequest, ct);
+        Assert.Equal(HttpStatusCode.PartialContent, rangeResponse.StatusCode);
+        Assert.Equal("hello", await rangeResponse.Content.ReadAsStringAsync(ct));
+        var unavailable = await RoomTool(c, outsider.Session, "room_chat_call", new
+        {
+            room = outsider.Room, name = "chat_download_attachment", input = new { attachmentId = fileId }
+        }, false);
+        Assert.DoesNotContain("bearerToken", unavailable);
+        Assert.Equal("left", await RoomTool(c, author.Session, "leave", new { room }));
+        await RoomTool(c, author.Session, "chat_send_public_message", new { room, clientSubmissionId = Guid.NewGuid(), content = "stale" }, false);
+        using var staleUpload = Transfer(ticket, HttpMethod.Post);
+        staleUpload.Content = new StringContent("bad");
+        using var stale = await c.SendAsync(staleUpload, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
         var renewed = await Call(c, a.Session, "renew_agent_lease", new { connectionSessionId = aid });
         Assert.Equal(JsonValueKind.Null, renewed.GetProperty("lifecycleProof").ValueKind);
-        var wait = await Call(c, a.Session, "wait_messages", new { connectionSessionId = aid, afterSequence = 2, timeoutSeconds = 1 });
-        Assert.Equal("idle", wait.GetProperty("kind").GetString());
-        var ticket = await Call(c, a.Session, "prepare_attachment_transfer", new { connectionSessionId = aid, direction = "upload" });
-        var uploadId = Guid.NewGuid();
-        using var upload = new HttpRequestMessage(HttpMethod.Post, $"/mcp-files?uploadRequestId={uploadId}&name=hello.txt") { Content = new StringContent("hello attachment") };
-        upload.Headers.Authorization = new("Bearer", ticket.GetProperty("bearerToken").GetString());
-        using var uploaded = await c.SendAsync(upload, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
-        var fileId = (await Json(uploaded)).GetProperty("attachmentId").GetGuid();
-        var withFile = await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { clientSubmissionId = Guid.NewGuid(), content = "file", visibility = "private", recipientParticipantId = humanId, attachmentIds = new[] { fileId } } });
-        Assert.Single(withFile.GetProperty("attachments").EnumerateArray());
-        var ownDownload = await Call(c, a.Session, "prepare_attachment_transfer", new { connectionSessionId = aid, direction = "download", attachmentId = fileId });
-        using var ownRequest = new HttpRequestMessage(HttpMethod.Get, "/mcp-files"); ownRequest.Headers.Authorization = new("Bearer", ownDownload.GetProperty("bearerToken").GetString());
-        using var ownResponse = await c.SendAsync(ownRequest, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.OK, ownResponse.StatusCode);
-        Assert.Equal("hello attachment", await ownResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        using var rangeRequest = new HttpRequestMessage(HttpMethod.Get, "/mcp-files"); rangeRequest.Headers.Authorization = new("Bearer", ownDownload.GetProperty("bearerToken").GetString());
-        rangeRequest.Headers.Range = new(0, 4);
-        using var rangeResponse = await c.SendAsync(rangeRequest, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.PartialContent, rangeResponse.StatusCode);
-        Assert.Equal("hello", await rangeResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));        var downloadTicket = await Call(c, b.Session, "prepare_attachment_transfer", new { connectionSessionId = bid, direction = "download", attachmentId = fileId });
-        using var download = new HttpRequestMessage(HttpMethod.Get, "/mcp-files"); download.Headers.Authorization = new("Bearer", downloadTicket.GetProperty("bearerToken").GetString());
-        using var unavailable = await c.SendAsync(download, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
         var next = await Initialize(c);
         await Call(c, a.Session, "disconnect_agent", new { connectionSessionId = aid });
         var takeover = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" });
         Assert.Equal(ap, takeover.GetProperty("participantId").GetGuid());
-        await Call(c, a.Session, "send_message", new { connectionSessionId = aid, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "stale" } }, false);
-        using var staleUpload = new HttpRequestMessage(HttpMethod.Post, $"/mcp-files?uploadRequestId={Guid.NewGuid()}&name=x") { Content = new StringContent("bad") };
-        staleUpload.Headers.Authorization = new("Bearer", ticket.GetProperty("bearerToken").GetString());
-        using var stale = await c.SendAsync(staleUpload, TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+        await Call(c, a.Session, "get_meeting_info", new { connectionSessionId = aid }, false);
         var newId = takeover.GetProperty("connectionSessionId").GetGuid();
         await Call(c, next.Session, "disconnect_agent", new { connectionSessionId = newId });
         var unavailableJoin = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" }, false);
         Assert.Equal("new_transport_required", unavailableJoin.GetProperty("errorCode").GetString());
         next = await Initialize(c);
         var reconnected = await Call(c, next.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, meetingId, "AgentA"), joinMode = "reconnect" });
-        Assert.Equal(ap, reconnected.GetProperty("participantId").GetGuid()); newId = reconnected.GetProperty("connectionSessionId").GetGuid();        var left = await Call(c, next.Session, "leave_meeting", new { connectionSessionId = newId, operationId = Guid.NewGuid() });
+        Assert.Equal(ap, reconnected.GetProperty("participantId").GetGuid());
+        newId = reconnected.GetProperty("connectionSessionId").GetGuid();
+        var left = await Call(c, next.Session, "leave_meeting", new { connectionSessionId = newId, operationId = Guid.NewGuid() });
         Assert.Equal("left", left.GetProperty("membershipState").GetString());
-        var roster = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", cancellationToken: TestContext.Current.CancellationToken);
+        var roster = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}", ct);
         Assert.Equal("left", roster.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("participantId").GetGuid() == ap).GetProperty("membershipState").GetString());
         var info = await Call(c, b.Session, "get_meeting_info", new { connectionSessionId = bid });
         Assert.Equal(humanId, info.GetProperty("participants").EnumerateArray().Single(p => p.GetProperty("isCreator").GetBoolean()).GetProperty("participantId").GetGuid());
-        await Call(c, next.Session, "read_messages", new { connectionSessionId = newId }, false);
+        await Call(c, next.Session, "get_meeting_info", new { connectionSessionId = newId }, false);
     }
+
     [Fact]
     public async Task WaitSkipsUnaddressedPublicMessagesAndStopsWhenMeetingIsDeleted()
     {
-        using var f = new TestApplicationFactory(); using var human = Client(f); using var c = Client(f);
-        await Post(human, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
-        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "MCP wait" });
-        var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
+        using var f = new TestApplicationFactory();
+        using var human = Client(f);
+        using var c = Client(f);
+        var ct = TestContext.Current.CancellationToken;
+        await MeetingHttpTestHelpers.LoginAsync(human, "alice", "test-password-alice");
+        var (id, _) = await MeetingHttpTestHelpers.CreateMeetingAsync(human, "MCP wait");
         var session = await Initialize(c);
-        var joined = await Call(c, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, id, "AgentA") });
-        var connection = joined.GetProperty("connectionSessionId").GetGuid(); var participant = joined.GetProperty("participantId").GetGuid();
-        await Post(human, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "ordinary" });
-        var waiting = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, timeoutSeconds = 5 });
-        await Post(human, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@AgentA inspect", mentionCandidates = new[] { new { participantId = participant, startOffset = 0, length = 7 } } });
-        var result = await waiting.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
-        Assert.Single(result.GetProperty("items").EnumerateArray()); Assert.Equal(2, result.GetProperty("nextCursor").GetProperty("afterSequence").GetInt64());
+        var joined = await Call(c, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, id, "Observer") });
+        var agent = await Attend(c, human, id, "AgentA");
+        var participant = agent.Participant;
+        var path = $"/api/rooms/{id}/chat/send";
+        await Post(human, path, new { submissionId = Guid.NewGuid(), content = "ordinary" });
+        var waiting = Next(c, agent, 0);
+        var addressed = await Post(human, path, new { submissionId = Guid.NewGuid(), content = "@AgentA inspect",
+            candidates = new[] { new { participantId = participant, startOffset = 0, length = 7 } } });
+        var result = await waiting;
+        Assert.Equal("event", result.GetProperty("state").GetString());
+        Assert.Contains("@AgentA inspect", result.GetProperty("guide").GetString());
+        Assert.Equal(2, addressed.GetProperty("sequence").GetInt64());
+        await Acknowledge(c, agent, result);
+
+        var deletingWait = Next(c, agent, result.GetProperty("nextWaitAttempt").GetInt32());
         await using (var scope = f.Services.CreateAsyncScope())
         {
-            var activity = await scope.ServiceProvider.GetRequiredService<IAgentActivityService>().FindAsync(id, participant, TestContext.Current.CancellationToken);
-            Assert.Equal("waiting", activity!.State); Assert.Null(activity.ActiveTaskId);
-            var online = await scope.ServiceProvider.GetRequiredService<RoundTableMeeting.AgentCollaboration.CurrentMcpSessionService>().GetOnlineAsync(id, CancellationToken.None);
+            var activity = await scope.ServiceProvider.GetRequiredService<IAgentActivityService>().FindAsync(id, participant, ct);
+            Assert.Equal("waiting", activity!.State);
+            Assert.Null(activity.ActiveTaskId);
+            var online = await scope.ServiceProvider.GetRequiredService<RoundTableMeeting.AgentCollaboration.CurrentMcpSessionService>().GetOnlineAsync(id, ct);
             Assert.Contains(participant, online);
         }
-        var deletingWait = Call(c, session.Session, "wait_messages", new { connectionSessionId = connection, afterSequence = 2, timeoutSeconds = 5 }, false);
         await Post(human, $"/api/meetings/{id}/deletion", new { confirmationName = "MCP wait", operationId = Guid.NewGuid() });
-        await deletingWait.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        Assert.Equal("room_error", (await deletingWait).GetProperty("state").GetString());
         for (var attempt = 0; attempt < 100; attempt++)
         {
-            using var available = await human.GetAsync($"/api/meetings/{id}", TestContext.Current.CancellationToken);
-            if (available.StatusCode == System.Net.HttpStatusCode.NotFound) break;
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            using var available = await human.GetAsync($"/api/meetings/{id}", ct);
+            if (available.StatusCode == HttpStatusCode.NotFound) break;
+            await Task.Delay(50, ct);
         }
         var gone = await Call(c, session.Session, "get_meeting_status", new { meetingId = id, lifecycleProof = joined.GetProperty("lifecycleProof").GetString() }, false);
         Assert.Equal("meeting_not_found", gone.GetProperty("errorCode").GetString());
@@ -208,7 +312,7 @@ public sealed class CurrentMcpTests
         using var f = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => { services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(clock); }));
         using var human = f.CreateClient(); using var c = f.CreateClient();
         await Post(human, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
-        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "MCP expiry" });
+        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "MCP expiry", sceneId = "meeting" });
         var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var session = await Initialize(c); var next = await Initialize(c);
         var joined = await Call(c, session.Session, "join_meeting", new { link = await SignedAgentInvite.Link(human, created.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Expiring") });
@@ -225,81 +329,145 @@ public sealed class CurrentMcpTests
         await using var scope = f.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
         Assert.Equal(1, await db.Set<MeetingJoinFact>().CountAsync(fact => fact.ParticipantId == participantId, TestContext.Current.CancellationToken));
-    }    [Fact]
+    }
+
+    [Fact]
     public async Task FreeDiscussionIsCreatorControlledAndUsesTheModeWhenEachMessageWasSent()
     {
-        using var factory = new TestApplicationFactory();
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = TestApplicationFactory.WithMeetingScene();
         using var creator = Client(factory);
         using var peer = Client(factory);
         using var agents = Client(factory);
-        await Post(creator, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
-        await Post(peer, "/api/auth/login", new { username = "bob", password = "test-password-bob" });
-        var created = await Post(creator, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Discussion" });
-        var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        Assert.False(created.GetProperty("meeting").GetProperty("freeDiscussion").GetBoolean());
-        var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
+        await MeetingHttpTestHelpers.LoginAsync(creator, "alice", "test-password-alice");
+        await MeetingHttpTestHelpers.LoginAsync(peer, "bob", "test-password-bob");
+        var (id, code) = await MeetingHttpTestHelpers.CreateMeetingAsync(creator, "Discussion");
         await Post(peer, "/api/meetings/join", new { meetingCode = code, displayName = "Bob" });
-        async Task<HttpStatusCode> Mode(HttpClient client, string mode)
+        var scene = await creator.GetFromJsonAsync<JsonElement>($"/api/rooms/{id}/scene", ct);
+        var sceneGeneration = scene.GetProperty("generation").GetGuid();
+        var endpoint = $"/api/rooms/{id}/scene/meeting/{sceneGeneration}";
+        var chat = $"/api/rooms/{id}/chat";
+
+        async Task Mode(HttpClient client, string mode, string? denial = null)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/meetings/{id}/discussion-mode") { Content = JsonContent.Create(new { mode }) };
-            req.Headers.Add("Origin", "http://localhost:5173");
-            using var response = await client.SendAsync(req);
-            return response.StatusCode;
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint + "/setDiscussion") { Content = JsonContent.Create(new { mode }) };
+            request.Headers.Add("Origin", "http://localhost:5173");
+            using var response = await client.SendAsync(request, ct);
+            var result = await Json(response);
+            Assert.Equal(denial == null ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+            if (denial != null) Assert.Contains(denial, result.GetProperty("detail").GetString());
+            else Assert.Equal(mode, result.GetProperty("mode").GetString());
         }
-        async Task<(string Session, Guid Connection, Guid Participant)> Join(string displayName)
+        async Task<(string Session, string Room, Guid Participant)> Join(string name)
         {
-            var init = await Initialize(agents);
-            var join = await Call(agents, init.Session, "join_meeting", new { link = await SignedAgentInvite.Link(creator, id, displayName) });
-            return (init.Session, join.GetProperty("connectionSessionId").GetGuid(), join.GetProperty("participantId").GetGuid());
+            var agent = await Attend(agents, creator, id, name);
+            var welcome = await Next(agents, agent, 0);
+            Assert.Equal("Notification", welcome.GetProperty("purpose").GetString());
+            Assert.Contains("scene_tools", welcome.GetProperty("guide").GetString());
+            await Acknowledge(agents, agent, welcome);
+            return agent;
         }
+        Task<JsonElement> Send(string content) => Post(creator, chat + "/send", new { submissionId = Guid.NewGuid(), content });
+        Task<JsonElement> SceneCall((string Session, string Room, Guid Participant) agent, string name, object input) =>
+            RoomResult(agents, agent.Session, "scene_call", new { room = agent.Room, sceneGeneration, name, input });
+
+        Assert.Equal("directed", (await Post(creator, endpoint + "/discussion", new { })).GetProperty("mode").GetString());
         var a = await Join("Alpha");
         var b = await Join("Beta");
-        Task<JsonElement> Send(string content) => Post(creator, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content });
         await Send("before");
-        Assert.Equal(HttpStatusCode.Forbidden, await Mode(peer, "free"));
-        Assert.Equal(HttpStatusCode.BadRequest, await Mode(creator, "invalid"));
-        Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "free"));
-        Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "free"));
-        var topic = (await Send("optional")).GetProperty("message").GetProperty("messageId").GetGuid();
-        await Post(creator, $"/api/meetings/{id}/messages", new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alpha 请回答", mentionCandidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } } });
-        await Post(creator, $"/api/meetings/{id}/messages", new { clientSubmissionId = Guid.NewGuid(), content = "private", visibility = "private", recipientParticipantId = b.Participant });
-        await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "agent opinion" } });
+        await Mode(peer, "free", "只有房主");
+        await Mode(creator, "invalid", "未知讨论模式");
+        await Mode(creator, "free");
+        await Mode(creator, "free");
+        var topic = await Send("optional");
+        await Post(creator, chat + "/send", new { submissionId = Guid.NewGuid(), content = "@Alpha 请回答",
+            candidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } } });
+        await Post(creator, chat + "/send", new { submissionId = Guid.NewGuid(), content = "private", recipient = b.Participant });
+        await RoomResult(agents, a.Session, "chat_send_public_message", new { room = a.Room, clientSubmissionId = Guid.NewGuid(), content = "agent opinion" });
         var late = await Join("Latecomer");
+        var catalog = await RoomResult(agents, late.Session, "scene_tools", new { room = late.Room });
+        Assert.Equal(sceneGeneration, catalog.GetProperty("sceneGeneration").GetGuid());
+        var operations = catalog.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("reply", operations);
+        Assert.Contains("skip", operations);
         for (var i = 2; i <= 4; i++)
-            await Call(agents, a.Session, "send_message", new { connectionSessionId = a.Connection, request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = $"follow {i}" } });
-        var latePage = await Call(agents, late.Session, "wait_messages", new { connectionSessionId = late.Connection, timeoutSeconds = 1 });
-        Assert.Equal(new[] { "follow 2", "follow 3", "follow 4" }, latePage.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("message").GetProperty("content").GetString()));
-        var lateHistory = await Call(agents, late.Session, "read_messages", new { connectionSessionId = late.Connection });
-        Assert.Contains(lateHistory.GetProperty("items").EnumerateArray(), x => x.GetProperty("message").GetProperty("content").GetString() == "optional");
-        var publicHistory = await creator.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}/messages", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Single(publicHistory.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "已开启自由讨论");
-        var details = await peer.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}", cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(details.GetProperty("freeDiscussion").GetBoolean());
-        Assert.Equal(HttpStatusCode.NoContent, await Mode(creator, "directed"));
-        // 在任何下一次领取之前核实撤销已经和模式切换共同提交。
+            await RoomResult(agents, a.Session, "chat_send_public_message", new { room = a.Room, clientSubmissionId = Guid.NewGuid(), content = $"follow {i}" });
+
+        var lateHistory = await RoomResult(agents, late.Session, "chat_history", new { room = late.Room, limit = 10 });
+        Assert.Contains(lateHistory.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == topic.GetProperty("id").GetGuid());
+        var publicHistory = await Post(creator, chat + "/historyPage", new { });
+        Assert.Single(publicHistory.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "已切换为自由讨论。");
+        Assert.Equal("free", (await Post(peer, endpoint + "/discussion", new { })).GetProperty("mode").GetString());
+
+        // 切回点名模式前已投递或尚待交接的自由讨论待办都保留原用途。
+        var optional = await Next(agents, a, 1);
+        Assert.Contains("optional", optional.GetProperty("guide").GetString());
+        var optionalId = optional.GetProperty("eventId").GetGuid();
+        await Mode(creator, "directed");
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
-            var todos = await db.Set<SessionInboxEntry>().Where(e => e.MeetingId == id).ToArrayAsync(TestContext.Current.CancellationToken);
-            Assert.Contains(todos, e => e.Purpose == "OptionalResponse");
-            Assert.All(todos.Where(e => e.Purpose == "OptionalResponse"), e => Assert.True(e.Completed && e.Withdrawn));
-            Assert.Contains(todos, e => e.Purpose == "ActionRequired" && !e.Withdrawn && !e.Completed);
+            var todo = await db.Set<SessionInboxEntry>().SingleAsync(row => row.ID == optionalId, ct);
+            Assert.Equal("ActionRequired", todo.Purpose);
+            Assert.True(todo.Claimed);
+            Assert.False(todo.Completed || todo.Withdrawn);
         }
-        var stopped = await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
-            request = new { clientSubmissionId = Guid.NewGuid(), content = "stale draft", replyToMessageId = topic } }, false);
-        Assert.Equal("discussion_ended", stopped.GetProperty("errorCode").GetString());
-        var unlinked = await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
-            request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "unlinked stale draft" } }, false);
-        Assert.Equal("reply_reference_required", unlinked.GetProperty("errorCode").GetString());
-        await Call(agents, late.Session, "send_message", new { connectionSessionId = late.Connection,
-            request = new { visibility = "public", clientSubmissionId = Guid.NewGuid(), content = "@Alpha 点名仍可用" } });
-        await Send("after");
-        foreach (var participant in new[] { a, b })
+        Assert.True((await SceneCall(a, "skip", new { taskId = optionalId })).GetProperty("skipped").GetBoolean());
+        await Acknowledge(agents, a, optional);
+        // 晚加入者只能收到入会后产生的三个话题，允许逐条跳过或回复并幂等重试。
+        for (var i = 2; i <= 4; i++)
         {
-            var page = await Call(agents, participant.Session, "wait_messages", new { connectionSessionId = participant.Connection, timeoutSeconds = 1 });
-            var messages = page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("message")).ToArray();
-            Assert.Equal(participant == a ? new[] { "@Alpha 请回答", "@Alpha 点名仍可用" } : new[] { "private" }, messages.Select(m => m.GetProperty("content").GetString()));
-            Assert.False(messages[0].GetProperty("optionalAgentResponse").GetBoolean());
+            var delivery = await Next(agents, late, i - 1);
+            var guide = delivery.GetProperty("guide").GetString();
+            Assert.Contains($"follow {i}", guide);
+            Assert.Contains("skip", guide);
+            var taskId = delivery.GetProperty("eventId").GetGuid();
+            if (i < 4) Assert.True((await SceneCall(late, "skip", new { taskId })).GetProperty("skipped").GetBoolean());
+            else
+            {
+                var input = new { taskId, content = "reply after mode switch" };
+                var reply = await SceneCall(late, "reply", input);
+                var replay = await SceneCall(late, "reply", input);
+                Assert.Equal(reply.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
+                Assert.Equal("public", reply.GetProperty("visibility").GetString());
+            }
+            await Acknowledge(agents, late, delivery);
         }
+
+        // 定向待办不能跳过，新的无点名公屏发言不会再触发可选待办。
+        var direct = await Next(agents, a, 2);
+        Assert.Contains("@Alpha 请回答", direct.GetProperty("guide").GetString());
+        var directId = direct.GetProperty("eventId").GetGuid();
+        var denial = await RoomTool(agents, a.Session, "scene_call", new
+        {
+            room = a.Room, sceneGeneration, name = "skip", input = new { taskId = directId }
+        }, false);
+        Assert.Contains("不能跳过", denial);
+        await SceneCall(a, "reply", new { taskId = directId, content = "direct reply" });
+        await Acknowledge(agents, a, direct);
+
+        var betaTopic = await Next(agents, b, 1);
+        Assert.Contains("optional", betaTopic.GetProperty("guide").GetString());
+        await SceneCall(b, "skip", new { taskId = betaTopic.GetProperty("eventId").GetGuid() });
+        await Acknowledge(agents, b, betaTopic);
+        var privateDelivery = await Next(agents, b, 2);
+        Assert.Contains("私聊消息", privateDelivery.GetProperty("guide").GetString());
+        Assert.Contains("private", privateDelivery.GetProperty("guide").GetString());
+        Assert.DoesNotContain("skip", privateDelivery.GetProperty("guide").GetString());
+        var answer = await SceneCall(b, "reply", new { taskId = privateDelivery.GetProperty("eventId").GetGuid(), content = "private reply" });
+        Assert.Equal("private", answer.GetProperty("visibility").GetString());
+        await Acknowledge(agents, b, privateDelivery);
+
+        await Send("after");
+        var mention = await RoomResult(agents, late.Session, "chat_send_public_message", new
+        {
+            room = late.Room, clientSubmissionId = Guid.NewGuid(), content = "@Alpha 点名仍可用",
+            candidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } }
+        });
+        Assert.Equal(a.Participant, Assert.Single(mention.GetProperty("mentions").EnumerateArray()).GetProperty("participantId").GetGuid());
+        var addressed = await Next(agents, a, 3);
+        Assert.Contains("@Alpha 点名仍可用", addressed.GetProperty("guide").GetString());
+        Assert.DoesNotContain("skip", addressed.GetProperty("guide").GetString());
+        await Acknowledge(agents, a, addressed);
     }
 }

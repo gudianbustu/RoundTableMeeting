@@ -1,3 +1,5 @@
+extern alias MeetingFixture;
+
 using Microsoft.AspNetCore.Hosting;
 using RoundTableMeeting.Scenes;
 using Microsoft.Extensions.Logging;
@@ -33,6 +35,10 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
     /// </summary>
     private readonly string databaseDirectory;
     internal SceneProbe Scene { get; } = new();
+    private bool UseMeetingScene { get; init; }
+
+    /// <summary>使用真实会议场景测试讨论模式和聊天投递。</summary>
+    internal static TestApplicationFactory WithMeetingScene() => new() { UseMeetingScene = true };
     /// <summary>
     /// 测试宿主使用的 SQLite 数据库路径
     /// </summary>
@@ -110,7 +116,13 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
             {
                 var catalog = new SceneCatalog(Path.Combine(databaseDirectory, "extensions"),
                     provider.GetRequiredService<ILogger<SceneCatalog>>(), DatabasePath + ".chat");
-                catalog.Entries.TryAdd("meeting", new("meeting", "会议", "1", [], "", Scene, null));
+                RoundTableMeeting.Scene.Sdk.ISceneExtension meeting = Scene;
+                if (UseMeetingScene)
+                {
+                    meeting = new MeetingFixture::Meeting.Scene.Extension.DefaultMeeting();
+                    meeting.Initialize(Directory.CreateDirectory(Path.Combine(databaseDirectory, "meeting")).FullName);
+                }
+                catalog.Entries.TryAdd("meeting", new("meeting", "会议", "1", [], "", meeting, null));
                 catalog.Entries.TryAdd("other", new("other", "其他", "1", [], "", new SceneProbe(), null));
                 return catalog;
             });

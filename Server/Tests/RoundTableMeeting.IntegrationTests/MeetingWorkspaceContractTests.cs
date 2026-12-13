@@ -22,7 +22,7 @@ public sealed class MeetingWorkspaceContractTests
         await LoginAsync(client, "alice", "test-password-alice");
         client.DefaultRequestHeaders.Add("Origin", Origin);
         var id = Guid.NewGuid();
-        var payload = new { creationRequestId = id, name = "Modes" };
+        var payload = new { creationRequestId = id, sceneId = "meeting", name = "Modes" };
         using var created = await client.PostAsJsonAsync("/api/meetings", payload, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var result = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
@@ -30,7 +30,7 @@ public sealed class MeetingWorkspaceContractTests
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         var replayed = await replay.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(result.GetProperty("meeting").GetProperty("meetingId").GetGuid(), replayed.GetProperty("meeting").GetProperty("meetingId").GetGuid());
-        using var conflict = await client.PostAsJsonAsync("/api/meetings", new { creationRequestId = id, name = "Other room" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var conflict = await client.PostAsJsonAsync("/api/meetings", payload with { name = "Other room" }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
     }
 
@@ -43,7 +43,7 @@ public sealed class MeetingWorkspaceContractTests
         await LoginAsync(alice, "alice", "test-password-alice");
         await LoginAsync(bob, "bob", "test-password-bob");
 
-        using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Architecture", description = "Review" });
+        using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "Architecture", description = "Review" });
         var created = await alice.SendAsync(create, TestContext.Current.CancellationToken);
         var createBody = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -205,7 +205,7 @@ public sealed class MeetingWorkspaceContractTests
         Assert.Equal(20, await db.Database.SqlQueryRaw<long>("SELECT seq AS Value FROM sqlite_sequence WHERE name = 'AccountEventTargets'").SingleAsync(ct));
         Assert.Equal(0, await db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM sqlite_schema WHERE name IN ('MeetingMessages','AgentInboxStarts','MeetingDiscussionTurns','MeetingAttachments')").SingleAsync(ct));
 
-        using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "After upgrade" });
+        using var create = JsonPost("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "After upgrade" });
         using var created = await client.SendAsync(create, ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);

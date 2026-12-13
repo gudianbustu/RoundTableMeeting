@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { currentPlatform, nativeRuntime } from './native.js'
 
 const assets = fileURLToPath(new URL('../assets/', import.meta.url))
 const pack = join(assets, 'pack', 'MarketPack.dll')
@@ -64,11 +65,13 @@ async function run(executable: string, args: string[], cwd: string, key?: string
 export async function environment() {
   const dotnet = await run('dotnet', ['--list-sdks'], assets).catch(() => '')
   const sdks = dotnet.split(/\r?\n/).map(line => line.split(' ')[0]).filter(Boolean)
-  const platform = ({ win32: 'win', darwin: 'osx' } as Record<string, string>)[process.platform] ?? process.platform
+  const platform = currentPlatform()
   const issues: string[] = []
+  try { nativeRuntime(platform) }
+  catch (error) { issues.push((error as Error).message) }
   if (!sdks.some(v => v.startsWith('10.'))) issues.push('构建场景需要安装 .NET 10 SDK。')
   return {
-    node: process.version, dotnet: sdks, platform: platform + '-' + process.arch,
+    node: process.version, dotnet: sdks, platform,
     sdkVersion: sdkPackage(join(assets, 'scene-sdk')).sdkVersion, issues,
   }
 }

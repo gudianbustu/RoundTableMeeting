@@ -157,7 +157,7 @@ export class Actors {
       member = human
     } else if (kind === 'agent') {
       const invite = await this.#web<{ signedTicket: string }>(owner, '/api/meetings/' + id + '/agent-invitations', {
-        displayName: actor, avatarId: '/Avatars/' + encodeURIComponent('模型') + '/Claude.png',
+        displayName: actor, avatarId: '/Avatars/Dev/Agent.png',
       })
       const agent: Agent = { actor, kind, displayName: actor, participantId: '', handle: '', session: '' }
       await this.#initialize(agent)

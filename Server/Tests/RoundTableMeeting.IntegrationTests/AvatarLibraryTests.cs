@@ -33,7 +33,7 @@ public sealed class AvatarLibraryTests
         owner.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         using var login = await owner.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, ct);
         login.EnsureSuccessStatusCode();
-        using var create = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "临时邀请" }, ct);
+        using var create = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "临时邀请" }, ct);
         create.EnsureSuccessStatusCode();
         var meeting = (await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         using var issue = await owner.PostAsJsonAsync($"/api/meetings/{meeting}/agent-invitations",
@@ -41,10 +41,12 @@ public sealed class AvatarLibraryTests
         issue.EnsureSuccessStatusCode();
         var ticket = (await issue.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("signedTicket").GetString();
         var path = "/agent/invite?t=" + ticket;
-        foreach (var step in new[] { "plugin", "next", "script" })
+        using var removedStep = await owner.GetAsync(path + "&step=script", ct);
+        Assert.Equal(HttpStatusCode.BadRequest, removedStep.StatusCode);
+        foreach (var step in new[] { "", "&step=plugin", "&step=next" })
         {
             clock.UtcNow += TimeSpan.FromMinutes(14);
-            var guide = await owner.GetStringAsync(path + "&step=" + step, ct);
+            var guide = await owner.GetStringAsync(path + step, ct);
             Assert.Contains(ticket!, guide);
         }
         foreach (var language in new[] { "en", "zh" })
@@ -119,7 +121,7 @@ public sealed class AvatarLibraryTests
         using var owner = factory.CreateClient();
         owner.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         (await owner.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
-        var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "头像重入" }, cancellationToken: TestContext.Current.CancellationToken);
+        var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "头像重入" }, cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
         var creation = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var meetingPath = "/api/meetings/" + creation.GetProperty("meeting").GetProperty("meetingId").GetGuid();
@@ -238,7 +240,7 @@ public sealed class AvatarLibraryTests
         var me = await member.GetFromJsonAsync<JsonElement>("/api/auth/me", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(ownPhoto, me.GetProperty("avatarUrl").GetString());
 
-        using var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "头像验收" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "头像验收" }, cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
         var creation = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var meeting = creation.GetProperty("meeting").GetProperty("meetingId").GetGuid();
@@ -263,14 +265,22 @@ public sealed class AvatarLibraryTests
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotEqual(true, attended.IsError);
         var room = JsonDocument.Parse(Assert.Single(attended.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("room").GetString();
-        var sent = await mcp.CallToolAsync("send_public_message", new Dictionary<string, object?> {
+        var sent = await mcp.CallToolAsync("chat_send_public_message", new Dictionary<string, object?> {
             ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "avatar history sample"
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotEqual(true, sent.IsError);
-        var history = await member.GetFromJsonAsync<JsonElement>(path + "/messages", cancellationToken: TestContext.Current.CancellationToken);
-        var message = Assert.Single(history.GetProperty("items").EnumerateArray(), x => x.GetProperty("content").GetString() == "avatar history sample");
-        Assert.Equal(photo, message.GetProperty("author").GetProperty("avatarUrl").GetString());
-        Assert.Equal(0, message.GetProperty("author").GetProperty("avatarColorSlot").GetInt32());
+        // 聊天记录只保存作者身份，头像和颜色槽由当前房间成员列表提供。
+        async Task<JsonElement> ReadHistoryAuthor()
+        {
+            var history = await MeetingHttpTestHelpers.ReadChatPageAsync(member, meeting);
+            var message = Assert.Single(history.GetProperty("items").EnumerateArray(), x => x.GetProperty("content").GetString() == "avatar history sample");
+            var authorId = message.GetProperty("authorParticipantId").GetGuid();
+            var scene = await member.GetFromJsonAsync<JsonElement>($"/api/rooms/{meeting}/scene/members", TestContext.Current.CancellationToken);
+            return Assert.Single(scene.GetProperty("members").EnumerateArray(), p => p.GetProperty("participantId").GetGuid() == authorId);
+        }
+        var originalAuthor = await ReadHistoryAuthor();
+        Assert.Equal(photo, originalAuthor.GetProperty("avatarUrl").GetString());
+        Assert.Equal(0, originalAuthor.GetProperty("avatarColorSlot").GetInt32());
         (await member.PutAsJsonAsync("/api/account/avatar", new { avatarId = id }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         async Task<int> ReadMemberColor() =>
             (await member.GetFromJsonAsync<JsonElement>(path)).GetProperty("participants").EnumerateArray()
@@ -286,8 +296,8 @@ public sealed class AvatarLibraryTests
         (await member.PutAsJsonAsync("/api/account/avatar", new { avatarId = id }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         (await owner.PostAsJsonAsync(library + "/groups", new { action = "renameGroup", group = "自定义", name = "公共收藏" }, cancellationToken: TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         Assert.Equal(1, await ReadMemberColor());
-        var renamed = await member.GetFromJsonAsync<JsonElement>(path + "/messages", cancellationToken: TestContext.Current.CancellationToken);
-        var author = renamed.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("content").GetString() == "avatar history sample").GetProperty("author");
+        var author = await ReadHistoryAuthor();
+        Assert.Equal(originalAuthor.GetProperty("participantId").GetGuid(), author.GetProperty("participantId").GetGuid());
         var renamedPhoto = author.GetProperty("avatarUrl").GetString();
         Assert.Contains(Uri.EscapeDataString("公共收藏"), renamedPhoto);
         Assert.Equal(0, author.GetProperty("avatarColorSlot").GetInt32());

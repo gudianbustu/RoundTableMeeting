@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RoundTableMeeting.MarketFixture\RoundTableMeeting.MarketFixture.csproj" />
+    <ProjectReference Include="../../../extensions/meeting/server/Meeting.Scene.IntegrationFixture/Meeting.Scene.IntegrationFixture.csproj" Aliases="MeetingFixture" />
     <ProjectReference Include="..\..\RoundTableMeeting\RoundTableMeeting.csproj" />
     <ProjectReference Include="..\..\RoundTableMeeting.Abstraction\RoundTableMeeting.Abstraction.csproj" />
     <ProjectReference Include="..\..\RoundTableMeeting.Repository.Sqlite\RoundTableMeeting.Repository.Sqlite.csproj" />

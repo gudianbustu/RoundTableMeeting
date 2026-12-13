@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RoundTableMeeting.Domain.Repositories;
 using RoundTableMeeting.RealtimeChat;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -18,9 +19,8 @@ public sealed class CurrentMcpPresenceTests
         { services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(clock); services.AddSingleton<RoundTableMeeting.Abstraction.Services.IAgentActivityNotifier>(notifications); }));
         using var human = factory.CreateClient(); using var client = factory.CreateClient();
         await Post(human, "/api/auth/login", new { username = "alice", password = "test-password-alice" });
-        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Connection snapshots" });
+        var created = await Post(human, "/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "Connection snapshots" });
         var id = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
-        var code = created.GetProperty("invitation").GetProperty("meetingCode").GetString();
         var details = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{id}", cancellationToken: TestContext.Current.CancellationToken);
         var humanId = details.GetProperty("currentParticipant").GetProperty("participantId").GetGuid();
         var observer = await CurrentMcpTests.Initialize(client);
@@ -59,6 +59,8 @@ public sealed class CurrentMcpPresenceTests
         clock.Advance(TimeSpan.FromMinutes(4));
         await CurrentMcpTests.Call(client, observer.Session, "renew_agent_lease", new { connectionSessionId = connection });
         clock.Advance(TimeSpan.FromMinutes(2));
+        // 手动时钟推进不会触发系统计时器，唤醒正在等待租约截止时间的后台核对服务。
+        factory.Services.GetRequiredService<CommittedNotifications>().Recovery.Notify();
         var expiringId = expiryJoin.GetProperty("participantId").GetGuid();
         // No API call or resubscription should be needed to announce expiration.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));

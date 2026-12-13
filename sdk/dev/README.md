@@ -4,15 +4,19 @@
 
 ## 创建插件
 
-在独立工作目录中安装本地发行包。将第一行替换为发行包的实际路径。
+在独立工作目录中安装主包。npm 会按系统、CPU 和 Linux 的 libc 选择一个同版本的原生依赖。请让 Node.js 与 .NET SDK 使用同一架构，并保留可选依赖。
 
 ```sh
-npm install --save-dev ./roundtable-dev-0.1.0.tgz
+npm install --save-dev @roundtablemeeting/dev
 npx roundtable-dev doctor
 npx roundtable-dev create hello --id hello --name 问候
 npx roundtable-dev build hello
 npx roundtable-dev start hello
 ```
+
+如果 `doctor` 提示缺少平台包，在项目目录执行 `npm install --include=optional` 后重试。诊断只检查平台依赖是否就绪，运行测试站时才会加载它们。
+
+测试站保留头像上传，不带正式站点的预置头像库。模拟 Agent 默认使用圆桌图标。
 
 在浏览器打开输出的 workbenchUrl。该链接是本次调试的私有凭证。创建房间，选择 alice 预览人类界面。添加一个 Agent，查看可用工具，用空对象调用 greet。改动 hello/client/index.js 或 hello/server/StarterScene.cs 后点击「重新加载插件」。同一浏览器会按预览顺序切换该测试站点的登录账号，同时预览多人请使用不同浏览器上下文。Ctrl+C 结束会话并清理临时数据。
 
@@ -25,7 +29,7 @@ npx roundtable-dev start hello
   "mcpServers": {
     "roundtable-dev": {
       "command": "node",
-      "args": ["/workspace/node_modules/@roundtable/dev/dist/cli.js", "mcp", "--workspace", "/workspace"]
+      "args": ["/workspace/node_modules/@roundtablemeeting/dev/dist/cli.js", "mcp", "--workspace", "/workspace"]
     }
   }
 }
@@ -45,3 +49,7 @@ npx roundtable-dev verify release --id hello
 ```
 
 作者将 ZIP 上传到目录中对应的同仓库 GitHub Release，再审阅并更新默认分支根目录的 roundtable-market.json。请通过独立渠道向管理员提供公钥指纹。
+
+## 许可
+
+圆桌开发工具的源代码采用 MIT 许可证。随包分发的第三方组件各自适用其许可条款。`assets/notices/web.md` 收录 WebUI 构建生成的声明，`assets/notices/nuget/` 收录测试站点依赖的 NuGet 元数据和原包提供的许可文件。

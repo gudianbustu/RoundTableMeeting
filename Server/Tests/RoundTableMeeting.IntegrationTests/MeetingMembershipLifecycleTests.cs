@@ -225,7 +225,7 @@ public sealed class MeetingMembershipLifecycleTests
     private static HttpClient Client(WebApplicationFactory<Program> factory) => factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true, AllowAutoRedirect = false });
     private static async Task Login(HttpClient client, string name) => await Body(await Post(client, "/api/auth/login", new { username = name, password = "test-password-" + name }), HttpStatusCode.OK);
     private static async Task<JsonElement> Create(HttpClient client, string name, Guid? requestId = null)
-        => await Body(await Post(client, "/api/meetings", new { creationRequestId = requestId ?? Guid.NewGuid(), name }), HttpStatusCode.Created);
+        => await Body(await Post(client, "/api/meetings", new { creationRequestId = requestId ?? Guid.NewGuid(), sceneId = "meeting", name }), HttpStatusCode.Created);
     private static async Task<HttpResponseMessage> Post(HttpClient client, string path, object? body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);

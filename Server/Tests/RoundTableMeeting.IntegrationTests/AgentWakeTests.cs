@@ -16,7 +16,8 @@ public sealed class AgentWakeTests
         using var owner = factory.CreateClient();
         owner.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         (await owner.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, ct)).EnsureSuccessStatusCode();
-        var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "唤醒" }, ct);
+        var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "唤醒" }, ct);
+        created.EnsureSuccessStatusCode();
         var meeting = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("meeting").GetProperty("meetingId").GetGuid();
         var link = await SignedAgentInvite.Link(owner, meeting, "唤醒助手");
         var entry = await owner.GetStringAsync(link, ct);
@@ -83,15 +84,15 @@ public sealed class AgentWakeTests
         var other = await Call("attend", new() { ["link"] = await SignedAgentInvite.Link(owner, meeting, "发信助手") });
         var waiting = Poll(wait: true);
         Assert.False(waiting.IsCompleted);
-        await Call("send_private_message", new() { ["room"] = other.GetProperty("room").GetString(),
+        await Call("chat_send_private_message", new() { ["room"] = other.GetProperty("room").GetString(),
             ["recipientDisplayName"] = "唤醒助手", ["clientSubmissionId"] = Guid.NewGuid(), ["content"] = "来信" });
         var notice = await waiting.WaitAsync(TimeSpan.FromSeconds(10), ct);
-        Assert.Equal("message", notice.GetProperty("state").GetString());
-        var message = (await Call("next", new() { ["room"] = room, ["waitAttempt"] = 0 })).GetProperty("message");
-        Assert.Equal(message.GetProperty("messageId").GetGuid(), notice.GetProperty("messageId").GetGuid());
-        var skipped = await mcp.CallToolAsync("skip", new Dictionary<string, object?> { ["room"] = room,
-            ["messageId"] = notice.GetProperty("messageId").GetGuid() }, cancellationToken: ct);
-        Assert.NotEqual(true, skipped.IsError);
+        Assert.Equal("event", notice.GetProperty("state").GetString());
+        var delivery = await Call("next", new() { ["room"] = room, ["waitAttempt"] = 0 });
+        var eventId = notice.GetProperty("eventId").GetGuid();
+        Assert.Equal(eventId, delivery.GetProperty("eventId").GetGuid());
+        Assert.Contains("发信助手：来信", delivery.GetProperty("guide").GetString());
+        Assert.True((await Call("acknowledge_event", new() { ["room"] = room, ["eventId"] = eventId })).GetBoolean());
         Assert.Equal("idle", (await Poll()).GetProperty("state").GetString());
         var left = await mcp.CallToolAsync("leave", new Dictionary<string, object?> { ["room"] = room }, cancellationToken: ct);
         Assert.NotEqual(true, left.IsError);

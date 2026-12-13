@@ -32,7 +32,7 @@ public sealed class ParticipantRemovalTests
             using var login = await client.PostAsJsonAsync("/api/auth/login", new { username, password = "test-password-" + username }, cancellationToken: TestContext.Current.CancellationToken);
             login.EnsureSuccessStatusCode();
         }
-        using var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Removal" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var created = await owner.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "Removal" }, cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
         var data = await created.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var id = data.GetProperty("meeting").GetProperty("meetingId").GetGuid();

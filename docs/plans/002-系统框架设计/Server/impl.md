@@ -381,6 +381,8 @@ builder.Services.AddSingleton<IRuntimeEnvironment>(
 
 必须显式传入 Application 和当前 SQLite Repository 程序集。Domain、Abstraction 和 Web 不加入自动扫描列表；Web 技术服务手工注册。不得调用 Materal 的默认全程序集构建扫描，也不得调用 TTA 的 Repository 扫描扩展。
 
+圆桌使用 Materal 的服务注册能力，不调用其拼音转换方法。跨平台再分发授权未确认的 `PinYinConverterCore` 由 `Server/Directory.Packages.props` 在 NuGet 还原时裁剪。升级 Materal 时检查实际依赖图和发布目录，避免重新引入该组件。
+
 容器测试必须验证：
 
 - `ISystemStatusService`、`IUnitOfWork`、`IDatabaseInitializer` 和 `IDatabaseAvailabilityChecker` 可解析且为 Scoped。

@@ -21,7 +21,7 @@ public sealed class HumanAccountPresenceTests
         login.EnsureSuccessStatusCode();
         async Task<(Guid Meeting, Guid Participant)> Create(string name)
         {
-            using var response = await browser.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name });
+            using var response = await browser.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name });
             response.EnsureSuccessStatusCode();
             var meeting = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("meeting");
             return (meeting.GetProperty("meetingId").GetGuid(), meeting.GetProperty("currentParticipant").GetProperty("participantId").GetGuid());

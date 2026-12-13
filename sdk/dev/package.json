@@ -1,7 +1,23 @@
 {
-  "name": "@roundtable/dev",
+  "name": "@roundtablemeeting/dev",
   "version": "0.1.0",
+  "private": true,
   "description": "圆桌场景插件开发工具、工作台与本地 stdio MCP",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gudianbustu/RoundTableMeeting.git",
+    "directory": "sdk/dev"
+  },
+  "homepage": "https://github.com/gudianbustu/RoundTableMeeting/tree/master/sdk/dev#readme",
+  "bugs": "https://github.com/gudianbustu/RoundTableMeeting/issues",
+  "keywords": [
+    "roundtablemeeting",
+    "mcp",
+    "model-context-protocol",
+    "plugin-development",
+    "cli"
+  ],
   "type": "module",
   "bin": {
     "roundtable-dev": "dist/cli.js"
@@ -16,8 +32,11 @@
     "assets": "node scripts/assets.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:browser": "npm run build && node --test test/workbench.browser.mjs test/workbench.live.mjs",
-    "test:installed": "node --test test/installed.mjs",
-    "prepack": "npm run build && node scripts/check-assets.mjs"
+    "pack:all": "npm run build && node scripts/pack.mjs",
+    "publish:dry-run": "node scripts/dry-run.mjs",
+    "test:installed": "npm run pack:all && node --test test/installed.mjs",
+    "test:platforms": "node --test test/platforms.mjs",
+    "prepack": "node -e \"throw Error('请使用 npm run pack:all 同时构建主包和平台包。')\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",

@@ -14,17 +14,16 @@ public sealed class FederatedMeetingTests
     [InlineData(false)]
     public async Task EntryAcceptsInvitationFromAnotherDeploymentAndReusesRoomAfterReconnect(bool temporary)
     {
-        using var peer = new TestApplicationFactory();
+        using var peer = TestApplicationFactory.WithMeetingScene();
         peer.UseKestrel(0);
         using var human = peer.CreateClient();
         var site = human.BaseAddress!.AbsoluteUri;
         human.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         using var login = await human.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, cancellationToken: TestContext.Current.CancellationToken);
         login.EnsureSuccessStatusCode();
-        using var create = await human.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Peer" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var create = await human.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "Peer" }, cancellationToken: TestContext.Current.CancellationToken);
         create.EnsureSuccessStatusCode();
         var created = await create.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-        var invitation = created.GetProperty("invitation");
         var meetingId = created.GetProperty("meeting").GetProperty("meetingId").GetGuid();
 
         using var original = new TestApplicationFactory();
@@ -56,7 +55,8 @@ public sealed class FederatedMeetingTests
         Assert.Equal("text/plain", published.Content.Headers.ContentType?.MediaType);
         var guide = await published.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Equal(guide, admission.GetProperty("guide").GetString());
-        Assert.Contains("clientSubmissionId", guide);
+        Assert.Contains("scene_tools(room)", guide);
+        Assert.Contains("acknowledge_event(room, eventId)", guide);
         Assert.DoesNotContain(room!, guide);
         Assert.DoesNotContain(link, guide);
         await using var direct = await McpClient.CreateAsync(new HttpClientTransport(new()
@@ -93,7 +93,7 @@ public sealed class FederatedMeetingTests
         localHuman.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         using var localLogin = await localHuman.PostAsJsonAsync("/api/auth/login", new { username = "alice", password = "test-password-alice" }, cancellationToken: TestContext.Current.CancellationToken);
         localLogin.EnsureSuccessStatusCode();
-        using var localCreate = await localHuman.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), name = "Local" }, cancellationToken: TestContext.Current.CancellationToken);
+        using var localCreate = await localHuman.PostAsJsonAsync("/api/meetings", new { creationRequestId = Guid.NewGuid(), sceneId = "meeting", name = "Local" }, cancellationToken: TestContext.Current.CancellationToken);
         localCreate.EnsureSuccessStatusCode();
         var localData = await localCreate.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
         var localJoin = await resumed.CallToolAsync("attend", await SignedAgentInvite.Args(localHuman, localData.GetProperty("meeting").GetProperty("meetingId").GetGuid(), "Local agent"), cancellationToken: TestContext.Current.CancellationToken);
@@ -103,53 +103,95 @@ public sealed class FederatedMeetingTests
         Assert.Empty(localMembers.Select(p => p.GetProperty("participantId").GetGuid())
             .Intersect(remoteMembers.Select(p => p.GetProperty("participantId").GetGuid())));
         Assert.True((await resumed.CallToolAsync("list_participants", new Dictionary<string, object?> { ["room"] = "invalid" }, cancellationToken: TestContext.Current.CancellationToken)).IsError);
-        using var opened = await human.PutAsJsonAsync($"/api/meetings/{meetingId}/discussion-mode", new { mode = "free" }, cancellationToken: TestContext.Current.CancellationToken);
-        opened.EnsureSuccessStatusCode();
-        using var closed = await human.PutAsJsonAsync($"/api/meetings/{meetingId}/discussion-mode", new { mode = "directed" }, cancellationToken: TestContext.Current.CancellationToken);
-        closed.EnsureSuccessStatusCode();
+        var ct = TestContext.Current.CancellationToken;
+        async Task<JsonElement> Call(string tool, Dictionary<string, object?> input, CancellationToken token)
+        {
+            var result = await resumed.CallToolAsync(tool, input, cancellationToken: token);
+            var text = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
+            Assert.False(result.IsError == true, text);
+            return JsonDocument.Parse(text).RootElement;
+        }
+        var scene = await Call("scene_tools", new() { ["room"] = room }, ct);
+        Assert.Equal("meeting", scene.GetProperty("sceneId").GetString());
+        var generation = scene.GetProperty("sceneGeneration").GetGuid();
+        async Task SetMode(string mode)
+        {
+            using var result = await human.PostAsJsonAsync($"/api/rooms/{meetingId}/scene/meeting/{generation}/setDiscussion", new { mode }, ct);
+            result.EnsureSuccessStatusCode();
+            Assert.Equal(mode, (await result.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("mode").GetString());
+        }
+        await SetMode("free");
+        await SetMode("directed");
         var announcement = new Dictionary<string, object?> { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(),
             ["content"] = "主动公告" };
-        var posted = await first.CallToolAsync("send_public_message", announcement, cancellationToken: TestContext.Current.CancellationToken);
+        var posted = await first.CallToolAsync("chat_send_public_message", announcement, cancellationToken: ct);
         Assert.False(posted.IsError == true, Assert.Single(posted.Content.OfType<TextContentBlock>()).Text);
-        var postedAgain = await resumed.CallToolAsync("send_public_message", announcement, cancellationToken: TestContext.Current.CancellationToken);
+        var postedAgain = await resumed.CallToolAsync("chat_send_public_message", announcement, cancellationToken: ct);
         Assert.Equal(Assert.Single(posted.Content.OfType<TextContentBlock>()).Text, Assert.Single(postedAgain.Content.OfType<TextContentBlock>()).Text);
         announcement["content"] = "复用提交 ID 修改内容";
-        Assert.True((await resumed.CallToolAsync("send_public_message", announcement, cancellationToken: TestContext.Current.CancellationToken)).IsError);
+        Assert.True((await resumed.CallToolAsync("chat_send_public_message", announcement, cancellationToken: ct)).IsError);
 
         var send = new Dictionary<string, object?> { ["room"] = room, ["clientSubmissionId"] = Guid.NewGuid(),
             ["recipientDisplayName"] = "收信助手", ["content"] = "仅收件人可见" };
-        var sent = await resumed.CallToolAsync("send_private_message", send, cancellationToken: TestContext.Current.CancellationToken);
+        var sent = await resumed.CallToolAsync("chat_send_private_message", send, cancellationToken: ct);
         Assert.False(sent.IsError == true, Assert.Single(sent.Content.OfType<TextContentBlock>()).Text);
-        var replay = await resumed.CallToolAsync("send_private_message", send, cancellationToken: TestContext.Current.CancellationToken);
+        var replay = await resumed.CallToolAsync("chat_send_private_message", send, cancellationToken: ct);
         Assert.Equal(Assert.Single(sent.Content.OfType<TextContentBlock>()).Text, Assert.Single(replay.Content.OfType<TextContentBlock>()).Text);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var inbox = await resumed.CallToolAsync("next", new Dictionary<string, object?> { ["waitAttempt"] = 0, ["room"] = recipientRoom }, cancellationToken: timeout.Token);
-        var pending = JsonDocument.Parse(Assert.Single(inbox.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("message");
+        async Task Acknowledge(string? handle, JsonElement delivery)
+        {
+            var result = await Call("acknowledge_event", new() { ["room"] = handle, ["eventId"] = delivery.GetProperty("eventId").GetGuid() }, ct);
+            Assert.True(result.GetBoolean());
+        }
+        async Task<JsonElement> Next(string? handle, int attempt)
+        {
+            var delivery = await Call("next", new() { ["room"] = handle, ["waitAttempt"] = attempt }, timeout.Token);
+            Assert.Equal("event", delivery.GetProperty("state").GetString());
+            return delivery;
+        }
+        foreach (var handle in new[] { room, recipientRoom })
+        {
+            var welcome = await Next(handle, 0);
+            Assert.Contains("欢迎进入会议讨论", welcome.GetProperty("guide").GetString());
+            await Acknowledge(handle, welcome);
+        }
+        var inbox = await Next(recipientRoom, 1);
+        Assert.Contains("跨站助手：仅收件人可见", inbox.GetProperty("guide").GetString());
+        var messageId = JsonDocument.Parse(Assert.Single(sent.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("id").GetGuid();
+        var history = await Call("chat_history", new() { ["room"] = recipientRoom, ["messageId"] = messageId }, ct);
+        var pending = Assert.Single(history.GetProperty("items").EnumerateArray());
         Assert.Equal("private", pending.GetProperty("visibility").GetString());
         Assert.Equal("仅收件人可见", pending.GetProperty("content").GetString());
-        using var reopened = await human.PutAsJsonAsync($"/api/meetings/{meetingId}/discussion-mode", new { mode = "free" }, cancellationToken: TestContext.Current.CancellationToken);
-        reopened.EnsureSuccessStatusCode();
+        await SetMode("free");
         var topic = new Dictionary<string, object?> { ["room"] = recipientRoom, ["clientSubmissionId"] = Guid.NewGuid(),
             ["content"] = "独立的公开议题" };
-        Assert.False((await resumed.CallToolAsync("send_public_message", topic, cancellationToken: TestContext.Current.CancellationToken)).IsError == true);
-        var delivered = await resumed.CallToolAsync("next", new Dictionary<string, object?> { ["waitAttempt"] = 0, ["room"] = room }, cancellationToken: timeout.Token);
-        var publicTurn = JsonDocument.Parse(Assert.Single(delivered.Content.OfType<TextContentBlock>()).Text).RootElement.GetProperty("message");
+        var publicTurn = await Call("chat_send_public_message", topic, ct);
+        var delivered = await Next(room, 1);
+        Assert.Contains("收信助手：独立的公开议题", delivered.GetProperty("guide").GetString());
         Assert.Equal("独立的公开议题", publicTurn.GetProperty("content").GetString());
-        Assert.True(publicTurn.GetProperty("optionalAgentResponse").GetBoolean());
         Assert.Equal(JsonValueKind.Null, publicTurn.GetProperty("replyToMessageId").ValueKind);
 
         var answer = new Dictionary<string, object?> { ["room"] = recipientRoom, ["clientSubmissionId"] = Guid.NewGuid(),
-            ["recipientParticipantId"] = pending.GetProperty("author").GetProperty("participantId").GetGuid(), ["content"] = "另一条私信" };
-        Assert.False((await resumed.CallToolAsync("send_private_message", answer, cancellationToken: TestContext.Current.CancellationToken)).IsError == true);
-        var skip = await resumed.CallToolAsync("skip", new Dictionary<string, object?> { ["room"] = recipientRoom, ["messageId"] = pending.GetProperty("messageId").GetGuid() }, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal("handled", Assert.Single(skip.Content.OfType<TextContentBlock>()).Text);
-        var visible = await human.GetFromJsonAsync<JsonElement>($"/api/meetings/{meetingId}/messages", cancellationToken: TestContext.Current.CancellationToken);
+            ["recipientParticipantId"] = pending.GetProperty("authorParticipantId").GetGuid(), ["content"] = "另一条私信" };
+        Assert.Equal("private", (await Call("chat_send_private_message", answer, ct)).GetProperty("visibility").GetString());
+        // 私聊待办必须回复，自由讨论的可选待办可以跳过。两个场景操作均使用指南给出的 taskId。
+        static Guid TaskId(JsonElement delivery) => Guid.Parse(delivery.GetProperty("guide").GetString()!.Split("taskId=")[1][..36]);
+        var skip = await Call("scene_call", new() { ["room"] = room, ["sceneGeneration"] = generation,
+            ["name"] = "skip", ["input"] = new { taskId = TaskId(delivered) } }, ct);
+        Assert.True(skip.GetProperty("skipped").GetBoolean());
+        await Acknowledge(room, delivered);
+        var reply = await Call("scene_call", new() { ["room"] = recipientRoom, ["sceneGeneration"] = generation,
+            ["name"] = "reply", ["input"] = new { taskId = TaskId(inbox), content = "收到来信" } }, ct);
+        Assert.Equal(messageId, reply.GetProperty("replyToMessageId").GetGuid());
+        await Acknowledge(recipientRoom, inbox);
+        var visible = await MeetingHttpTestHelpers.ReadChatPageAsync(human, meetingId);
         Assert.DoesNotContain(visible.GetProperty("items").EnumerateArray(), m => m.GetProperty("visibility").GetString() == "private");
         var announcementRow = Assert.Single(visible.GetProperty("items").EnumerateArray(), m => m.GetProperty("content").GetString() == "主动公告");
         Assert.Equal("public", announcementRow.GetProperty("visibility").GetString());
-        Assert.Equal("跨站助手", announcementRow.GetProperty("author").GetProperty("displayName").GetString());
+        Assert.Equal("跨站助手", announcementRow.GetProperty("authorDisplayName").GetString());
+        send["clientSubmissionId"] = Guid.NewGuid();
         send["recipientDisplayName"] = "不存在的参会者";
-        Assert.True((await resumed.CallToolAsync("send_private_message", send, cancellationToken: TestContext.Current.CancellationToken)).IsError);
+        Assert.True((await resumed.CallToolAsync("chat_send_private_message", send, cancellationToken: ct)).IsError);
 
         var leave = await resumed.CallToolAsync("leave", new Dictionary<string, object?> { ["room"] = room }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("left", Assert.Single(leave.Content.OfType<TextContentBlock>()).Text);

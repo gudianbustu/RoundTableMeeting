@@ -4,7 +4,7 @@
 
 [独立安装、MCP 配置及本地签名示例](../../../sdk/dev/README.md)随 npm 包分发。作者使用 Node.js 24、npm 和 .NET 10 SDK。包内提供模板、当前场景 SDK 本地 NuGet 包、前端类型声明、服务端 C# 契约源码、市场校验器和带 WebUI 的开发宿主。首次安装和构建可能要下载依赖。SDK 版本不匹配时使用与工程对应的工具包。
 
-安装后运行 `npx roundtable-dev --help`。工作区默认取启动目录。AI 助手以 `node <安装目录>/node_modules/@roundtable/dev/dist/cli.js mcp --workspace <工作区>` 启动，工程路径相对该工作区。创建时目标目录必须不存在。一个示例流程如下。
+安装后运行 `npx roundtable-dev --help`。工作区默认取启动目录。AI 助手以 `node <安装目录>/node_modules/@roundtablemeeting/dev/dist/cli.js mcp --workspace <工作区>` 启动，工程路径相对该工作区。创建时目标目录必须不存在。一个示例流程如下。
 
 | 顺序 | 调用 | 参数示例或用途 |
 |---|---|---|
@@ -35,14 +35,27 @@
 使用仓库前端指定的工具链和 .NET SDK。在仓库根目录执行以下命令。先在 Client 按锁文件安装依赖。分发前确保前端成品与当前源码对应。
 
 ```powershell
-pnpm -C Client/roundTableMeeting build
+pnpm -C Client/roundTableMeeting exec tsc -b
+pnpm -C Client/roundTableMeeting exec node --input-type=module -e "import {build} from 'vite'; await build({build:{license:true}})"
+pnpm -C Client/roundTableMeeting exec node scripts/precompress-assets.mjs
 Set-Location sdk/dev
 npm ci
 npm run assets
 npm test
 npm run test:browser
 npm run test:installed
-npm pack
+npm run test:platforms
+npm run publish:dry-run
 ```
 
 `npm run assets` 从仓库生成干净的专用宿主、SDK、契约、模板和 MarketPack，并在检查资产后替换开发工具的生成目录。正式站点发布不导入 DevHost.targets。npm 包不携带作者工程、运行数据、工作台凭据或开发账号设置。正式分发前检查 npm 包文件清单与签名测试结果。
+
+发行构建额外生成 WebUI 依赖许可清单。根据本次宿主发布的依赖表，从还原目录中复制 NuGet 元数据和原包提供的许可文件，统一放入 `assets/notices/`。正式发布前核对第三方许可。
+
+## npm 分发
+
+源码目录为私有构建工程。`npm run test:installed` 先执行 `npm run pack:all`，再从独立项目安装同一批归档。在仓库根目录的 `.local/roundtablemeeting-dev-<版本>/` 中生成主包及所有平台包。主包包含锁定同一版本的 `optionalDependencies`，不携带构建和发布脚本、原生库或预置头像库。
+
+`src/native.ts` 维护 Node 平台与 .NET RID 的映射。Windows 支持 x64、ARM64、x86，macOS 支持 x64、ARM64。Linux 的 glibc 和 musl 对应不同的包，均提供 x64、ARM64、ARM 和 RISC-V 64，另有 glibc x86。这里只列出有配套原生库的组合，运行还需要目标平台具备相同架构的 Node 和 .NET SDK。macOS 在原始 `osx` 路径加载通用 SkiaSharp。缺少同版平台包时，诊断和启动给出提示，工具不会在运行时自行下载代码。
+
+`npm run publish:dry-run` 只对生成的归档执行公开发布预演。实际发布时使用已验证的同一批归档，先发所有平台包并确认可从 npm 获取，再发主包。使用 `npm publish <归档路径> --access public --registry=https://registry.npmjs.org/`，不从源码目录直接发布。最后用空目录安装主包并运行 `npx roundtable-dev doctor` 和真实房间测试。

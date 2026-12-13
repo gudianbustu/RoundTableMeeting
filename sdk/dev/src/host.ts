@@ -7,6 +7,7 @@ import { once } from 'node:events'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Actors } from './actors.js'
+import { installNativeAssets, nativeRuntime } from './native.js'
 import { buildProject, environment, inspectProject } from './project.js'
 
 type Build = Awaited<ReturnType<typeof buildProject>>
@@ -112,10 +113,17 @@ export class DevHost {
   }
 
   async start() {
-    const build = await buildProject(this.root, (await environment()).platform)
+    const { platform } = await environment()
+    const runtime = nativeRuntime(platform)
+    const build = await buildProject(this.root, platform)
     this.#dir = mkdtempSync(join(tmpdir(), 'roundtable-dev-'))
     try {
       cpSync(resolve(import.meta.dirname, '../assets/host'), this.#dir, { recursive: true })
+      installNativeAssets(runtime, this.#dir)
+      // 模拟 Agent 邀请需要一个有效的公共头像，复用站点图标。
+      const avatars = join(this.#dir, 'AvatarSeed', 'Dev')
+      mkdirSync(avatars, { recursive: true })
+      cpSync(join(this.#dir, 'wwwroot', 'roundtable-mark.png'), join(avatars, 'Agent.png'))
       const target = join(this.#dir, 'extensions', build.id)
       mkdirSync(target, { recursive: true })
       cpSync(build.directory, target, { recursive: true })
