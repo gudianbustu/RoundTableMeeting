@@ -8,6 +8,11 @@ const widthPreferenceKey = 'rtm-reading-width-v1'
 
 /** 提供可拖动调宽的阅读区域，宽度变化时通过 onWidthChange 回传像素值。 */
 export function ReadingPane({ children, onWidthChange }: { children: ReactNode; onWidthChange?: (width: number) => void }) {
+  if (!onWidthChange) return <>{children}</>
+  return <ResizableReadingPane onWidthChange={onWidthChange}>{children}</ResizableReadingPane>
+}
+
+function ResizableReadingPane({ children, onWidthChange }: { children: ReactNode; onWidthChange: (width: number) => void }) {
   const {localStore} = useMeetingClient()
   const edited = useRef(false)
   const container = useRef<HTMLDivElement>(null)
@@ -29,7 +34,7 @@ export function ReadingPane({ children, onWidthChange }: { children: ReactNode; 
     return () => { active = false }
   }, [localStore])
 
-  useLayoutEffect(() => { onWidthChange?.(width) }, [onWidthChange, width])
+  useLayoutEffect(() => { onWidthChange(width) }, [onWidthChange, width])
 
   useLayoutEffect(() => {
     const element = container.current

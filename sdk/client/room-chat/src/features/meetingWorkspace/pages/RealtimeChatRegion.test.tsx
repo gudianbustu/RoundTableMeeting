@@ -24,7 +24,7 @@ function row(content: string, visibility = 'public') {
     authorParticipantId: 'bob', authorDisplayName: 'Bob', attachments: [], createdAt: new Date().toISOString()}
 }
 
-async function workspace(handler?: (name: string, input: any) => unknown, drafts = new Map<string, string>()) {
+async function workspace(handler?: (name: string, input: any) => unknown, drafts = new Map<string, string>(), meeting = true) {
   let members = [{participantId:'me', displayName:'Alice', type:'human', membershipState:'joined', online:true},
     {participantId:'bob', displayName:'Bob', type:'agent', membershipState:'joined', online:true}]
   const page = {items: [], hasMore: false}
@@ -55,7 +55,7 @@ async function workspace(handler?: (name: string, input: any) => unknown, drafts
   } as unknown as SceneClient
   const host = document.body.appendChild(document.createElement('section'))
   let unmount!: () => void
-  await act(async () => { const root = createRoot(host); root.render(<RoomPublicChat client={client} meeting/>); unmount = () => root.unmount() })
+  await act(async () => { const root = createRoot(host); root.render(<RoomPublicChat client={client} meeting={meeting}/>); unmount = () => root.unmount() })
   const stop = () => { unmount(); host.remove() }
   cleanup.push(stop)
   return {action, binary, reconnect, host, unsubscribe, guard:() => guard(),
@@ -67,6 +67,15 @@ async function workspace(handler?: (name: string, input: any) => unknown, drafts
     activity:(items: SceneAgentActivity[]) => activity(items),
     close:async () => { cleanup.splice(cleanup.indexOf(stop),1); await act(async () => stop()) }}
 }
+
+it('uses the full sidebar for messages and reserves the reading handle for meetings', async () => {
+  const sidebar = await workspace(undefined, undefined, false)
+  expect(sidebar.host.querySelector('.message-timeline > .message-timeline-scroll')).toBeInTheDocument()
+  expect(sidebar.host.querySelector('.reading-resizer')).toBeNull()
+  await sidebar.close()
+  const meeting = await workspace()
+  expect(meeting.host.querySelector('.reading-pane .reading-resizer')).toBeInTheDocument()
+})
 
 function draft(content: string, scope = '发到公开讨论…') {
   fireEvent.change(screen.getByPlaceholderText(scope), {target:{value:content}})

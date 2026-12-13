@@ -5,7 +5,7 @@
   box-shadow: none;
   margin: 0;
 }
-.message-timeline .message-timeline-scroll { overflow-anchor: none; padding: 6px clamp(8px, 1.4vw, 18px) 10px; }
+.message-timeline .message-timeline-scroll { overflow-anchor: none; padding: 6px 0 10px; }
 .message-timeline .message-timeline-items {
   min-height: 100%;
   display: flex;

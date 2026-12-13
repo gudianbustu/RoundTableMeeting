@@ -434,7 +434,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {pan
     <AgentActivityBar participants={participants} agentActivities={processing} peerId={peer}/>
       </>}
       timeline={{
-        onWidthChange: setReadingWidth,
+        onWidthChange: meeting ? setReadingWidth : undefined,
         pendingMessage: attempt && <PendingMessage key={attempt.submission.clientSubmissionId}
       submission={attempt.submission} attachments={attempt.submission.localAttachments ?? []} status={attempt.status}
       readOnly={peerLeft} author={{...members.find(member => member.participantId === participantId), kind:'human',
