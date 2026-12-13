@@ -1,0 +1,6 @@
+<Project>
+  <!-- Only the developer package imports this file. Project references keep their normal inputs. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'RoundTableMeeting'">
+    <Compile Include="$(MSBuildThisFileDirectory)DevIdentity.cs" Link="DevIdentity.cs" />
+  </ItemGroup>
+</Project>

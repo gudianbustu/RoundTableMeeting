@@ -1,0 +1,107 @@
+// 先生成 sdk/dev 的 assets 和 dist，再从仓库根目录运行 node --test sdk/dev/test/workbench.live.mjs。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, expect } from '../../../Client/roundTableMeeting/node_modules/@playwright/test/index.mjs'
+import { DevSession } from '../dist/session.js'
+
+test('真实工作台创建房间，预览不同用户，模拟 Agent，跨重载保留房间及身份', async function workbenchLiveProbe(t) {
+  const root = await mkdtemp(join(tmpdir(), 'roundtable-workbench-'))
+  const session = new DevSession(root)
+  t.after(async () => {
+    await session.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const project = 'hello'
+  await session.execute('dev_create', { project, id: 'hello', name: '调试问候' })
+  const { workbenchUrl, site } = await session.execute('dev_start', { project })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const context = await browser.newContext()
+  // 同一 IP 上不同端口的服务共享 Cookie，测试预览不得覆盖常规站点的登录。
+  const sentinel = { name: 'RoundTableMeeting.Auth', value: 'unrelated-site', url: site + '/', httpOnly: true }
+  await context.addCookies([sentinel])
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.name))
+  const button = name => page.getByRole('button', { name, exact: true })
+  const output = page.locator('#output')
+  await page.goto(workbenchUrl)
+  await expect(page.locator('#status')).toHaveText('本地运行中')
+  assert.equal(new URL(page.url()).hash, '')
+  await page.reload()
+  await page.locator('#room-name').fill('独立宿主联调')
+  await button('创建房间').click()
+  await expect(page.locator('#as')).toHaveText('alice')
+  const roomId = await page.locator('#room-id').textContent()
+
+  const greet = async name => {
+    await page.locator('#action').fill('greet')
+    await button('执行调用').click()
+    await expect(output).toContainText('你好，' + name)
+  }
+  let devCookieName
+  const preview = async name => {
+    const pending = context.waitForEvent('page')
+    await button('预览房间').click()
+    const tab = await pending
+    await tab.waitForURL(url => url.origin === site && url.pathname === '/meetings/' + roomId)
+    await expect(tab.frameLocator('iframe.scene-frame').getByRole('heading')).toContainText('你好，' + name)
+    assert.equal(await tab.evaluate(() => opener === null), true)
+    assert.equal(await tab.evaluate(() => sessionStorage.getItem('roundtable.dev.token')), null)
+    const cookies = await context.cookies(site)
+    assert.ok(cookies.some(c => c.name === sentinel.name && c.value === sentinel.value))
+    const auth = cookies.find(c => c.name.startsWith('RoundTableMeeting.Dev.'))
+    assert.ok(auth?.httpOnly)
+    devCookieName ??= auth.name
+    assert.equal(auth.name, devCookieName)
+    await tab.close()
+  }
+  const add = async (name, kind) => {
+    await page.locator('#add').click()
+    await page.locator('#kind').selectOption(kind)
+    await page.locator('#name').fill(name)
+    await button('加入房间').click()
+    await expect(page.locator('#as')).toHaveText(name)
+  }
+
+  await greet('Alice')
+  await preview('Alice')
+  await add('Taylor', 'agent')
+  await button('查看可用工具').click()
+  await expect(output).toContainText('greet')
+  await greet('Taylor')
+  await button('成员事件').click()
+  await expect(output).toContainText('events')
+  await button('操作回放').click()
+  assert.deepEqual(JSON.parse(await page.locator('#steps').inputValue()).map(step => step.actor), ['alice', 'Taylor'])
+  await button('执行回放').click()
+  await expect(output).toContainText('你好，Taylor')
+  await button('房间快照').click()
+  await expect(output).toContainText(roomId)
+  await button('宿主日志').click()
+  await expect(output).toContainText('hello')
+  await add('Bob', 'human')
+
+  const manifest = join(root, project, 'extension.json')
+  const scene = JSON.parse(await readFile(manifest, 'utf8'))
+  const version = scene.version.split('.').map(Number)
+  version[2]++
+  scene.version = version.join('.')
+  await writeFile(manifest, JSON.stringify(scene, null, 2).replaceAll('\n', '\r\n') + '\r\n')
+  const reloaded = page.waitForResponse(r => r.url().endsWith('/api/tool') && r.request().postDataJSON().name === 'dev_reload')
+  await button('重新加载插件').click()
+  assert.equal((await reloaded).status(), 200)
+  await expect(page.locator('#version')).toHaveText('v' + scene.version)
+  await expect(page.locator('#room-id')).toHaveText(roomId)
+  await expect(page.locator('#as')).toHaveText('Bob')
+  await greet('Bob')
+  await preview('Bob')
+  await page.getByRole('button', { name: /Taylor/ }).click()
+  await greet('Taylor')
+  await page.setViewportSize({ width: 360, height: 760 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.deepEqual(errors, [])
+})

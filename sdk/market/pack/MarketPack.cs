@@ -13,10 +13,14 @@ internal static class MarketPack
 
     private static async Task<int> Main(string[] args)
     {
+        // Windows 没有交互式控制台时默认使用 ANSI 代码页。管道中的诊断统一使用 UTF-8。
+        Console.OutputEncoding = new UTF8Encoding(false);
         try
         {
             if (args is ["pack", var input, var output, var platform, var marketName, var description, var release, var key])
                 await Pack(input, output, platform, marketName, description, release, key);
+            else if (args is ["validate", var build, var target])
+                ValidateBuild(build, target);
             else if (args is ["verify" or "verify-github", var location, var id])
                 await Verify(location, id, args[0] == "verify-github");
             else throw new ArgumentException("请通过 cli.mjs 调用发布工具。");
@@ -66,9 +70,75 @@ internal static class MarketPack
         return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith($"..{Path.DirectorySeparatorChar}");
     }
 
-    private static async Task Pack(string input, string output, string platform, string marketName, string description, string release, string keyPath)
+    // 预检与正式打包共用成品检查和压缩过程。预检只读程序集元数据，不使用签名密钥。
+    private static void ValidateBuild(string input, string platform)
+    {
+        var (files, plugin, _) = DescribeBuild(input, platform, "", "");
+        var work = Directory.CreateTempSubdirectory("roundtable-check-");
+        try
+        {
+            var zip = Path.Combine(work.FullName, "preview.zip");
+            WriteBuildArchive(input, files, zip);
+            new MarketFiles(input, work.FullName).Validate(zip, plugin);
+            Console.WriteLine($"已校验 {plugin.Id} {plugin.Version}  SDK {plugin.SdkVersion}  {platform}");
+        }
+        finally { work.Delete(true); }
+    }
+
+    private static (string[] Files, MarketPlugin Plugin, string Asset) DescribeBuild(
+        string input, string platform, string description, string release)
     {
         VerifyPath(input);
+        var files = Inspect(new DirectoryInfo(input)).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        var manifestPath = Path.Combine(input, "extension.json");
+        if (new FileInfo(manifestPath).Length > MarketFiles.MaxManifestBytes)
+            throw new InvalidDataException("插件清单超过 4 MiB。");
+        using var json = JsonDocument.Parse(File.ReadAllText(manifestPath), new() { AllowDuplicateProperties = false });
+        var manifest = json.RootElement;
+        var id = manifest.GetProperty("id").GetString()!;
+        var name = manifest.GetProperty("name").GetString()!;
+        var version = manifest.GetProperty("version").GetString()!;
+        string[] tags = manifest.TryGetProperty("tags", out var labels) ? labels.Deserialize<string[]>()! : [];
+        var sdk = typeof(ISceneExtension).Assembly.GetName().Version!.ToString(3);
+        var asset = $"{id}-{version}-{platform}.zip";
+        if (!MarketManifest.IsId(id) || !MarketManifest.IsAsset(asset))
+            throw new InvalidDataException("插件标识、版本或目标平台无效。");
+        if (string.IsNullOrWhiteSpace(name) || tags == null || tags.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidDataException("插件名称和标签不能为空。");
+        if (!Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.Revision >= 0 || parsed.ToString() != version)
+            throw new InvalidDataException("插件版本必须为三段正式版本号。");
+        if (!Regex.IsMatch(platform, @"\A[a-z0-9]+(-[a-z0-9]+)*\z"))
+            throw new InvalidDataException("插件目标平台无效。");
+        if (release.Length == 0) release = $"{id}-v{version}";
+        var dependencies = Path.ChangeExtension(manifest.GetProperty("server").GetProperty("entry").GetString(), ".deps.json");
+        var metadata = files.SingleOrDefault(file => Path.GetRelativePath(input, file).Replace(Path.DirectorySeparatorChar, '/') == dependencies);
+        if (metadata != null)
+        {
+            using var deps = JsonDocument.Parse(File.ReadAllText(metadata));
+            var runtime = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
+            if (runtime.Contains('/') && runtime.Split('/').Last() != platform)
+                throw new InvalidDataException("服务端目标平台与发布平台不一致。");
+        }
+        return (files, new MarketPlugin(id, name, description, version, tags, sdk, release, []), asset);
+    }
+
+    private static void WriteBuildArchive(string input, string[] files, string zipTemp)
+    {
+        using var zip = ZipFile.Open(zipTemp, ZipArchiveMode.Create);
+        foreach (var file in files)
+        {
+            var path = Path.GetRelativePath(input, file).Replace(Path.DirectorySeparatorChar, '/');
+            var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
+            entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            using var source = File.OpenRead(file);
+            RejectDatabase(source);
+            using var destination = entry.Open();
+            CopyWithoutSecrets(source, destination);
+        }
+    }
+
+    private static async Task Pack(string input, string output, string platform, string marketName, string description, string release, string keyPath)
+    {
         VerifyPath(output);
         VerifyPath(keyPath);
         if (ContainsPath(input, keyPath) || ContainsPath(output, keyPath))
@@ -93,31 +163,8 @@ internal static class MarketPack
             Array.Clear(chars);
         }
 
-        var files = Inspect(new DirectoryInfo(input)).OrderBy(path => path, StringComparer.Ordinal).ToArray();
-        var manifestPath = Path.Combine(input, "extension.json");
-        if (new FileInfo(manifestPath).Length > MarketFiles.MaxManifestBytes)
-            throw new InvalidDataException("插件清单超过 4 MiB。");
-        using var json = JsonDocument.Parse(File.ReadAllText(manifestPath), new() { AllowDuplicateProperties = false });
-        var manifest = json.RootElement;
-        var id = manifest.GetProperty("id").GetString()!;
-        var name = manifest.GetProperty("name").GetString()!;
-        var version = manifest.GetProperty("version").GetString()!;
-        string[] tags = manifest.TryGetProperty("tags", out var labels) ? labels.Deserialize<string[]>()! : [];
-        var sdk = typeof(ISceneExtension).Assembly.GetName().Version!.ToString(3);
-        var asset = $"{id}-{version}-{platform}.zip";
-        if (!MarketManifest.IsId(id) || !MarketManifest.IsAsset(asset))
-            throw new InvalidDataException("插件标识、版本或目标平台无效。");
-        if (release.Length == 0) release = $"{id}-v{version}";
-        var dependencies = Path.ChangeExtension(manifest.GetProperty("server").GetProperty("entry").GetString(), ".deps.json");
-        var metadata = files.SingleOrDefault(file => Path.GetRelativePath(input, file).Replace(Path.DirectorySeparatorChar, '/') == dependencies);
-        if (metadata != null)
-        {
-            using var deps = JsonDocument.Parse(File.ReadAllText(metadata));
-            var runtime = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
-            if (runtime.Contains('/') && runtime.Split('/').Last() != platform)
-                throw new InvalidDataException("服务端目标平台与发布平台不一致。");
-        }
-
+        var (files, plugin, asset) = DescribeBuild(input, platform, description, release);
+        var id = plugin.Id;
         Directory.CreateDirectory(output);
         var index = Path.Combine(output, IndexName);
         using var writeLock = new FileStream(index + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
@@ -128,31 +175,17 @@ internal static class MarketPack
         var current = File.Exists(index) ? await ReadIndex(index) : null;
         if (current != null && current.Fingerprint != Convert.ToHexStringLower(SHA256.HashData(key.ExportSubjectPublicKeyInfo())))
             throw new InvalidDataException("签名密钥与当前市场绑定的发布公钥不一致。");
-        if (marketName.Length == 0) marketName = current?.Name ?? name;
+        if (marketName.Length == 0) marketName = current?.Name ?? plugin.Name;
         var plugins = current?.Plugins.ToList() ?? [];
         var previous = plugins.SingleOrDefault(p => p.Id == id);
-        if (previous != null && description.Length == 0) description = previous.Description;
+        if (previous != null && description.Length == 0) plugin = plugin with { Description = previous.Description };
 
         var work = Directory.CreateTempSubdirectory("roundtable-pack-");
         var indexTemp = $"{index}.{Guid.NewGuid():N}.tmp";
         var zipTemp = $"{target}.{Guid.NewGuid():N}.tmp";
         try
         {
-            using (var zip = ZipFile.Open(zipTemp, ZipArchiveMode.Create))
-            {
-                foreach (var file in files)
-                {
-                    var path = Path.GetRelativePath(input, file).Replace(Path.DirectorySeparatorChar, '/');
-                    var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
-                    entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
-                    using var source = File.OpenRead(file);
-                    RejectDatabase(source);
-                    using var destination = entry.Open();
-                    CopyWithoutSecrets(source, destination);
-                }
-            }
-
-            var plugin = new MarketPlugin(id, name, description, version, tags, sdk, release, []);
+            WriteBuildArchive(input, files, zipTemp);
             var package = MarketPackage.Sign(plugin, platform, asset, Digest(zipTemp), key);
             var incoming = plugin with { Packages = [package] };
             if (previous == null) plugins.Add(incoming);
@@ -178,7 +211,7 @@ internal static class MarketPack
             }
             Console.WriteLine($"{asset}  SHA-256 {package.Sha256}");
             Console.WriteLine($"发布者指纹 {package.Fingerprint}");
-            Console.WriteLine($"{index}  Release {release}");
+            Console.WriteLine($"{index}  Release {plugin.Release}");
         }
         finally
         {

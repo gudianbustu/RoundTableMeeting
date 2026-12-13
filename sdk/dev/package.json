@@ -1,0 +1,30 @@
+{
+  "name": "@roundtable/dev",
+  "version": "0.1.0",
+  "description": "圆桌场景插件开发工具、工作台与本地 stdio MCP",
+  "type": "module",
+  "bin": {
+    "roundtable-dev": "dist/cli.js"
+  },
+  "files": [
+    "dist/",
+    "assets/",
+    "workbench/"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "assets": "node scripts/assets.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:browser": "npm run build && node --test test/workbench.browser.mjs test/workbench.live.mjs",
+    "test:installed": "node --test test/installed.mjs",
+    "prepack": "npm run build && node scripts/check-assets.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.26.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}
