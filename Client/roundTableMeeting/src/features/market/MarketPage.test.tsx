@@ -43,6 +43,70 @@ function setup(replies: (MarketView | Source | Response)[], isAdmin = true) {
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+const official = { ...source, repository: 'gudianbustu/RoundTableMeeting.Extensions', repositoryId: 1495963388 }
+const officialUrl = 'https://github.com/' + official.repository
+const empty = { ...view, sources: [] }
+
+it.each([[false, true], [true, false]])('shows the default source read-only for admin=%s and canManage=%s', async (admin, canManage) => {
+  const { fetchMock } = setup([{ ...view, canManage }], admin)
+  fireEvent.click(await screen.findByRole('tab', { name: '插件源 2' }))
+  expect(screen.getByText(officialUrl)).toBeVisible()
+  expect(screen.getByText('未订阅')).toBeVisible()
+  expect(screen.getByText(source.name)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '预览官方源' })).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+it('previews only on demand, pins the fingerprint and restores the entry after removal', async () => {
+  const subscribed = { ...view, sources: [{ ...official, repository: official.repository.toLowerCase() }] }
+  const { fetchMock } = setup([empty, empty, official, subscribed, subscribed, empty, empty])
+  fireEvent.click(await screen.findByRole('tab', { name: '插件源 1' }))
+  expect(screen.getByText('官方')).toBeVisible()
+  expect(screen.getByText(officialUrl)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
+  const preview = screen.getByRole('button', { name: '预览官方源' })
+  await waitFor(() => expect(preview).toBeEnabled())
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(fetchMock).toHaveBeenCalledWith('/api/market', expect.not.objectContaining({ method: 'POST' }))
+  fireEvent.click(preview)
+  expect(await screen.findByRole('dialog')).toHaveTextContent(fingerprint)
+  expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/market/preview', expect.objectContaining({
+    body: JSON.stringify({ repository: officialUrl }),
+  }))
+  expect(fetchMock).toHaveBeenCalledTimes(3)
+  fireEvent.click(screen.getByRole('button', { name: '确认指纹并订阅' }))
+  expect(await screen.findByRole('button', { name: /安\s*装/ })).toBeVisible()
+  expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/market/subscribe', expect.objectContaining({
+    body: JSON.stringify({ repository: official.repository, repositoryId: official.repositoryId, fingerprint }),
+  }))
+  fireEvent.click(screen.getByRole('tab', { name: '插件源 1' }))
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(screen.getByText('官方')).toBeVisible()
+  expect(screen.queryByText('未订阅')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /刷\s*新$/ }))
+  await screen.findByText('已刷新插件源。')
+  fireEvent.click(screen.getByRole('button', { name: '取消订阅' }))
+  fireEvent.click(await screen.findByRole('button', { name: '确认取消订阅' }))
+  expect(await screen.findByText('未订阅')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '预览官方源' })).toBeEnabled())
+  expect(fetchMock).toHaveBeenCalledTimes(7)
+})
+
+it.each([
+  [{ ...official, repositoryId: 7 }, '仓库身份与官方插件源不符，已中止预览。'],
+  [{ ...official, repository: 'example/tools' }, '仓库身份与官方插件源不符，已中止预览。'],
+  [Response.json({ detail: '该仓库尚未提供可用目录' }, { status: 400 }), '该仓库尚未提供可用目录'],
+  [Response.json({ detail: '无法获取 GitHub 资源' }, { status: 502 }), '无法获取 GitHub 资源'],
+] as const)('blocks invalid official previews %#', async (reply, message) => {
+  const { fetchMock } = setup([empty, reply])
+  fireEvent.click(await screen.findByRole('tab', { name: '插件源 1' }))
+  fireEvent.click(screen.getByRole('button', { name: '预览官方源' }))
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
 it('previews a repository, subscribes, stages only the confirmed digest, then cancels the plan', async () => {
   const { fetchMock } = setup([{ ...view, sources: [] }, source, view, { ...view, pending: [pending] }, view])
   fireEvent.click(await screen.findByRole('button', { name: '添加 GitHub 源' }))

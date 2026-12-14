@@ -32,6 +32,23 @@ public sealed class GitHubMarketTests
             """;
     }
 
+    [Theory]
+    [InlineData(false, HttpStatusCode.NotFound, "HTTP 404")]
+    [InlineData(true, HttpStatusCode.NotFound, "尚未提供可用目录")]
+    [InlineData(true, HttpStatusCode.BadGateway, "HTTP 502")]
+    [InlineData(true, null, "请检查网络")]
+    public async Task OnlyMissingManifestReportsUnavailableCatalog(bool identified, HttpStatusCode? status, string message)
+    {
+        using var http = new HttpClient(new Handler(request =>
+        {
+            if (identified && request.RequestUri!.AbsolutePath == "/repos/Alice/Games") return Json(Metadata);
+            return status.HasValue ? new HttpResponseMessage(status.Value) : throw new HttpRequestException();
+        }));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new GitHubMarket(http).ReadAsync("Alice/Games", Token));
+        Assert.Contains(message, error.Message);
+        Assert.Equal(identified && status == HttpStatusCode.NotFound, error.Message.Contains("尚未提供可用目录", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ReadsDefaultBranchAndFetchesExactReleaseAsset()
     {

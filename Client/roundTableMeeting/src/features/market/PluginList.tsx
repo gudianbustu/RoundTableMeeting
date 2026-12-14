@@ -65,6 +65,6 @@ export function PluginList({ view, manage, busy, installedOnly, open }: Props) {
     </div>
     {visible.map(item => <PluginRow key={(item.source?.repositoryId ?? 'local') + '/' + item.id} item={item} manage={manage} busy={busy} open={open} />)}
     {!visible.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={keyword || activeTag ? '没有符合条件的插件' : installedOnly ? '当前站点没有已安装的插件' : '尚无插件，管理员可添加 GitHub 源'} />}
+      description={keyword || activeTag ? '没有符合条件的插件' : installedOnly ? '当前站点没有已安装的插件' : '尚无插件，管理员可在「插件源」中预览官方源或添加 GitHub 源'} />}
   </>
 }

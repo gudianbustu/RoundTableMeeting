@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Alert, Button, Empty, Spin, Tabs } from 'antd'
+import { Alert, Button, Spin, Tabs, Tag } from 'antd'
 import { GithubOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useAuthentication } from '@/features/authentication'
 import { ErrorState } from '@/shared/components/ErrorState'
@@ -8,6 +8,10 @@ import { marketApi, MarketError, type MarketView, type Source } from './marketAp
 import { MarketDialog, type Dialog } from './MarketDialog'
 import { PluginList } from './PluginList'
 import './MarketPage.css'
+
+const officialId = 1495963388
+const officialRepository = 'gudianbustu/RoundTableMeeting.Extensions'
+const officialUrl = 'https://github.com/' + officialRepository
 
 const actions = { install: '安装', update: '更新', uninstall: '卸载' }
 const feedback = {
@@ -28,9 +32,9 @@ function SourceRow({ source, pending, manage, busy, open, apply }: {
   return <article className="market-row" aria-label={source.name}>
     <span className="market-icon" aria-hidden="true"><GithubOutlined /></span>
     <div className="market-info">
-      <h2>{source.name}</h2>
+      <h2>{source.repositoryId === officialId && <Tag color="blue">官方</Tag>}{source.name}</h2>
       <p>{source.description}</p>
-      <div className="market-meta">{source.repository} · {source.plugins.length} 个插件</div>
+      <div className="market-meta">{source.repository} · 已订阅 · {source.plugins.length} 个插件</div>
       {manage && pending && <div className="market-meta">待执行的操作生效或撤销后可取消订阅</div>}
     </div>
     <div className="market-actions">
@@ -72,7 +76,7 @@ function Market({ admin }: { admin: boolean }) {
     setNotice('')
     setDialog(next)
   }
-  async function run(command?: Command | { action: 'preview'; repository: string }) {
+  async function run(command?: Command | { action: 'preview'; repository: string; official?: boolean }) {
     if (request.current || command && !manage) return
     const controller = new AbortController()
     request.current = controller
@@ -82,7 +86,13 @@ function Market({ admin }: { admin: boolean }) {
     try {
       if (command?.action === 'preview') {
         const source = await marketApi.preview(controller.signal, command.repository)
-        if (!controller.signal.aborted) setDialog({ kind: 'preview', source })
+        if (controller.signal.aborted) return
+        if (command.official && (source.repositoryId !== officialId ||
+          source.repository.toLowerCase() !== officialRepository.toLowerCase())) {
+          setError('仓库身份与官方插件源不符，已中止预览。')
+          return
+        }
+        setDialog({ kind: 'preview', source })
         return
       }
       const snapshot = command ? await marketApi.apply(controller.signal, command) : await marketApi.read(controller.signal)
@@ -111,6 +121,8 @@ function Market({ admin }: { admin: boolean }) {
   if (!view) return error
     ? <ErrorState title="无法加载插件市场" description={error} onRetry={() => void run()} />
     : <div className="page-state"><Spin aria-label="加载插件市场" /></div>
+  const showOfficialEntry = !view.sources.some(source => source.repositoryId === officialId)
+  const sourceCount = view.sources.length + Number(showOfficialEntry)
   return <section className="market-page" aria-label="插件市场" aria-busy={busy}>
     <header className="market-head">
       <div><h1>插件市场</h1><span className="market-meta">{view.platform} · SDK {view.sdkVersion}</span></div>
@@ -142,10 +154,22 @@ function Market({ admin }: { admin: boolean }) {
       <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={[
         { key: 'discover', label: '发现', children: <PluginList view={view} manage={manage} busy={busy} installedOnly={false} open={open} /> },
         { key: 'installed', label: '已安装 ' + view.installed.length, children: <PluginList view={view} manage={manage} busy={busy} installedOnly open={open} /> },
-        { key: 'sources', label: '插件源 ' + view.sources.length, children: <>
+        { key: 'sources', label: '插件源 ' + sourceCount, children: <>
+          {showOfficialEntry && <article className="market-row" aria-label="圆桌官方插件源">
+            <span className="market-icon" aria-hidden="true"><GithubOutlined /></span>
+            <div className="market-info">
+              <h2><Tag color="blue">官方</Tag>圆桌扩展</h2>
+              <p>{officialUrl}</p>
+              <div className="market-meta">未订阅</div>
+            </div>
+            {manage && <div className="market-actions">
+              <Button disabled={busy} onClick={() => void run({ action: 'preview', repository: officialUrl, official: true })}>
+                预览官方源
+              </Button>
+            </div>}
+          </article>}
           {view.sources.map(source => <SourceRow key={source.repositoryId} source={source} manage={manage}
             pending={view.pending.some(item => item.repositoryId === source.repositoryId)} busy={busy} open={open} apply={run} />)}
-          {!view.sources.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未订阅 GitHub 插件源" />}
         </> },
       ]} />
     </div>

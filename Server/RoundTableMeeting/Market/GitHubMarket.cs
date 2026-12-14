@@ -107,6 +107,9 @@ internal sealed class GitHubMarket(HttpClient http)
                     uri = next;
                     continue;
                 }
+                if (response.StatusCode == HttpStatusCode.NotFound && !releaseRepositoryId.HasValue &&
+                    url.EndsWith("/contents/roundtable-market.json", StringComparison.Ordinal))
+                    throw new InvalidDataException("该仓库尚未提供可用目录，默认分支根目录未找到 roundtable-market.json（HTTP 404）。");
                 if (response.StatusCode != HttpStatusCode.OK)
                     throw new InvalidDataException($"无法读取 GitHub 资源（HTTP {(int)response.StatusCode}），请检查公开仓库、目录文件和发布附件。");
                 return await CopyAsync(response.Content, output, releaseRepositoryId.HasValue, ct);

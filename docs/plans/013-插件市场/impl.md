@@ -2,7 +2,7 @@
 
 ## 站点入口
 
-在账号菜单打开「插件市场」。授权依据是当前站点的管理员身份。选择「添加 GitHub 源」并预览后，先从作者的独立可信渠道核对公钥指纹。确认订阅会保存仓库数值 ID、目录和公钥指纹。刷新不会改变已安装版本；更换仓库或公钥会被拒绝。
+在账号菜单打开「插件市场」。授权依据是当前站点的管理员身份。在「插件源」中直接预览官方源 https://github.com/gudianbustu/RoundTableMeeting.Extensions，或选择「添加 GitHub 源」预览其他仓库。若仓库身份已确认但默认分支根目录的 roundtable-market.json 返回 404，提示尚未提供可用目录。网络故障和仓库查询失败分别按实际错误提示。预览成功后，先从作者的独立可信渠道核对公钥指纹。确认订阅会保存仓库数值 ID、目录和公钥指纹。刷新不会改变已安装版本；更换仓库或公钥会被拒绝。
 
 Server/RoundTableMeeting/Market 提供站点服务。GET /api/market 读取本地快照，管理员通过同一路径下的 preview、subscribe、refresh、remove 管理来源，stage、uninstall、cancel、apply 管理安装计划。写入操作使用 JSON POST，要求同源和当前管理员授权。stage 锁定选中的版本、平台、指纹与摘要。撤销和立即应用带上计划的唯一票据，旧页面不能操作后续新计划。
 
