@@ -13,7 +13,7 @@ $SdkPackages = (Resolve-Path $SdkPackages).Path
 $client = Join-Path $PSScriptRoot '../../sdk/client/room-chat'
 Push-Location $client
 try {
-    pnpm install --frozen-lockfile
+    volta run --node 24.20.0 corepack pnpm@11.24.0 install --frozen-lockfile
     node (Join-Path $PSScriptRoot 'build-client.mjs')
 } finally { Pop-Location }
 

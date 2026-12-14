@@ -1,52 +1,7 @@
-import { fireEvent, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Participant } from '@/features/meetingWorkspace/types/meetingWorkspace'
-import {
-  detailsDto,
-  meetingList,
-  mockStateRef,
-  participants,
-  renderWorkspace,
-  waitForFirstMessage,
-} from './workspaceHarness'
-
-// 保存当前活跃连接的成员变动回调，用于模拟多个 Agent 依次退出时后端广播的 membershipLeft 事件
-const liveConnectionRef: {
-  onMembershipLeft?: (participantId?: string) => void
-  onMembershipChanged?: () => void
-  onPresence?: (participantId: string, state: 'online' | 'offline') => void
-} = {
-  onMembershipLeft: undefined,
-  onMembershipChanged: undefined,
-  onPresence: undefined,
-}
-
-vi.mock('@/api/client/apiClient', () => ({
-  getApiClient: () => ({
-    api: {
-      meetings: {
-        get: () => mockStateRef.state.meetings.list(),
-        byMeetingId: () => ({
-          get: () => mockStateRef.state.meetings.details(),
-          messages: { get: (request: Record<string, unknown>) => mockStateRef.state.meetings.messages(request) },
-          attachments: { get: () => mockStateRef.state.meetings.attachments() },
-          invitation: { post: () => mockStateRef.state.meetings.invitation() },
-          discussionMode: { put: () => Promise.resolve() },
-        }),
-      },
-      system: {
-        capabilities: { get: () => mockStateRef.state.meetings.capabilities() },
-      },
-    },
-  }),
-}))
-
-
-
-
-
-
-const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
+import { act, screen, within } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import type { MeetingListItem, Participant } from '@/features/meetingWorkspace/types/meetingWorkspace'
+import { detailsDto, emit, expectOnline, list, meetingList, members, participants, renderWorkspace } from './workspaceHarness'
 
 const agentParticipants: Participant[] = [
   { participantId: '00000000-0000-4000-8000-000000000011', displayName: '纪要Agent', type: 'agent', isCurrentUser: false, isCreator: false, membershipState: 'joined' },
@@ -55,87 +10,84 @@ const agentParticipants: Participant[] = [
   { participantId: '00000000-0000-4000-8000-000000000014', displayName: '审查Agent', type: 'agent', isCurrentUser: false, isCreator: false, membershipState: 'joined' },
 ]
 
-beforeEach(() => {
-  localStorage.removeItem('rtm-right-panel-width-v1')
-  localStorage.removeItem('rtm-reader-panel-width-v1')
-  liveConnectionRef.onMembershipLeft = undefined
-  liveConnectionRef.onMembershipChanged = undefined
-  liveConnectionRef.onPresence = undefined
-  mockStateRef.apply({})
-})
-
-describe('Agent 逐个退出时的左侧会议列表稳定性', () => {
-  it('多个 Agent 依次下线退出时，左侧会议列表不应闪烁骨架屏或重复重加载', async () => {
-    let activeParticipants: Participant[] = [participants[0], ...agentParticipants]
-    await renderWorkspace({
-      details: {
-        ...detailsDto,
-        participants: activeParticipants,
-      },
-      subscription: {
-        onlineParticipantIds: activeParticipants.map(item => item.participantId),
-      },
-    })
-    await waitForFirstMessage()
-
-    // 打开右侧成员栏，便于同时观察左侧会议列表稳定性与右侧成员列表的实时更新
-    fireEvent.click(screen.getByRole('button', { name: /查看 \d+ 位成员/ }))
-    expect(await screen.findByText('纪要Agent', undefined, { timeout: 5000 })).toBeTruthy()
-
-    // 初始化完成后再挂载统计与延迟，贴近真实网络耗时，便于人眼与断言观察骨架屏闪烁
-    let listRequestsAfterInit = 0
-    let detailsRequestsAfterInit = 0
-    mockStateRef.state.meetings.list.mockImplementation(async () => {
-      listRequestsAfterInit += 1
-      await pause(180)
-      return meetingList
-    })
-    mockStateRef.state.meetings.details.mockImplementation(async () => {
-      detailsRequestsAfterInit += 1
-      return {
-        ...detailsDto,
-        participants: activeParticipants,
+it('多个 Agent 依次下线退出及本人被移出时，侧栏不闪烁且只在本人离开时刷新', async () => {
+  const [current, other] = meetingList
+  const id = current.meetingId
+  const roster = [participants[0], ...agentParticipants]
+  await renderWorkspace(meetingList, { [id]: { ...detailsDto, participants: roster } })
+  const nav = document.querySelector<HTMLElement>('.meeting-navigation')!
+  const remaining = within(nav).getByRole('button', { name: other.name })
+  expect(nav.querySelector('.ant-skeleton')).toBeNull()
+  list.mockClear()
+  const flashes: Node[] = []
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof Element && (node.matches('.ant-skeleton') || node.querySelector('.ant-skeleton'))) flashes.push(node)
       }
-    })
-
-    const nav = document.querySelector<HTMLElement>('.meeting-navigation')
-    expect(nav).not.toBeNull()
-
-    let skeletonFlashCount = 0
-    let wasShowingSkeleton = Boolean(nav!.querySelector('.ant-skeleton'))
-    const observer = new MutationObserver(() => {
-      const showingSkeleton = Boolean(nav!.querySelector('.ant-skeleton'))
-      if (showingSkeleton && !wasShowingSkeleton) skeletonFlashCount += 1
-      wasShowingSkeleton = showingSkeleton
-    })
-    observer.observe(nav!, { childList: true, subtree: true })
-
-    try {
-      // 模拟会议结束时 4 个 Agent 一个接一个退出，后端每次向群组广播下线与 membershipLeft（携带退出的 participantId）
-      for (const agent of agentParticipants) {
-        activeParticipants = activeParticipants.map(item =>
-          item.participantId === agent.participantId ? { ...item, membershipState: 'left' } : item,
-        )
-        liveConnectionRef.onPresence?.(agent.participantId, 'offline')
-        liveConnectionRef.onMembershipLeft?.(agent.participantId)
-        await pause(420)
+      for (const node of Array.from(record.removedNodes)) {
+        if (node.contains(remaining)) flashes.push(node)
       }
-      // 其他成员变动事件同样只应刷新当前会议详情
-      liveConnectionRef.onMembershipChanged?.()
-      await pause(200)
-
-      // 期望：其他成员（Agent）退出只应静默刷新当前会议成员详情，不应让左侧会议列表闪成骨架屏或重拉列表
-      expect(skeletonFlashCount).toBe(0)
-      expect(listRequestsAfterInit).toBe(0)
-      expect(detailsRequestsAfterInit).toBeGreaterThanOrEqual(agentParticipants.length)
-
-      // 若是当前用户自己被移出/退出，应静默刷新左侧会议列表，且依然不闪烁骨架屏
-      liveConnectionRef.onMembershipLeft?.(participants[0].participantId)
-      await pause(260)
-      expect(listRequestsAfterInit).toBeGreaterThan(0)
-      expect(skeletonFlashCount).toBe(0)
-    } finally {
-      observer.disconnect()
     }
-  }, 15000)
-})
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+  try {
+    let active = roster.map(member => ({ ...member, online: true }))
+    members.mockImplementation(() => active)
+    const change = async (online: number, total: number) => {
+      members.mockClear()
+      emit(id, 'membersChanged')
+      await vi.waitFor(() => expectOnline(online, total))
+      expect(members.mock.calls).toEqual([[id]])
+      expect(list).not.toHaveBeenCalled()
+    }
+    for (const agent of agentParticipants) {
+      active = active.map(member =>
+        member.participantId === agent.participantId ? { ...member, online: false } : member)
+      await change(active.length - 1, active.length)
+      active = active.filter(member => member.participantId !== agent.participantId)
+      await change(active.length, active.length)
+    }
+    active = [...active, { ...participants[1], online: true }]
+    await change(2, 2)
+
+    // 保持刷新请求未完成，检查返回首页期间仍展示已有列表。
+    const requests: Array<{
+      view: 'active' | 'history'
+      signal: AbortSignal
+      resolve: (rows: MeetingListItem[]) => void
+    }> = []
+    list.mockImplementation((view, signal) => new Promise(resolve => {
+      requests.push({ view, signal, resolve })
+    }))
+    // 先模拟尚未返回的待办刷新，验证被移出后旧结果无法覆盖新目录。
+    await act(async () => emit('directory', 'memberTasksChanged'))
+    const stale = requests.splice(0)
+    expect(stale.map(request => request.view).sort()).toEqual(['active', 'history'])
+    list.mockClear()
+    await act(async () => emit('directory', 'meetingRemoved', id))
+    expect(screen.getByText('选择一个房间')).toBeTruthy()
+    expect(remaining.isConnected).toBe(true)
+    expect(within(nav).getByRole('button', { name: current.name })).toBeTruthy()
+
+    expect(requests.map(request => request.view).sort()).toEqual(['active', 'history'])
+    for (const request of requests) expect(request.signal.aborted).toBe(false)
+    for (const request of stale) expect(request.signal.aborted).toBe(true)
+    await act(async () => {
+      for (const request of requests) request.resolve(request.view === 'active' ? meetingList.slice(1) : [])
+    })
+    const checkList = () => {
+      expect(within(nav).queryByText(current.name)).toBeNull()
+      expect(within(nav).getByRole('button', { name: other.name })).toBe(remaining)
+      expect(list).toHaveBeenCalledTimes(2)
+      expect(flashes).toEqual([])
+    }
+    checkList()
+    await act(async () => {
+      for (const request of stale) request.resolve([current])
+    })
+    checkList()
+  } finally {
+    observer.disconnect()
+  }
+}, 15000)

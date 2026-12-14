@@ -23,6 +23,7 @@ function Read-PackageChoice {
     } while ($true)
 }
 
+Write-Host '仅发布站点和默认会议，不含测试扩展和四款游戏。部署后请按运行平台从 RoundTableMeeting.Extensions 市场安装游戏。'
 $platformChoice = Read-PackageChoice '选择部署平台' @('全平台', 'Windows (x64)', 'Linux (x64, glibc)')
 $platform = @('all', 'win-x64', 'linux-x64')[$platformChoice - 1]
 $pdbChoice = Read-PackageChoice '选择调试符号' @('包含 PDB', '不包含 PDB')
@@ -45,7 +46,7 @@ if (Test-Path -LiteralPath $publishDir) {
     Remove-Item -LiteralPath $publishDir -Recurse -Force
 }
 Push-Location (Split-Path $client)
-try { & volta run --node 24.20.0 --pnpm 11.24.0 pnpm install --frozen-lockfile; if($LASTEXITCODE){throw 'Frontend dependency installation failed.'}; & volta run --node 24.20.0 --pnpm 11.24.0 pnpm --filter roundtablemeeting build; if($LASTEXITCODE){throw 'Frontend build failed.'} } finally { Pop-Location }
+try { & volta run --node 24.20.0 corepack pnpm@11.24.0 install --frozen-lockfile; if($LASTEXITCODE){throw 'Frontend dependency installation failed.'}; & volta run --node 24.20.0 corepack pnpm@11.24.0 --filter roundtablemeeting build; if($LASTEXITCODE){throw 'Frontend build failed.'} } finally { Pop-Location }
 $publishArguments = @('publish', $project, '--configuration', $Configuration, '--output', $publishDir, '-p:PublishClient=false')
 if ($platform -ne 'all') {
     $publishArguments += @('--runtime', $platform, '--self-contained', 'false')
@@ -53,10 +54,8 @@ if ($platform -ne 'all') {
 & dotnet @publishArguments
 if ($LASTEXITCODE -ne 0) { throw "Backend publish failed (exit code $LASTEXITCODE)." }
 $sdkPackages = Join-Path $PSScriptRoot '.local/scene-packages'
-& (Join-Path $PSScriptRoot 'extensions/gomoku/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/gomoku') -SdkPackages $sdkPackages -Platform $platform
-& (Join-Path $PSScriptRoot 'extensions/doudizhu/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/doudizhu') -SdkPackages $sdkPackages -Platform $platform
-& (Join-Path $PSScriptRoot 'extensions/soup/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/soup') -SdkPackages $sdkPackages -Platform $platform
-& (Join-Path $PSScriptRoot 'extensions/xiangqi/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/xiangqi') -SdkPackages $sdkPackages -Platform $platform
+& dotnet pack (Join-Path $PSScriptRoot 'Server/RoundTableMeeting.Scene.Sdk') -c Release -o $sdkPackages
+if ($LASTEXITCODE -ne 0) { throw "Server SDK packaging failed (exit code $LASTEXITCODE)." }
 & volta run --node 24.20.0 npm pack (Join-Path $PSScriptRoot 'Client/roundtable-scene-sdk') --pack-destination $sdkPackages --silent
 if ($LASTEXITCODE -ne 0) { throw "Frontend SDK packaging failed (exit code $LASTEXITCODE)." }
 & (Join-Path $PSScriptRoot 'extensions/meeting/build.ps1') -Configuration $Configuration -Destination (Join-Path $publishDir 'extensions/meeting') -SdkPackages $sdkPackages -Platform $platform

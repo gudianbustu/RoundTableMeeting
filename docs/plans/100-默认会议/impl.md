@@ -41,7 +41,7 @@ DefaultMeeting.RouteChat 在点名讨论中按有效点名选择 Agent。自由�
 
 ## 私聊事件
 
-私聊发送、历史、引用和附件按双方身份授权。会议策略向接收方 Agent 生成行动待办。第三方不能通过实时活动推断私聊内容。公屏、私聊和跨场景附件见[浏览器联调](../../../extensions/gomoku/tests/room-chat.mjs)。
+私聊发送、历史、引用和附件按双方身份授权。会议策略向接收方 Agent 生成行动待办。第三方不能通过实时活动推断私聊内容。公屏、私聊和跨场景附件见 RoundTableMeeting.Extensions 的五子棋浏览器联调（room-chat.mjs）。
 
 ## 讨论模式变更事件
 

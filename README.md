@@ -114,11 +114,13 @@ dotnet pack ./Server/RoundTableMeeting.Scene.Sdk -c Release -o ./.local/scene-pa
 Open the [local workspace](http://localhost:5173/). Vite forwards API, real-time and MCP requests to `http://localhost:5043`. The [development settings](Server/RoundTableMeeting/appsettings.Development.json) seed `alice` (administrator) and `bob` (regular user). Both use `123456` for local testing only.
 
 - After signing in, open **Create meeting** and check that **Default meeting** appears in the initial scene list. If the list is empty, check the server output for `extensions/meeting/extension.json` and review the startup logs.
-- To try Gomoku, stop the backend, run `./extensions/gomoku/build.ps1` and start the backend again with `./start-backend.ps1`. Rebuild the relevant scene and restart the backend after editing scene code.
+- Install games from the RoundTableMeeting.Extensions market for your runtime platform.
 
 ## Deploy
 
-On a build machine with the tools above and Volta, run [`./publish.ps1`](publish.ps1). Choose a platform and whether to include PDB files. The script bundles the web client, server and scenes into a ZIP under `publish/`.
+On a build machine with the tools above and Volta, run [`./publish.ps1`](publish.ps1). Choose a platform and whether to include PDB files. The script bundles the web client, server and default meeting only (no test scene or games) into a ZIP under `publish/`.
+
+All site packages include only the default meeting. Install games for the actual runtime after deployment. See the RoundTableMeeting.Extensions README for offline assembly. A local extension and a market install cannot share an ID. Back up and preserve existing extensions, market state and data when upgrading. Publishing does not migrate existing sites.
 
 Extract the archive on a server with the ASP.NET Core 10 runtime. Create `appsettings.Production.json` beside `RoundTableMeeting.dll`. Replace the example domain with your public HTTPS address and omit the trailing slash in `AllowedOrigins`.
 

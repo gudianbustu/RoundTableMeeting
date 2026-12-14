@@ -1,13 +1,7 @@
-import { fireEvent, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, within } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
 import type { MeetingListItem } from '@/features/meetingWorkspace/types/meetingWorkspace'
-import {
-  detailsDto,
-  mockStateRef,
-  participants,
-  renderWorkspace,
-  waitForFirstMessage,
-} from './workspaceHarness'
+import { details, detailsDto, expectOnline, members, participants, renderWorkspace } from './workspaceHarness'
 
 const meetingA: MeetingListItem = {
   meetingId: '00000000-0000-4000-8000-000000000001',
@@ -57,99 +51,49 @@ const activeDetailsMap: Record<string, typeof detailsDto> = {
   },
 }
 
-const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms))
-
-let detailsDelayMs = 0
-
-vi.mock('@/api/client/apiClient', () => ({
-  getApiClient: () => ({
-    api: {
-      meetings: {
-        get: (request?: { queryParameters?: { view?: string } }) =>
-          request?.queryParameters?.view === 'history' ? Promise.resolve([]) : mockStateRef.state.meetings.list(),
-        byMeetingId: (meetingId: string) => ({
-          get: async () => {
-            if (detailsDelayMs > 0) await pause(detailsDelayMs)
-            return activeDetailsMap[meetingId] ?? mockStateRef.state.meetings.details()
-          },
-          messages: { get: (request: Record<string, unknown>) => mockStateRef.state.meetings.messages(request) },
-          attachments: { get: () => mockStateRef.state.meetings.attachments() },
-          invitation: { post: () => mockStateRef.state.meetings.invitation() },
-          discussionMode: { put: () => Promise.resolve() },
-        }),
-      },
-      system: {
-        capabilities: { get: () => mockStateRef.state.meetings.capabilities() },
-      },
-    },
-  }),
-}))
-
-
-
-
-
-
-beforeEach(() => {
-  localStorage.removeItem('rtm-right-panel-width-v1')
-  localStorage.removeItem('rtm-reader-panel-width-v1')
-  detailsDelayMs = 0
-  mockStateRef.apply({})
-})
-
-describe('切换会议时的顶栏稳定性', () => {
-  it('在会议间切换时，顶栏名称直接从列表上屏且不出现空白闪烁，右侧工具区原地更新数据', async () => {
-    await renderWorkspace({
-      meetings: threeMeetings,
-      details: activeDetailsMap[meetingA.meetingId],
-      initialEntry: `/meetings/${meetingA.meetingId}`,
-    })
-    await waitForFirstMessage()
-    expect(document.querySelector('.workspace-topbar-title')?.textContent).toBe(meetingA.name)
-
-    // 模拟真实网络耗时，观察切换会议期间顶栏是否会消失变空
-    detailsDelayMs = 220
-
-    const topbarSlot = document.getElementById('workspace-topbar-content')
-    expect(topbarSlot).not.toBeNull()
-
-    let headerDisappearCount = 0
-    let hadHeader = Boolean(topbarSlot!.querySelector('.workspace-topic-header'))
-    const observer = new MutationObserver(() => {
-      const hasHeader = Boolean(topbarSlot!.querySelector('.workspace-topic-header'))
-      if (!hasHeader && hadHeader) headerDisappearCount += 1
-      hadHeader = hasHeader
-    })
-    observer.observe(topbarSlot!, { childList: true, subtree: true })
-
-    try {
-      // 1. 首次切到会议 B（尚无详情缓存）：标题应在同一帧直接变为会议 B，顶栏和右侧按钮壳子保持挂载
-      fireEvent.click(screen.getByRole('button', { name: meetingB.name }))
-      expect(document.querySelector('.workspace-topbar-title')?.textContent).toBe(meetingB.name)
-      expect(document.querySelector('.workspace-members-toggle')).not.toBeNull()
-      expect(screen.getByRole('button', { name: '邀请入会' })).toBeTruthy()
-      await vi.waitFor(() => {
-        expect(document.querySelector('.workspace-members-toggle')?.textContent).toContain('3/3 在线')
-      }, { timeout: 3000 })
-
-      // 2. 切到非创建者的会议 C
-      fireEvent.click(screen.getByRole('button', { name: meetingC.name }))
-      expect(document.querySelector('.workspace-topbar-title')?.textContent).toBe(meetingC.name)
-      expect(document.querySelector('.workspace-members-toggle')).not.toBeNull()
-      await vi.waitFor(() => {
-        expect(document.querySelector('.workspace-members-toggle')?.textContent).toContain('2/2 在线')
-      }, { timeout: 3000 })
-
-      // 3. 切回已缓存的会议 A：标题、成员数、在线状态与邀请按钮立即就位（无需等待网络返回）
-      fireEvent.click(screen.getByRole('button', { name: meetingA.name }))
-      expect(document.querySelector('.workspace-topbar-title')?.textContent).toBe(meetingA.name)
-      expect(document.querySelector('.workspace-members-toggle')?.textContent).toContain('4/4 在线')
-      expect(screen.getByRole('button', { name: '邀请入会' })).toBeTruthy()
-      await pause(300)
-    } finally {
-      observer.disconnect()
+it('切换会议时顶栏持续显示，标题立即更新，邀请权限和在线人数跟随当前房间', async () => {
+  await renderWorkspace(threeMeetings, activeDetailsMap)
+  const slot = document.getElementById('workspace-topbar-content')!
+  const header = slot.querySelector('.workspace-topic-header')!
+  const nav = within(document.querySelector<HTMLElement>('.meeting-navigation')!)
+  const invite = () => within(slot).queryByRole('button', { name: '邀请入会' }) as HTMLButtonElement | null
+  expect(invite()?.disabled).toBe(false)
+  const removed: Node[] = []
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of Array.from(record.removedNodes)) if (node.contains(header)) removed.push(node)
     }
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+  try {
+    for (const [meeting, count] of [[meetingB, 3], [meetingC, 2], [meetingA, 4]] as const) {
+      let release!: () => void
+      details.mockReturnValueOnce(new Promise(resolve => {
+        release = () => resolve(activeDetailsMap[meeting.meetingId])
+      }))
+      members.mockClear()
+      fireEvent.click(nav.getByRole('button', { name: meeting.name }))
+      expect(details).toHaveBeenLastCalledWith(meeting.meetingId)
+      expect(header.isConnected).toBe(true)
+      expect(header.querySelector('.workspace-topbar-title')?.textContent).toBe(meeting.name)
+      expect(header.querySelector('.workspace-members-toggle')).not.toBeNull()
+      if (meeting.isCreator) expect(invite()?.disabled).toBe(meeting !== meetingA)
+      else expect(invite()).toBeNull()
 
-    expect(headerDisappearCount).toBe(0)
-  }, 15000)
-})
+      // 返回 A 时，缓存详情可直接发起授权名单查询，无需等待详情重取。
+      if (meeting === meetingA) await vi.waitFor(() => expectOnline(count))
+      await act(async () => release())
+      await vi.waitFor(() => {
+        expectOnline(count)
+        expect(members).toHaveBeenLastCalledWith(meeting.meetingId)
+        expect(document.querySelector('.scene-frame.is-visible')).not.toBeNull()
+      }, { timeout: 3000 })
+      if (meeting.isCreator) expect(invite()?.disabled).toBe(false)
+      else expect(invite()).toBeNull()
+      expect(header.querySelector('.workspace-topbar-title')?.textContent).toBe(meeting.name)
+      expect(removed).toEqual([])
+    }
+  } finally {
+    observer.disconnect()
+  }
+}, 15000)

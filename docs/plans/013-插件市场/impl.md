@@ -54,15 +54,9 @@ node sdk/market/cli.mjs verify $output --id hello
 - `verify` 会校验整个目录的签名，并逐一核对指定插件的本地附件摘要、压缩包结构、入口、清单和 SDK。成功后目录中有 `hello-0.1.0-win-x64.zip`、`hello-0.1.0-linux-x64.zip` 和 `roundtable-market.json`。验包不会启动插件。
 - 再次发布前先把默认分支最新的 `roundtable-market.json` 放入新的发布目录。打包保留其他插件。同版本可追加平台，同一平台的已发布成品不能替换。发布新版本时提升 `extension.json` 的三段正式版本号，重新打包全部目标平台。新版本只包含本次打包的平台，工具拒绝版本回退。
 
-### 官方扩展和公开发布
+### 游戏市场和公开发布
 
-官方构建复用相同的签名与校验工具。在仓库根目录使用 PowerShell 7.3 以上、项目对应的前端依赖工具及官方作者持有的私钥。下例构建五子棋，默认生成 Windows 和 Linux 的 x64 安装包。脚本按需复制仓库根目录市场清单作为合并起点，不修改默认分支。
-
-```powershell
-$officialKey = Join-Path $HOME '.roundtable-author/official.pem'
-./sdk/market/build-official.ps1 -Id gomoku -Key $officialKey -Output .local/official-release -Description '邀请伙伴对弈'
-node sdk/market/cli.mjs verify .local/official-release --id gomoku
-```
+RoundTableMeeting.Extensions 根目录 README 维护四款游戏的构建、签名、校验及离线组装流程。站点发布仅含默认会议，测试计数器独立验收。通用作者可继续在本仓使用以下发布命令。
 
 只有准备对外发布时才执行 `publish`。作者使用已登录且对目标仓库有发布权限的 GitHub CLI，将下方示例仓库替换为自己的公开仓库。命令先做本地验签，再创建 GitHub Release，上传指定插件各平台 ZIP。不存在的标签由 GitHub 从默认分支创建，发布前请确认默认分支指向预期源码。
 
@@ -70,7 +64,7 @@ node sdk/market/cli.mjs verify .local/official-release --id gomoku
 node sdk/market/cli.mjs publish .local/hello-release --id hello --repo octo-lab/table-scenes
 ```
 
-附件发布成功后，作者审阅目录差异，按仓库协作流程将 `roundtable-market.json` 更新到默认分支根目录。发布命令不会代为提交或推送该文件。之后可本地执行 `node sdk/market/cli.mjs verify-github octo-lab/table-scenes --id hello`。圆桌仓库中还可在默认分支手动运行「校验圆桌场景插件发行包」工作流，填写该仓库已发布的插件标识。GitHub Actions 仅以只读权限检查当前仓库默认分支目录和同仓库 Release 附件。流程不接触作者私钥，无需设置签名 Secret，也不签名、上传附件或创建 Release。
+附件发布成功后，作者审阅目录差异，按仓库协作流程将 `roundtable-market.json` 更新到默认分支根目录。发布命令不会代为提交或推送该文件。之后可本地执行 `node sdk/market/cli.mjs verify-github octo-lab/table-scenes --id hello`。游戏作者还可在 RoundTableMeeting.Extensions 默认分支手动运行「校验圆桌场景插件发行包」工作流，填写该仓库已发布的插件标识。GitHub Actions 仅以只读权限检查当前仓库默认分支目录和同仓库 Release 附件。流程不接触作者私钥，无需设置签名 Secret，也不签名、上传附件或创建 Release。
 
 ### 目录和签名协议
 

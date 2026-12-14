@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 初次入会、重试、正式重入 | 创建者、人类和 Agent 发布的事实与本次成员修订一一对应；重复入会和连接恢复不新增事实；故意使目标写入失败时准入事务一并回滚。 | [入会事实与授权范围](../../../Server/Tests/RoundTableMeeting.IntegrationTests/JoinEventTests.cs)、[网页接收入会更新](../../../Client/roundTableMeeting/tests/e2e/joinDelivery.spec.ts) |
 | 目标尚未调用 next | 提交点名后，在 SQLite 中检查目标会话项、用途和 ID，未被点名会话没有对应项；拆库前基线核对同库回滚；拆库后按[默认会议测试计划](../100-默认会议/testPlan.md)分别注入扩展提交、核心接收和回执故障。 | [服务端投递与回滚](../../../Server/Tests/RoundTableMeeting.IntegrationTests/PrivateSessionDeliveryTests.cs)、[会话待办](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SimpleMeetingTests.cs) |
-| 浏览器重连与 MCP 领取 | 断开后重新订阅场景，按当前资格恢复名单、聊天与任务。未确认的会话待办仍使用原事件 ID。 | [房间聊天浏览器用例](../../../extensions/gomoku/tests/room-chat.mjs) |
+| 浏览器重连与 MCP 领取 | 断开后重新订阅场景，按当前资格恢复名单、聊天与任务。未确认的会话待办仍使用原事件 ID。 |  RoundTableMeeting.Extensions 的五子棋房间聊天浏览器用例（room-chat.mjs） |
 | 生命周期交接和切换 | 注入通知失败并重启，核对补发、成功清除和旧代次失效。普通动作不占用核心写事务。 | [宿主回归](../../../Server/Tests/RoundTableMeeting.IntegrationTests/SceneLifecycleTests.cs) |
 | 页面激活状态与补投 | 同账号打开两个后台标签页和一个激活页。实时提及时两个后台页各弹一次，激活页静默，三页独立确认。激活页随后失焦不补弹。后台页恢复时，即使第一次取得离线期间的提及也只同步状态；旧成员代次的提及在重入后不再投递。 | [多页面实时与恢复](../../../Client/roundTableMeeting/tests/e2e/accountEventDelivery.spec.ts)、[提醒授权](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanMentionNotificationTests.cs)。 |
 | 切换未成功 | 插件准备失败、反向请求取消、成员离会使绑定失效。核对对应的失败或取消事件、请求标识、面板终态及实际模式；模拟迟到的成功回报与重复投递，验证不会覆盖新状态。 | 设计验收，待插件控制订阅接入后验证。 |

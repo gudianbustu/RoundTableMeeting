@@ -8,7 +8,7 @@
 
 ```powershell
 dotnet test Server/Tests/RoundTableMeeting.IntegrationTests --artifacts-path .local/market-host --filter "FullyQualifiedName~Market|FullyQualifiedName~AccountSettingsContractTests|FullyQualifiedName~OpenApiDocumentIsGenerated|FullyQualifiedName~SceneContract|FullyQualifiedName~SceneLifecycle|FullyQualifiedName~SceneRoomChanges|FullyQualifiedName~SceneScript"
-node --test sdk/market/market.test.mjs sdk/market/build-official.test.mjs
+node --test sdk/market/market.test.mjs
 ```
 
 在 `Client/roundTableMeeting` 运行客户端单测、构建和浏览器回归。Playwright 使用项目的开发站点和测试身份，需确认本地端口未指向真实业务站点。默认会议应已装入测试宿主，房间用例不能跳过。
@@ -29,7 +29,7 @@ pnpm exec playwright test tests/e2e/market.spec.ts --project=chromium
 
 ## 第二阶段　独立发行
 
-- 用脚手架构建示例，并用官方构建脚本生成五子棋 Windows 和 Linux 包。按平台合并同一版本，校验目录和每个 ZIP。检查打包目录不含运行数据库和私钥，确认站点未订阅任何源时仍可使用默认会议。
+- 用脚手架构建示例，并在 RoundTableMeeting.Extensions 运行 node --test sdk/market/build-official.test.mjs，用官方构建脚本生成五子棋 Windows 和 Linux 包。按平台合并同一版本，校验目录和每个 ZIP。检查打包目录不含运行数据库和私钥，确认站点未订阅任何源时仍可使用默认会议。
 - 演练发布保护和只读工作流。未经明确授权不向 GitHub 写入。真实发布环境另核验默认分支目录、Release 附件、跨平台执行和工作流读权限，区分本地模拟、打包检查与目标系统运行。
 
 ## 第三阶段　签名与在线切换

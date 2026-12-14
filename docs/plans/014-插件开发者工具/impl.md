@@ -59,3 +59,7 @@ npm run publish:dry-run
 `src/native.ts` 维护 Node 平台与 .NET RID 的映射。Windows 支持 x64、ARM64、x86，macOS 支持 x64、ARM64。Linux 的 glibc 和 musl 对应不同的包，均提供 x64、ARM64、ARM 和 RISC-V 64，另有 glibc x86。这里只列出有配套原生库的组合，运行还需要目标平台具备相同架构的 Node 和 .NET SDK。macOS 在原始 `osx` 路径加载通用 SkiaSharp。缺少同版平台包时，诊断和启动给出提示，工具不会在运行时自行下载代码。
 
 `npm run publish:dry-run` 只对生成的归档执行公开发布预演。实际发布时使用已验证的同一批归档，先发所有平台包并确认可从 npm 获取，再发主包。使用 `npm publish <归档路径> --access public --registry=https://registry.npmjs.org/`，不从源码目录直接发布。最后用空目录安装主包并运行 `npx roundtable-dev doctor` 和真实房间测试。
+
+## 场景共享开发包
+
+在主仓根目录使用 Node.js 24.20、Git、tar 和 .NET 10 SDK 运行 `node sdk/pack-scenes.mjs`，从受版本控制的组件、测试资源和编译后的 MarketPack、服务端 SDK 生成 .local/scene-packages/roundtable-scene-kit-0.1.0.tgz。独立工程只接收成品。发行更新时提升脚本中开发包版本，核对 SDK 版本及依赖，交付新归档和 SHA-512，消费方更新 vendor、package.json 和 pnpm-lock.yaml 后执行干净安装和联验。不要覆盖已交付版本。

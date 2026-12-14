@@ -114,11 +114,13 @@ dotnet pack ./Server/RoundTableMeeting.Scene.Sdk -c Release -o ./.local/scene-pa
 打开 [本地工作台](http://localhost:5173/)，Vite 将 API、实时连接和 MCP 请求转发到 `http://localhost:5043`。[开发环境](Server/RoundTableMeeting/appsettings.Development.json)提供初始管理员 `alice` 和普通用户 `bob`，密码均为 `123456`，仅供本地测试。
 
 - 登录后打开「创建会议」，应能在「初始场景」中选到「默认会议」。若列表为空，检查后端输出目录的 `extensions/meeting/extension.json` 和启动日志。
-- 想体验五子棋，可先停止后端，执行 `./extensions/gomoku/build.ps1`，再运行 `./start-backend.ps1`。修改场景代码后也要重新构建对应场景并重启后端。
+- 游戏由 RoundTableMeeting.Extensions 市场独立交付，请按部署平台安装。
 
 ## 部署
 
-在装有上述工具和 Volta 的构建机上运行 [`./publish.ps1`](publish.ps1)，选择平台和是否包含 PDB。脚本将网页、后端和场景一起打包到 `publish/` 下的 ZIP。
+在装有上述工具和 Volta 的构建机上运行 [`./publish.ps1`](publish.ps1)，选择平台和是否包含 PDB。脚本将网页、后端和默认会议（不含测试扩展及四个游戏）一起打包到 `publish/` 下的 ZIP。
+
+所有平台包均只含默认会议。全平台站点部署后按实际运行平台安装游戏。离线预置见 RoundTableMeeting.Extensions 的 README，同 ID 本地扩展与市场安装互斥。升级前备份并保留已有扩展、市场目录和业务数据，发布脚本不会自动迁移旧站点。
 
 在安装了 ASP.NET Core 10 运行时的服务器上解压。在 `RoundTableMeeting.dll` 旁创建 `appsettings.Production.json`。将示例域名替换为实际 HTTPS 地址，`AllowedOrigins` 中的来源末尾不带斜杠。
 

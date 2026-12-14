@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { createUuid } from '@/shared/utils/createUuid'
 import { updateMeetingHistory } from '../api/updateMeetingHistory'
@@ -101,18 +101,20 @@ export function useMeetingWorkspace() {
     if (!preserveCurrent) { setDetails(undefined); setDetailLoading(true) }
     return requestDetails(id)
   }, [requestDetails])
+
+  // 重连时读取最新路由和详情回调，避免路由变化重新触发目录初始化。
+  const reconnected = useEffectEvent(() => {
+    void requestList()
+    if (routeId) void requestDetails(routeId)
+  })
   useEffect(() => {
     const reload = () => { void requestList() }
     reload()
-    const reconnected = () => {
-      reload()
-      if (activeRoute.current) void requestDetails(activeRoute.current)
-    }
     window.addEventListener('roundtable:directory-connected', reconnected)
     window.addEventListener('roundtable:member-tasks-changed', reload)
     window.addEventListener('focus', reload)
     return () => { window.removeEventListener('roundtable:directory-connected', reconnected); window.removeEventListener('roundtable:member-tasks-changed', reload); window.removeEventListener('focus', reload); listController.current?.abort() }
-  }, [requestList, requestDetails])
+  }, [requestList])
   const detailKey = JSON.stringify([routeId, view])
   const [lastDetailKey, setLastDetailKey] = useState(detailKey)
   if (lastDetailKey !== detailKey) {

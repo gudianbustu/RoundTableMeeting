@@ -5,7 +5,7 @@
 ## 工程与脚手架
 
 - `npm test` 覆盖工程、发行和角色契约。验证中文及空格路径、目标存在、非法 ID、目标平台、SDK 不一致、目录链接、入口缺失、夹带密钥和 ZIP 篡改。预检不能执行插件脚本或读取签名私钥。构建命令需明确告知会运行本地代码。
-- 在仓库根目录执行 `node --test sdk/market/market.test.mjs sdk/market/build-official.test.mjs`。验证原有市场脚手架、多平台成品、官方插件和只读 GitHub 工作流。
+- 在仓库根目录执行 `node --test sdk/market/market.test.mjs`。验证通用市场脚手架及多平台成品。在 RoundTableMeeting.Extensions 运行 node --test sdk/market/build-official.test.mjs 验证游戏和只读工作流。
 - 检查 npm 压缩包只含模板、SDK、受检发行工具、开发宿主和用户入口等必要文件。普通站点构建不能编入开发身份逻辑。测试打包前清除私密文件和业务数据。
 
 ## 安装与 stdio MCP

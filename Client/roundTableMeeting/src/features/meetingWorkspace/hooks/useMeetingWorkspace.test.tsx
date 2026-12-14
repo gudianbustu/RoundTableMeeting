@@ -93,3 +93,19 @@ it('finishes initial loading on list failure and clears its error after retry', 
   act(() => view.result.current.refresh())
   await waitFor(() => expect(view.result.current.listError).toBeUndefined())
 })
+
+it('refreshes the directory and only the latest room on reconnect', async () => {
+  mocks.details.mockImplementation(async meetingId => ({ meetingId, participants: [] }))
+  const view = renderHook(() => useMeetingWorkspace())
+  await waitFor(() => expect(view.result.current.details?.meetingId).toBe('current'))
+  mocks.list.mockClear()
+  mocks.location.pathname = '/meetings/other'
+  view.rerender()
+  await waitFor(() => expect(view.result.current.details?.meetingId).toBe('other'))
+  expect(mocks.list).not.toHaveBeenCalled()
+
+  mocks.details.mockClear()
+  await act(async () => { window.dispatchEvent(new Event('roundtable:directory-connected')) })
+  expect(mocks.list.mock.calls.map(([, view]) => view).sort()).toEqual(['active', 'history'])
+  expect(mocks.details.mock.calls.map(([id]) => id)).toEqual(['other'])
+})
