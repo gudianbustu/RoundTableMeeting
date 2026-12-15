@@ -225,13 +225,21 @@ function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {pan
   [members, participantId])
   const peerName = members.find(member => member.participantId === peer)?.displayName ?? '对方'
   const peerLeft = !!peer && !participants.some(m => m.participantId === peer)
-  for (const a of activity) {
-    if (a.eventId && a.state === 'processing' && (peer ? a.recipients?.includes(participantId) && a.member === peer : a.recipients === null)) {
-      processing[a.member] = { meetingId, participantId:a.member, activeTaskId:a.eventId, state:'processing',
-        activityText:peer ? '正在处理私聊消息…' : '正在处理公开消息…',
-        scope:peer ? 'private' : 'public', peerParticipantId:peer ? participantId : undefined,
-        revision:a.version, changedAt:new Date() }
+  const memberActivity: Record<string,AgentActivity> = {}
+  const rank = (a: SceneAgentActivity) => a.transfer ? 3 : a.state === 'working' ? 2 : a.state === 'processing' ? 1 : 0
+  for (const a of [...activity].sort((left,right) => rank(left) - rank(right))) {
+    const privateChat = a.scope === 'private'
+    if (privateChat ? !a.recipients?.includes(participantId) || !a.recipients.includes(a.member) : a.recipients != null) continue
+    if (!participants.some(m => m.participantId === a.member && m.online)) continue
+    if (a.state !== 'working' && a.state !== 'processing' && a.state !== 'awaiting_wakeup' && a.state !== 'standby') continue
+    const display: AgentActivity = {
+      meetingId, participantId:a.member, activeTaskId:a.eventId ?? undefined, state:a.state,
+      activityText:a.text || (a.state === 'processing' ? privateChat ? '正在处理私聊消息…' : '正在处理公开消息…' : undefined),
+      scope:a.scope, peerParticipantId:privateChat ? participantId : undefined,
+      expiresAt:a.expiresAt ? new Date(a.expiresAt) : undefined, revision:a.version, changedAt:new Date()
     }
+    memberActivity[a.member] = display
+    if (peer ? privateChat && a.member === peer : !privateChat) processing[a.member] = display
   }
 
   function metadata(row: Omit<WireMessage,'content'>): MessageMetadata {
@@ -503,7 +511,7 @@ function PublicDiscussion({client, initial, sessionKey, meeting, panelTab}: {pan
       meetingId={meetingId} scope={peer ? 'private' : 'public'} onOpenMarkdownFile={openMarkdown}
       peerParticipantId={peer} onLocate={locate} onClose={() => setPanel(undefined)}/>
     : <RoomMembers client={client} members={roster} refresh={async () => setRoster((await client.room('members')).members)} onError={reportError}
-        agentActivities={processing} onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName, m.participantId)}/>}</MeetingSidePanel>}</section></AnnotationDraftContext.Provider>
+        agentActivities={memberActivity} onPrivateChat={m => selectPeer(m.participantId)} onMention={m => composer.current?.mention(m.displayName, m.participantId)}/>}</MeetingSidePanel>}</section></AnnotationDraftContext.Provider>
 }
 
 export function RoomPublicChat({client: scene, meeting = false, catalogs, publicMessageAction, panelTab}: {

@@ -65,3 +65,9 @@
 7. 点名后确认被唤醒并回帖
 
 GitHub 安装使用 README 中的版本化 npm 包。安装机运行包内的 `configure.mjs`，将本机 Node 和 MCP server 的绝对路径写入清单，再交给 Orca 校验、安装和授权。保留安装目录供插件启动 MCP。面板无网络访问，圆桌 HTTP/SSE 都由 trusted-worker 完成。终端型 agent 不能被 `agent send` 投递。插件级 MCP 只对新开的聊天生效。
+
+## 共用参会与领取
+
+`plugins/Codex/roundtable-meeting/participation.mjs` 是共享打包源。仓库内的 ZCode 直接入口保持相同实现。`node plugins/build-desktop.mjs` 把共享文件装入 DSH、ZCode、Antigravity 和 Orca 包，可用现有 `ROUNDTABLE_PLUGIN_OUTPUT` 指向隔离产物目录，核对各包与来源的内容一致。
+
+后台订阅 `events` 负责提醒。来信唤醒在本地没有有效事件时用 `check` 核实，持续参会通过 `next?preview=true` 等待。两种方式先记下绑定和事件 ID，再调用 `read`。本地 SQLite 同一事务登记已交付事件和待确认告知，移除事件引用。领取出错保留引用重试，重复结果只返回一次。默认会议行动交由回复或获准跳过完成。退出后清理该绑定的记录。

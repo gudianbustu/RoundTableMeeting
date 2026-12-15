@@ -27,7 +27,9 @@
 
 ## 会话工具目录
 
-Agent 通过 `scene_tools` 读取当前目录，调用 `scene_call` 时提交房间、代次、操作名和参数。房间聊天提供 `chat_` 前缀的公共工具，讨论场景还提供 `reply` 和 `skip`。待办的领取与确认使用现有会话协议。
+Agent 通过 `scene_tools` 读取当前目录，调用 `scene_call` 时提交房间、代次、操作名和参数。`DefaultMeeting.Tools` 只提供白板工具。`RoomChatActions.ToolsFor` 给共享聊天工具加上 `chat_` 前缀，历史和附件工具分别为 `chat_history`、`chat_upload_attachment` 和 `chat_download_attachment`。讨论场景还提供 `reply` 和 `skip`。默认会议还通过 `SceneRuntime.ChatTools` 注册 `report_activity`。`MeetingScene.Activity.cs` 校验消息可见性、个人点名、私聊对方和当前投递资格，把历史接手与在办行动关联。只读 `chat_history` 返回接手指引，不领取或创建待办。
+
+`MeetingScene.Invoke` 在聊天事务里保存回复与原投递关联，或标记可选行动已跳过。`SceneActivities.AfterReply` 按已提交的投递记录核对直接回复、分段回复和跳过，普通引用通过 `RepliedTask` 查找关联行动。`Settle` 只结清同房间、成员、离场代次下仍然有效的该项收件。聊天已提交而收件尚未确认时，相同重试沿用原回复并补做收尾。`EndAction` 只清理对应场景和任务的展示，同一消息后续独立开始的工作保留。再次领取、提前确认或 `finish` 均不能替代业务提交。
 
 ## 消息保存与待办交接
 

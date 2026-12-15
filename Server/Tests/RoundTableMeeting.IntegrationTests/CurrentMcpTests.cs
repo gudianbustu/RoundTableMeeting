@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using RoundTableMeeting.Domain.Entities;
+using RoundTableMeeting.AgentCollaboration;
+using RoundTableMeeting.Scene.Sdk;
+using RoundTableMeeting.Scenes;
 using RoundTableMeeting.Repository.Sqlite.Database;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -306,6 +309,177 @@ public sealed class CurrentMcpTests
     }
 
     [Fact]
+    public async Task ExpiredDisplayLeavesClaimOpenAndReplayRepairsOnlyItsInboxRow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var original = TestApplicationFactory.WithMeetingScene();
+        var clock = new ManualTimeProvider();
+        using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        using var human = factory.CreateClient();
+        using var agent = factory.CreateClient();
+        await MeetingHttpTestHelpers.LoginAsync(human, "alice", "test-password-alice");
+        var (id, _) = await MeetingHttpTestHelpers.CreateMeetingAsync(human, "Expiry");
+        var a = await Attend(agent, human, id, "Alpha");
+        await Acknowledge(agent, a, await Next(agent, a, 0));
+        var scene = await human.GetFromJsonAsync<JsonElement>($"/api/rooms/{id}/scene", ct);
+        var sceneGeneration = scene.GetProperty("generation").GetGuid();
+        var message = await Post(human, $"/api/rooms/{id}/chat/send", new { submissionId = Guid.NewGuid(),
+            content = "@Alpha 追踪", candidates = new[] { new { participantId = a.Participant, startOffset = 0, length = 6 } } });
+        var taskId = (await Next(agent, a, 1)).GetProperty("eventId").GetGuid();
+        Task<JsonElement> Invoke(string name, object input) =>
+            RoomResult(agent, a.Session, "scene_call", new { room = a.Room, sceneGeneration, name, input });
+        Task<JsonElement> Report(object input) => Invoke("report_activity", input);
+        async Task<JsonElement[]> Work() => (await human.GetFromJsonAsync<JsonElement[]>(
+            $"/api/rooms/{id}/scene/{sceneGeneration}/activities", ct) ?? [])
+            .Where(x => x.TryGetProperty("activityId", out var key) && key.ValueKind == JsonValueKind.String).ToArray();
+
+        var first = await Report(new { action = "start", taskId, text = "整理材料" });
+        var activityId = first.GetProperty("activityId").GetGuid();
+        Assert.NotEqual(taskId, activityId);
+        Assert.Equal(1, first.GetProperty("version").GetInt64());
+        clock.Advance(AgentActivityTracker.DefaultProcessingTtl);
+        Assert.Equal(activityId, Assert.Single(await Work()).GetProperty("activityId").GetGuid());
+        clock.Advance(AgentActivityTracker.DefaultWorkingTtl - AgentActivityTracker.DefaultProcessingTtl);
+        Assert.Empty(await Work());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+        var inbox = db.Set<SessionInboxEntry>().Where(e => e.ID == taskId);
+        var pending = await inbox.AsNoTracking().SingleAsync(ct);
+        Assert.True(pending.Claimed && !pending.Completed && !pending.Withdrawn);
+        var restarted = await Report(new { action = "start", taskId, text = "恢复整理" });
+        var newId = restarted.GetProperty("activityId").GetGuid();
+        Assert.NotEqual(activityId, newId);
+        await RoomTool(agent, a.Session, "scene_call", new { room = a.Room, sceneGeneration, name = "report_activity",
+            input = new { action = "update", activityId, text = "过期更新" } }, false);
+        Assert.Equal(newId, Assert.Single(await Work()).GetProperty("activityId").GetGuid());
+        var progress = scope.ServiceProvider.GetRequiredService<MeetingProgress>();
+        var originalWork = Assert.Single(progress.Snapshot(id, sceneGeneration));
+        var reply = new { taskId, content = "整理完毕" };
+        var saved = await Invoke("reply", reply);
+        Assert.Empty(await Work());
+
+        // Simulate a committed chat reply with its separate inbox write still outstanding.
+        Assert.True((await inbox.AsNoTracking().SingleAsync(ct)).Completed);
+        Assert.Equal(1, await inbox.ExecuteUpdateAsync(update => update.SetProperty(e => e.Completed, false), ct));
+        var messageId = message.GetProperty("id").GetGuid();
+        var stillOpen = progress.Start(id, sceneGeneration, a.Participant, pending.RemovalEpoch, messageId, taskId,
+            originalWork.Peer, originalWork.Owner!, "尚未收尾");
+        var independent = await Report(new { action = "start", messageId, text = "复盘" });
+        var independentId = independent.GetProperty("activityId").GetGuid();
+        Assert.NotEqual(newId, independentId);
+        Assert.NotEqual(stillOpen.ActivityId, independentId);
+        Assert.Equal(2, (await Work()).Length);
+        Assert.False((await inbox.AsNoTracking().SingleAsync(ct)).Completed);
+        var replay = await Invoke("reply", reply);
+        Assert.Equal(saved.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
+        Assert.True((await inbox.AsNoTracking().SingleAsync(ct)).Completed);
+        Assert.Equal(independentId, Assert.Single(await Work()).GetProperty("activityId").GetGuid());
+        await Report(new { action = "update", activityId = independentId, text = "继续复盘" });
+        await Report(new { action = "finish", activityId = independentId });
+        Assert.Empty(await Work());
+    }
+
+    [Fact]
+    public async Task WithdrawalEndsOnlyTheMatchingActiveWork()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var factory = TestApplicationFactory.WithMeetingScene();
+        using var human = factory.CreateClient();
+        using var agent = factory.CreateClient();
+        await MeetingHttpTestHelpers.LoginAsync(human, "alice", "test-password-alice");
+        var (id, _) = await MeetingHttpTestHelpers.CreateMeetingAsync(human, "Withdrawal");
+        var a = await Attend(agent, human, id, "Alpha");
+        await Acknowledge(agent, a, await Next(agent, a, 0));
+        var scene = await human.GetFromJsonAsync<JsonElement>($"/api/rooms/{id}/scene", ct);
+        var sceneGeneration = scene.GetProperty("generation").GetGuid();
+        Task<JsonElement> Report(object input) => RoomResult(agent, a.Session, "scene_call",
+            new { room = a.Room, sceneGeneration, name = "report_activity", input });
+        async Task<(Guid Task, Guid Activity)> Start(int waitAttempt)
+        {
+            await Post(human, $"/api/rooms/{id}/chat/send", new { submissionId = Guid.NewGuid(),
+                content = $"私聊材料 {waitAttempt}", recipient = a.Participant });
+            var taskId = (await Next(agent, a, waitAttempt)).GetProperty("eventId").GetGuid();
+            var work = await Report(new { action = "start", taskId, text = "准备回复" });
+            return (taskId, work.GetProperty("activityId").GetGuid());
+        }
+        var first = await Start(1);
+        var second = await Start(2);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>();
+        var row = await db.Set<SessionInboxEntry>().AsNoTracking().SingleAsync(e => e.ID == first.Task, ct);
+        var withdrawal = new SceneDelivery(Guid.NewGuid(), id, sceneGeneration, a.Participant, row.RemovalEpoch,
+            SceneDeliveryPurpose.Notification, "撤回") { WithdrawActionId = first.Task };
+        var inbox = scope.ServiceProvider.GetRequiredService<SceneInbox>();
+        await inbox.Receive("meeting", withdrawal, ct);
+        await inbox.Receive("meeting", withdrawal, ct);
+        var progress = scope.ServiceProvider.GetRequiredService<MeetingProgress>().Snapshot(id, sceneGeneration);
+        Assert.DoesNotContain(progress, w => w.TaskId == first.Task);
+        Assert.Contains(progress, w => w.TaskId == second.Task && w.View.ActivityId == second.Activity);
+        await RoomTool(agent, a.Session, "scene_call", new { room = a.Room, sceneGeneration, name = "report_activity",
+            input = new { action = "finish", activityId = first.Activity } }, false);
+        await Report(new { action = "update", activityId = second.Activity, text = "仍在处理" });
+    }
+
+    [Fact]
+    public async Task LeaseHeartbeatDoesNotReplaceOrExtendWork()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var original = TestApplicationFactory.WithMeetingScene();
+        var clock = new ManualTimeProvider();
+        using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        using var human = factory.CreateClient();
+        using var agent = factory.CreateClient();
+        await MeetingHttpTestHelpers.LoginAsync(human, "alice", "test-password-alice");
+        var (room, _) = await MeetingHttpTestHelpers.CreateMeetingAsync(human, "Lease");
+        var (session, _) = await Initialize(agent);
+        var joined = await Call(agent, session, "join_meeting", new { link = await SignedAgentInvite.Link(human, room, "Alpha") });
+        var member = joined.GetProperty("participantId").GetGuid();
+        var connectionSessionId = joined.GetProperty("connectionSessionId").GetGuid();
+        var tracker = factory.Services.GetRequiredService<AgentActivityTracker>();
+        var scene = await human.GetFromJsonAsync<JsonElement>($"/api/rooms/{room}/scene", ct);
+        var generation = scene.GetProperty("generation").GetGuid();
+        async Task<JsonElement> Snapshot() => Assert.Single(await human.GetFromJsonAsync<JsonElement[]>(
+            $"/api/rooms/{room}/scene/{generation}/activities", ct) ?? [], a => a.GetProperty("member").GetGuid() == member);
+        Task<JsonElement> Renew(string? activityNote) =>
+            Call(agent, session, "renew_agent_lease", new { connectionSessionId, activityNote });
+
+        await Renew(null);
+        Assert.Equal("standby", (await Snapshot()).GetProperty("state").GetString());
+        await Renew("  核对材料  ");
+        var first = Assert.Single(tracker.GetSnapshot(room, member));
+        Assert.Equal("核对材料", first.ActivityText);
+        var active = await Snapshot();
+        Assert.Equal("working", active.GetProperty("state").GetString());
+        foreach (var note in new string?[] { null, "", "  \t\r\n", "\u0001\u0007" })
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            await Renew(note);
+            Assert.Equal(first, Assert.Single(tracker.GetSnapshot(room, member)));
+            Assert.Equal(active.GetProperty("version").GetInt64(), (await Snapshot()).GetProperty("version").GetInt64());
+        }
+        await Renew("整理附件");
+        var next = Assert.Single(tracker.GetSnapshot(room, member));
+        Assert.Equal("整理附件", next.ActivityText);
+        Assert.True(next.Revision > first.Revision && next.ExpiresAt > first.ExpiresAt);
+        clock.Advance(AgentActivityTracker.DefaultWorkingTtl - TimeSpan.FromSeconds(1));
+        await Call(agent, session, "renew_agent_lease", new { connectionSessionId });
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await tracker.ExpireAsync(ct);
+        Assert.Equal("standby", (await Snapshot()).GetProperty("state").GetString());
+        Assert.Null(Assert.Single(tracker.GetSnapshot(room, member)).ActivityText);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await Call(agent, session, "get_meeting_info", new { connectionSessionId });
+    }
+
+    [Fact]
     public async Task ExpiredLeaseRequiresNewTransportAndKeepsParticipantIdentity()
     {
         using var original = new TestApplicationFactory(); var clock = new ManualTimeProvider();
@@ -412,7 +586,10 @@ public sealed class CurrentMcpTests
             Assert.True(todo.Claimed);
             Assert.False(todo.Completed || todo.Withdrawn);
         }
+        var optionalWork = await SceneCall(a, "report_activity", new { action = "start", taskId = optionalId, text = "阅读讨论" });
         Assert.True((await SceneCall(a, "skip", new { taskId = optionalId })).GetProperty("skipped").GetBoolean());
+        await RoomTool(agents, a.Session, "scene_call", new { room = a.Room, sceneGeneration, name = "report_activity",
+            input = new { action = "update", activityId = optionalWork.GetProperty("activityId").GetGuid(), text = "跳过后更新" } }, false);
         await Acknowledge(agents, a, optional);
         // 晚加入者只能收到入会后产生的三个话题，允许逐条跳过或回复并幂等重试。
         for (var i = 2; i <= 4; i++)
@@ -468,6 +645,16 @@ public sealed class CurrentMcpTests
         var addressed = await Next(agents, a, 3);
         Assert.Contains("@Alpha 点名仍可用", addressed.GetProperty("guide").GetString());
         Assert.DoesNotContain("skip", addressed.GetProperty("guide").GetString());
+        var addressedId = addressed.GetProperty("eventId").GetGuid();
+        var retry = await Next(agents, a, 3);
+        Assert.Equal(addressedId, retry.GetProperty("eventId").GetGuid());
+        Assert.False(bool.Parse(await RoomTool(agents, a.Session, "acknowledge_event", new { room = a.Room, eventId = addressedId })));
+        var work = await SceneCall(a, "report_activity", new { action = "start", taskId = addressedId, text = "核对材料" });
+        var activityId = work.GetProperty("activityId").GetGuid();
+        await SceneCall(a, "report_activity", new { action = "update", activityId, text = "生成文档" });
+        await SceneCall(a, "reply", new { taskId = addressedId, content = "已完成" });
         await Acknowledge(agents, a, addressed);
+        await RoomTool(agents, a.Session, "scene_call", new { room = a.Room, sceneGeneration, name = "report_activity",
+            input = new { action = "update", activityId, text = "迟到" } }, false);
     }
 }

@@ -37,7 +37,10 @@ public sealed class SessionInboxRepository(RoundTableMeetingDbContext db) : ISes
         var positions = db.Database.SqlQueryRaw<InboxPosition>("SELECT ID, rowid AS Position FROM SessionInboxEntries");
         var rows = from entry in Pending(meetingId, participantId, removalEpoch).AsNoTracking()
                    join position in positions on entry.ID equals position.ID
-                   where !entry.Withdrawn
+                   // A claimed meeting action stays open for reply/skip, outside the delivery queue.
+                   where !entry.Withdrawn && !(entry.Claimed && entry.Purpose == "ActionRequired" &&
+                       db.Set<RoomScene>().Any(s => s.MeetingId == meetingId &&
+                           s.Generation == entry.SceneGeneration && s.ExtensionId == "meeting"))
                    orderby position.Position
                    select new SessionInboxItem(entry.ID, entry.Purpose, entry.Guide) { SceneDataJson = entry.SceneDataJson };
         return await rows.Take(limit).ToArrayAsync(ct);

@@ -151,7 +151,9 @@ function SceneFrame({ base, id, generation, sceneVersion, context, frameRef, onL
     hub.onreconnecting(() => publish('reconnecting'))
     hub.on('sceneReady', ready)
     hub.on('membersChanged', membersChanged)
-    hub.on('agentActivity', activity => port.current?.postMessage({kind:'agentActivity',activity}))
+    hub.on('agentActivity', activity => {
+      if (!closed && activity.generation === generation) port.current?.postMessage({ kind:'agentActivity', activity })
+    })
     hub.on('sceneEvent', event => port.current?.postMessage({ kind: 'sceneEvent', event }))
     hub.onclose(schedule)
     queueMicrotask(() => void start().catch(() => {}))

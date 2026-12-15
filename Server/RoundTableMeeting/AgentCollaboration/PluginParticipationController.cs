@@ -129,7 +129,7 @@ public sealed class PluginParticipationController : ControllerBase
         await member.SyncPlugin("wake", null, ct);
         using var watch = member.WatchInbox();
         var next = watch.Signal.Next;
-        var item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true);
+        var item = await member.Poll(ct, AgentActivityTracker.WakeupListenMode, pluginStream: true, reconnect: true);
         Response.ContentType = "application/x-ndjson";
         Guid? sent = null;
         var heartbeat = DateTimeOffset.MinValue;
@@ -177,16 +177,17 @@ public sealed class PluginParticipationController : ControllerBase
     public Task<IActionResult> Next(EventInput input, CancellationToken ct) => Execute(async () =>
     {
         var member = Meetings.Local(input.Room);
-        if (input.EventId != Guid.Empty) await member.SyncPlugin("next", input.EventId, ct);
-        Response.ContentType = "application/x-ndjson";
         var once = string.Equals(Request.Query["once"], "true", StringComparison.OrdinalIgnoreCase);
+        if (input.EventId != Guid.Empty && !once) await member.SyncPlugin("next", input.EventId, ct);
+        Response.ContentType = "application/x-ndjson";
         using var watch = member.WatchInbox();
         var deadline = DateTimeOffset.UtcNow.AddMinutes(30);
         var heartbeat = DateTimeOffset.MinValue;
         while (true)
         {
             var next = watch.Signal.Next;
-            var delivery = await member.Poll(ct, "next", pluginNext: true);
+            var delivery = await member.Poll(ct, "next", pluginNext: true, preview: Request.Query["preview"] == "true");
+            if (delivery.State == "more") continue;
             if (delivery.State != "idle" || once || DateTimeOffset.UtcNow >= deadline)
             {
                 await Response.WriteAsync(JsonSerializer.Serialize(delivery, Wire) + "\n", ct);
@@ -213,7 +214,15 @@ public sealed class PluginParticipationController : ControllerBase
         return new EmptyResult();
     });
 
-    /// <summary>确认原聊天已领取并处理的待办。</summary>
+    /// <summary>单次核对来信，不切换监听模式，也不领取行动。</summary>
+    /// <param name="input">参会绑定。</param>
+    /// <param name="ct">取消信号。</param>
+    /// <returns>当前可领取事件或空闲状态。</returns>
+    [HttpPost("check")]
+    public Task<IActionResult> Check(RoomInput input, CancellationToken ct) => Execute(async () =>
+        Ok(await Meetings.Local(input.Room).Poll(ct, AgentActivityTracker.WakeupListenMode, preview: true)));
+
+    /// <summary>确认已读告知或按场景规则处理的事件。</summary>
     /// <param name="input">私有房间绑定和事件标识。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>持久化确认结果。</returns>
@@ -237,7 +246,7 @@ public sealed class PluginParticipationController : ControllerBase
     public Task<IActionResult> Read(EventInput input, CancellationToken ct) => Execute(async () =>
     {
         var delivery = await Meetings.Local(input.Room).Poll(ct, AgentActivityTracker.WakeupListenMode, requestedEvent: input.EventId);
-        return delivery.EventId == input.EventId ? Ok(delivery) : Conflict();
+        return Ok(delivery.State == "leave_requested" || delivery.EventId == input.EventId ? delivery : new SimpleMeetingTools.Delivery("stale"));
     });
 
     /// <summary>结束参会绑定。</summary>

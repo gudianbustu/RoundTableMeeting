@@ -156,35 +156,79 @@ export function connectScene(port, context, state = 'connecting', appearance) {
     },
     onAgentActivity(listener, onError) {
       const states = new Map()
-      let buffer
+      const ended = new Set()
+      let timer, buffer
       let sequence = 0
+      let online = state !== 'disconnected' && state !== 'reconnecting'
+      const keyOf = a => a.member + '/' + (a.activityId ?? '')
       const apply = activity => {
-        const key = activity.member + '/' + (activity.eventId ?? '')
-        if ((states.get(key)?.version ?? -1) < activity.version) states.set(key,activity)
+        const key = keyOf(activity)
+        if (ended.has(key) || (states.get(key)?.version ?? -1) >= activity.version) return
+        if (activity.state === 'completed') {
+          ended.add(key)
+          states.delete(key)
+        } else states.set(key, activity)
       }
-      const notify = () => listener([...states.values()].filter(a => a.state !== 'completed'))
+      const notify = () => {
+        clearTimeout(timer)
+        const now = Date.now()
+        let expiry = Infinity
+        const visible = []
+        for (const activity of states.values()) {
+          if (activity.expiresAt) {
+            const until = Date.parse(activity.expiresAt)
+            if (!(until > now)) continue
+            expiry = Math.min(expiry, until)
+          }
+          visible.push(activity)
+        }
+        if (online && Number.isFinite(expiry)) timer = setTimeout(notify, expiry - now)
+        listener(online ? visible : [])
+      }
       const update = activity => {
+        if (!online) return
         if (buffer) buffer.push(activity)
         apply(activity)
         notify()
       }
       const refresh = async () => {
+        if (!online) return
         const request = ++sequence
         buffer = []
         try {
           const snapshot = await send('activities')
           if (request !== sequence) return
-          states.clear()
+          const present = new Set([...snapshot, ...buffer].map(keyOf))
+          for (const [key, activity] of states) {
+            if (present.has(key)) continue
+            states.delete(key)
+            if (activity.activityId) ended.add(key)
+          }
           for (const activity of snapshot) apply(activity)
           for (const activity of buffer) apply(activity)
           notify()
         } catch (error) { if (sequence === request) onError?.(error) }
         finally { if (request === sequence) buffer = undefined }
       }
+      const connection = next => {
+        online = next === 'connected'
+        sequence++
+        buffer = undefined
+        clearTimeout(timer)
+        if (online) void refresh()
+        else listener([])
+      }
       activities.add(update)
       sync.add(refresh)
+      connectionListeners.add(connection)
       void refresh()
-      return () => { sequence++; activities.delete(update); sync.delete(refresh) }
+      return () => {
+        sequence++
+        clearTimeout(timer)
+        activities.delete(update)
+        sync.delete(refresh)
+        connectionListeners.delete(connection)
+      }
     },
     onEvent(listener) {
       events.add(listener)

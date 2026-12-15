@@ -5,7 +5,19 @@ export interface RoomMember extends SceneMember { inviterDisplayName?: string; p
 export interface RoomRoster { members: RoomMember[] }
 export interface SceneWebEvent { id: string; name: string; payload: unknown }
 export type ScenePermissionState = 'granted' | 'denied' | 'default' | 'unavailable'
-export interface SceneAgentActivity { member: string; eventId: string | null; state: string; version: number; recipients: string[] | null }
+export interface SceneAgentActivity {
+  member: string
+  generation: string
+  eventId: string | null
+  activityId: string | null
+  state: string
+  version: number
+  scope: 'public' | 'private'
+  recipients: string[] | null
+  text: string | null
+  expiresAt: string | null
+  transfer: boolean
+}
 export type SceneConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 export interface SceneLocalStore {
   /** Atomically replaces a matching value. A null expectation matches an absent key. */

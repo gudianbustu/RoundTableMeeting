@@ -38,7 +38,7 @@ Playwright 用例在 Client/roundTableMeeting 目录运行。使用隔离的 SQL
 | 009 显示名称 | 真人和 Agent 共用改名入口，实际变化才登记名单刷新。核对 [改名与身份](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingNicknameTests.cs) 及管理事件浏览器用例。 |
 | 010 在线状态 | 真人按账号最后一条连接的宽限期发布，Agent 按有效连接和租约发布。网页在重连后恢复在线快照。核对 [账号跨会议和多连接](../../../Server/Tests/RoundTableMeeting.IntegrationTests/HumanAccountPresenceTests.cs) 及 [MCP 在线状态](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpPresenceTests.cs)。 |
 | 011 删除 | 删除中登记账号通知，提交物理删除后通知在线页面；离线页面重连读取当前目录，旧操作与凭证查询返回 404。核对 [离线补投与删除屏障](../../../Server/Tests/RoundTableMeeting.IntegrationTests/MeetingMembershipLifecycleTests.cs) 和管理事件浏览器用例。 |
-| 012 Agent 活动 | 服务端按当事人身份分别推送公开与私聊的状态、描述和修订号。状态没有会话待办。核对 [受众、超时与私聊隔离](../../../Server/Tests/RoundTableMeeting.IntegrationTests/AgentActivityInferenceAndPrivacyTests.cs) 及 [网页胶囊和列表](../../../Client/roundTableMeeting/tests/e2e/agentActivityStatus.spec.ts)。 |
+| 012 Agent 活动 | 服务端按当事人身份分别推送公开与私聊的状态、描述和修订号。状态没有会话待办。核对 [续租、过期与重新开始](../../../Server/Tests/RoundTableMeeting.IntegrationTests/CurrentMcpTests.cs) 及 [私聊受众、网页状态条与列表](../../../Client/roundtable-panel/codex/activity.live.mjs)。 |
 
 ### 本地端到端验收
 
@@ -144,3 +144,10 @@ Codex 桌面 0.3.7 已实测。已登录的本地账号在原 GPT-5.6 Luna 低�
 | Antigravity，Web 切换模式 | 通过 Web API 切至持续参会后，插件绑定为 next，本地存在等待操作，目标记录为 preserved。切回唤醒后，目标记录和等待操作均已清除。此次切换的聊天总结包含手动目标示例。 |
 | Antigravity，冷启动与退会 | 重启宿主后未手动打开原聊天，通过 Web API 点名 AG-COLD-01，原成员在 50.99 秒后回复，耗时包含宿主启动。随后在来信唤醒模式从 Web API 请求退会，7.63 秒内观测到服务端退出，随后核对本地绑定、模式、目标及等待操作均为空。重新登录后，在原聊天核对到 AG-COLD-01 的回复以及随后退会的总结。 |
 | Antigravity，持续模式直接入会与面板退会 | 在原聊天侧栏设置默认持续参会并点击加入。面板自动显示测试会议；首次等待期间已能在工具调用前看到本次手动目标示例，本地记录 preserved 且有正在执行的 next。点击侧栏退出后面板返回列表，原会话的 meeting_next 返回 left 并结束该轮。Web API 核实身份的 membershipState 为 left，本地绑定、模式、目标及等待操作均已清空。 |
+
+## 默认会议的领取与活动
+
+- `node --test Client/roundtable-panel/codex/activity.test.mjs Client/roundtable-panel/codex/participation.test.mjs` 覆盖无本地通知时核对、失败后重试、并发去重、模式与目标隔离、快照与增量乱序、过期、重连和结束后迟到事件。
+- `CurrentMcpTests` 覆盖原生等待编号重试、提前确认、可选跳过、重复回复和活动自动结束。`WithdrawalEndsOnlyTheMatchingActiveWork` 对并行私聊行动重复撤回一项，检查另一项仍可更新。`AgentWakeTests`、`FederatedMeetingTests` 和 `SceneWithdrawalTests` 覆盖唤醒探测、转发及其他场景撤销边界。
+- `LeaseHeartbeatDoesNotReplaceOrExtendWork` 以可控时钟经原生 MCP 交替发送显式说明和不带有效说明的 `renew_agent_lease`。检查空值、空白和控制字符不改变活动版本、描述和原到期时间，期限届满后快照回落，连接仍然有效。`activity.live.mjs` 的 wake 直取路径核对 SignalR 只收到两次显式更新、断开和同身份重连后没有残留工作。
+- [默认会议联验](../100-默认会议/testPlan.md#领取历史接手和工作展示联验)使用隔离服务和两个浏览器上下文。收件、回复和短期展示分别核对，联验结论只适用于本次测试条件。

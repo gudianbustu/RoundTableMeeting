@@ -156,7 +156,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
     /// <param name="ct">取消令牌。</param>
     /// <returns>确认结果。</returns>
     [McpServerTool(Name = "acknowledge_event")]
-    [Description("Acknowledge an event after reading a notification or completing its assigned task. Retrying the same eventId is safe.")]
+    [Description("Acknowledge a notification after reading or an action from another scene after processing. Default meeting actions require a successful reply or optional skip. Retrying the same eventId is safe.")]
     public Task<bool> AcknowledgeEvent(string room, Guid eventId, CancellationToken ct)
         => Route(room, "acknowledge_event", new() { EventId = eventId }, local => local.CompleteDelivery(eventId, ct), ct);
 
@@ -251,13 +251,13 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         return step == "plugin" ? admission with { Guide = AgentWakeController.Guide, WakeSite = (peers.PublicSite ?? localSite).AbsoluteUri } : admission;
     }
 
-    internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct, string? listenMode = null)
+    internal Task<SimpleMeetingTools.Delivery> ReadInbox(string room, bool wait, CancellationToken ct, string? listenMode = null, bool preview = false, int? waitAttempt = null)
     {
         var binding = ReadBinding(room);
         if (binding.Remote is { } remote)
-            return peers.Call<SimpleMeetingTools.Delivery>(remote.Site, wait ? "wait" : "poll", new(Room: remote.Handle, ListenMode: listenMode), ct);
+            return peers.Call<SimpleMeetingTools.Delivery>(remote.Site, wait ? "wait" : "poll", new(Room: remote.Handle, ListenMode: listenMode) { Preview = preview, WaitAttempt = waitAttempt }, ct);
         var member = Bind(binding.Member!);
-        return wait ? member.WaitForMessage(listenMode, clock, ct) : member.Poll(ct, listenMode);
+        return wait ? member.WaitForMessage(listenMode, clock, ct, preview, waitAttempt) : member.Poll(ct, listenMode, preview: preview);
     }
 
     internal Task<Admission> AttendSigned(string ticket, Guid sessionId, CancellationToken ct, string? listenMode = null)
@@ -287,7 +287,7 @@ public sealed class MultiMeetingTools(IServiceScopeFactory scopes, string direct
         SimpleMeetingTools.Delivery delivery;
         try
         {
-            delivery = await ReadInbox(room, true, ct, CurrentListenMode());
+            delivery = await ReadInbox(room, true, ct, CurrentListenMode(), waitAttempt: waitAttempt);
         }
         catch (McpException e) { delivery = new("room_error", Error: e.Message); }
         // DSH 和 ZCode 可能把参数相同的连续 next 调用判为重复循环。递增建议编号，让宿主下次调用时能改变参数。

@@ -21,6 +21,10 @@ public sealed record PeerCommand(string? Room = null, string? DisplayName = null
 {
     /// <summary>场景操作的代次、名称和参数。</summary>
     public SceneOperation? SceneAction { get; init; }
+    /// <summary>只探测待办，不领取。</summary>
+    public bool Preview { get; init; }
+    /// <summary>原生等待重试使用的调用编号。</summary>
+    public int? WaitAttempt { get; init; }
     /// <summary>待确认的投递。</summary>
     public Guid? EventId { get; init; }
 }

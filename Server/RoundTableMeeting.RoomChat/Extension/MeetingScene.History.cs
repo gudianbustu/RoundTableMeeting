@@ -35,7 +35,7 @@ public sealed partial class MeetingScene
         return pending.Count;
     }
 
-    private static object AgentHistory(MeetingSceneDbContext db, SceneContext context, JsonElement input)
+    private static object AgentHistory(MeetingSceneDbContext db, SceneContext context, JsonElement input, bool meeting)
     {
         int limit = 5;
         if (input.TryGetProperty("limit", out var size) &&
@@ -73,6 +73,7 @@ public sealed partial class MeetingScene
         if (hasMoreBefore) page.RemoveAt(limit);
         page.Reverse();
         return new {
+            guide = meeting ? "仅查阅历史不会显示工作。接手本人点名或私聊时，" + ActivityGuide : null,
             items = page.Select(row => Present(db, row.Message, row.Sequence)).ToArray(),
             hasMoreBefore, nextBeforeSequence = hasMoreBefore ? (long?)page[0].Sequence : null
         };

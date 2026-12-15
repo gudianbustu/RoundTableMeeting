@@ -22,9 +22,10 @@ namespace RoundTableMeeting.Scenes;
 /// <param name="notifications">唤醒已提交投递的收件人。</param>
 /// <param name="directory">房间目录连接。</param>
 /// <param name="hub">当前场景页面连接。</param>
+/// <param name="activities">默认会议活动。</param>
 internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog catalog, SceneContextFactory contexts,
     SceneLifecycle lifecycle, IRoomChangeListener changes, IMeetingRealtimeGate gate,
-    IHubContext<RoomDirectoryHub> directory, IHubContext<SceneWebHub> hub, CommittedNotifications notifications)
+    IHubContext<RoomDirectoryHub> directory, IHubContext<SceneWebHub> hub, CommittedNotifications notifications, SceneActivities activities)
 {
     private async Task<MeetingParticipant> Member(Guid room, Guid identity, bool agent, CancellationToken ct)
     {
@@ -89,27 +90,58 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         using var traffic = await catalog.Traffic.EnterAsync(ct);
         await Member(room,member,true,ct);
         var state=await db.Set<RoomScene>().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
-        var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? ChatTools(entry.Extension).ToArray() : [];
+        var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? ChatTools(entry.Extension, id).ToArray() : [];
         return new {sceneId=state?.ExtensionId,sceneGeneration=state?.Generation,tools};
     }
-    private IEnumerable<SceneTool> ChatTools(ISceneExtension extension) =>
-        extension.Tools.Concat(catalog.Chat.ToolsFor(extension));
+    private static readonly SceneTool ReportActivity = new("report_activity", MeetingScene.ActivityGuide,
+        JsonSerializer.SerializeToElement(new { type = "object", properties = new {
+            action = new { type = "string", @enum = new[] { "start", "update", "finish" } },
+            taskId = new { type = "string", format = "uuid" }, messageId = new { type = "string", format = "uuid" },
+            activityId = new { type = "string", format = "uuid" }, text = new { type = "string" }
+        }, required = new[] { "action" }, additionalProperties = false }));
 
-    internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct)
+    private IEnumerable<SceneTool> ChatTools(ISceneExtension extension, string? id) =>
+        extension.Tools.Concat(catalog.Chat.ToolsFor(extension)).Concat(
+            id == "meeting" && MeetingScene.UsesDiscussion(extension) ? [ReportActivity] : Array.Empty<SceneTool>());
+
+    internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct, string? binding = null)
     {
         using var traffic = agent ? await catalog.Traffic.EnterAsync(ct) : null;
         using var lease = agent ? null : await gate.AcquireSharedAsync(room, ct)
             ?? throw new BadHttpRequestException("房间不可用。", 404);
-        var (extension, context, _, policyId) = await Resolve(room, identity, agent, id, generation, ct, MeetingScene.IsIndependentRead(action));
+        var (extension, context, epoch, policyId) = await Resolve(room, identity, agent, id, generation, ct, MeetingScene.IsIndependentRead(action));
         if (agent && input.ValueKind != JsonValueKind.Object)
             throw new BadHttpRequestException("input 必须是对象。", 400);
-        if (agent && !ChatTools(extension).Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
+        if (agent && !ChatTools(extension, policyId).Any(t=>t.Name==action)) throw new BadHttpRequestException("当前场景没有此工具。",404);
+        if (policyId == "meeting" && action == "report_activity")
+        {
+            if (!agent || binding == null) throw new BadHttpRequestException("需要有效的参会绑定。",403);
+            return await activities.Report(context, epoch, binding, input, ct);
+        }
+        Guid? task = null;
+        if (agent && policyId == "meeting" && (action is "reply" or "skip" ||
+            action == "chat_submit_staged_text" && input.TryGetProperty("destination", out var destination) &&
+            destination.GetString() == "reply"))
+        {
+            task = input.GetProperty("taskId").GetGuid();
+            await activities.CheckAction(context, epoch, task.Value, ct);
+        }
         if (!catalog.Chat.TryInvoke(extension, policyId, context, action, input, out var result))
         {
             if (action.StartsWith("chat_", StringComparison.Ordinal))
                 throw new BadHttpRequestException("当前场景没有此操作。", 404);
             result = extension.Invoke(context, action, input);
         }
+        else if (agent && action == "chat_upload_attachment" && input.TryGetProperty("activityId", out var activity))
+        {
+            if (policyId != "meeting" || binding == null || activity.ValueKind != JsonValueKind.String ||
+                !activity.TryGetGuid(out var activityId) || result is not SceneTransferIntent upload)
+                throw new ArgumentException("无法关联上传活动。");
+            result = activities.BindUpload(context, epoch, binding, activityId, upload);
+        }
+        else if (agent && policyId == "meeting" && action is "reply" or "skip" or "chat_send_public_message"
+            or "chat_send_private_message" or "chat_submit_staged_text")
+            await activities.AfterReply(context, epoch, task, input);
         if (context.StateChanged)
         {
             var users = await MemberAccounts(room);

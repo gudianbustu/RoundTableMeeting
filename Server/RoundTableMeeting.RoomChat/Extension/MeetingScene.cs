@@ -20,8 +20,9 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             taskId = new { type = "string", format = "uuid" }, content = new { type = "string" }, attachmentIds = new { type = "array", items = new { type = "string", format = "uuid" }, uniqueItems = true }
         }, required = new[] { "taskId", "content" }, additionalProperties = false })),
         SendTool(false), SendTool(true), RespondTool, ChangesTool,
-        new("upload_attachment", "取得上传票据。使用票据 POST 原始文件，响应中的 attachmentId 可随 reply 提交。",
-            JsonSerializer.SerializeToElement(new { type = "object", properties = new { name = new { type = "string" }, uploadRequestId = new { type = "string", format = "uuid" } },
+        new("upload_attachment", "取得上传票据。使用票据 POST 原始文件，响应中的 attachmentId 可随 reply 提交。默认会议上传工作附件可提供 report_activity 返回的 activityId 以展示传输。",
+            JsonSerializer.SerializeToElement(new { type = "object", properties = new { name = new { type = "string" }, uploadRequestId = new { type = "string", format = "uuid" },
+                activityId = new { type = "string", format = "uuid" } },
                 required = new[] { "name", "uploadRequestId" }, additionalProperties = false })),
         new("download_attachment", "取得当前成员可见附件的下载票据。",
             JsonSerializer.SerializeToElement(new { type = "object", properties = new { attachmentId = new { type = "string", format = "uuid" } },
@@ -56,6 +57,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         var properties = new Dictionary<string, object>
         {
             ["clientSubmissionId"] = new { type = "string", format = "uuid" },
+            ["replyToMessageId"] = new { type = "string", format = "uuid" },
             ["content"] = new { type = "string" },
             ["attachmentIds"] = new { type = "array", items = new { type = "string", format = "uuid" }, uniqueItems = true }
         };
@@ -126,7 +128,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         }
         if (action == "historyPage") return HistoryPage(db, context, input);
         if (action == "markConversationRead") return MarkConversationRead(db, context, input);
-        if (action == "history") return AgentHistory(db, context, input);
+        if (action == "history") return AgentHistory(db, context, input, policyId == "meeting");
 
         if (action is "discussion" or "setDiscussion") return Discussion(db, context, action, input,
             deliveryRule as ISceneMeetingDiscussion ?? throw new ArgumentException("当前场景未启用讨论模式。"));
@@ -136,8 +138,10 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
             if (!context.Agents.TryGetValue(context.Actor, out var epoch) ||
                 db.Set<MeetingDispatch>().Where(e => e.Id == taskId && e.Room == context.Room &&
                     e.Generation == context.Generation && e.Recipient == context.Actor && e.Epoch == epoch &&
-                    e.Optional && e.ReplyId == null).ExecuteUpdate(set => set.SetProperty(e => e.Skipped, true)) != 1)
+                    e.Optional && (policyId != "meeting" || !e.NotificationOnly) && e.ReplyId == null).ExecuteUpdate(set => set.SetProperty(e => e.Skipped, true)
+                        .SetProperty(e => e.HandedOff, e => policyId != "meeting" && e.HandedOff)) != 1)
                 throw new ArgumentException("此待办不能跳过。");
+            OutboxChanged?.Invoke();
             return new { skipped = true };
         }
         bool agentSend = action is "send_public_message" or "send_private_message";
@@ -188,7 +192,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         {
             task = dispatches.SingleOrDefault(e => e.Id == id && e.MemberTaskId == null && !e.DesktopNotification && e.Room == context.Room &&
                 e.Generation == context.Generation && e.Recipient == context.Actor);
-            if (task == null || task.Skipped || !context.Agents.TryGetValue(context.Actor, out var epoch) || epoch != task.Epoch)
+            if (task == null || policyId == "meeting" && task.NotificationOnly || task.Skipped || !context.Agents.TryGetValue(context.Actor, out var epoch) || epoch != task.Epoch)
                 throw new ArgumentException("当前成员没有此点名待办。");
             var original = db.MeetingMessages.Single(m => m.ID == task.MessageId && m.MeetingId == context.Room);
             if (original.Visibility == "private")
@@ -269,7 +273,15 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         message.SetScope(peer.HasValue ? "private" : "public", peer, replyTo, fingerprint);
         BindAttachments(db, context, message.ID, attachments);
         db.MeetingMessages.Add(message);
-        if (task != null) task.ReplyId = message.ID;
+        if (task == null && policyId == "meeting" && replyTo.HasValue && context.Agents.TryGetValue(context.Actor, out var actorEpoch))
+            task = dispatches.SingleOrDefault(d => d.Room == context.Room && d.Generation == context.Generation &&
+                d.MessageId == replyTo && d.Recipient == context.Actor && d.Epoch == actorEpoch &&
+                d.MemberTaskId == null && !d.DesktopNotification && !d.NotificationOnly && !d.Skipped && d.ReplyId == null);
+        if (task != null)
+        {
+            task.ReplyId = message.ID;
+            if (policyId == "meeting") task.HandedOff = false;
+        }
         dispatches.Add(new MeetingDispatch { Room = context.Room, Generation = context.Generation, MessageId = message.ID });
         var mentions = new MessageMentionParser().Parse(message.Content,
             members.Select(m => new MentionParticipant(m.ParticipantId, m.DisplayName, m.DisplayName.Normalize(NormalizationForm.FormC).ToUpperInvariant())).ToArray(), candidates);
@@ -462,9 +474,8 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 x.e.NotificationOnly ? SceneDeliveryPurpose.Notification : SceneDeliveryPurpose.ActionRequired, x.e.Guide) {
                     ActivityRecipients = x.m.Visibility == "private" ? [x.m.AuthorParticipantId!.Value, x.m.RecipientParticipantId!.Value] : null
                 });
-        const string welcome = "欢迎进入会议讨论。请通过 scene_tools(room) 查看当前场景的工具。通过 next 等待会议消息；收到点名或私聊后，用 scene_call 调用 reply，传入待办 taskId 和回复正文；可选接话也可以调用 skip。";
         return db.Set<MeetingWelcome>().AsNoTracking().AsEnumerable()
-            .Select(w => new SceneDelivery(w.Id, w.Room, w.Generation, w.Recipient, w.Epoch, SceneDeliveryPurpose.Notification, welcome))
+            .Select(w => new SceneDelivery(w.Id, w.Room, w.Generation, w.Recipient, w.Epoch, SceneDeliveryPurpose.Notification, WelcomeGuide))
             .Concat(tasks).ToArray();
     }
 

@@ -40,6 +40,7 @@ test('bindings and native goal instructions stay in the original chat across adm
         options.signal.addEventListener('abort',()=>controller.close(),{once:true});
       }
     }));
+    if(operation==='check')return Response.json({state:'idle'});
     if(operation==='next'){
       reads.push(body.room);
       if(holdNext)return new Response(new ReadableStream({

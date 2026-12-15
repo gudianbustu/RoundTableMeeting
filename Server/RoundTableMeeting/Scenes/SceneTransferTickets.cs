@@ -56,14 +56,20 @@ internal static class SceneTransferTickets
                 if (connection.MeetingId != binding.Room || connection.ParticipantId != binding.Member)
                     throw new McpOperationException("connection_unavailable");
                 var request = SceneEndpoints.BinaryRequest(http,binding.Intent.Parameters);
-                var result = await scenes.Transfer(binding.Room,binding.Member,null,binding.Generation,binding.Intent.Operation,request,token,agent:true);
+                var activities = http.RequestServices.GetRequiredService<SceneActivities>();
+                var transfer = await activities.StartTransfer(binding.Room,binding.Generation,binding.Member,binding.Intent);
                 var original = http.RequestAborted;
                 try
                 {
+                    var result = await scenes.Transfer(binding.Room,binding.Member,null,binding.Generation,binding.Intent.Operation,request,token,agent:true);
                     http.RequestAborted = token;
                     await SceneEndpoints.BinaryResult(http,result).ExecuteAsync(http);
                 }
-                finally { http.RequestAborted = original; }
+                finally
+                {
+                    http.RequestAborted = original;
+                    if (transfer != null) await activities.End(binding.Room, w => w.View.ActivityId == transfer.ActivityId);
+                }
                 return true;
             },ct);
         }

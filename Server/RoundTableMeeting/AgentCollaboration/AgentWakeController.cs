@@ -26,7 +26,7 @@ public sealed class AgentWakeController : ControllerBase
         var tools = MultiMeetingTools.ForRequest(HttpContext);
         try
         {
-            var delivery = await tools.ReadInbox(request.Room, request.Wait, ct, AgentActivityTracker.WakeupListenMode);
+            var delivery = await tools.ReadInbox(request.Room, request.Wait, ct, AgentActivityTracker.WakeupListenMode, preview: true);
             return Ok(new { delivery.State, delivery.EventId });
         }
         catch (Exception e) when (e is McpException or McpOperationException)

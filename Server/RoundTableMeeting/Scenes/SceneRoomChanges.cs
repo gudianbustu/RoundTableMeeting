@@ -67,6 +67,11 @@ internal sealed class SceneRoomChanges(SceneCatalog catalog, SceneRosterNotifica
                 try
                 {
                     var notice = JsonSerializer.Deserialize<SceneNotice>(change.Payload)!;
+                    if (notice.Kind is "memberLeft" or "exit" or "roomDeleted")
+                        await scope.ServiceProvider.GetRequiredService<SceneActivities>().End(room, work =>
+                            notice.Kind == "roomDeleted" || work.Generation == notice.Generation &&
+                            (notice.Kind == "exit" || work.Peer == notice.Member || work.Member == notice.Member &&
+                                (!notice.Agents.TryGetValue(work.Member, out var epoch) || work.Epoch < epoch)));
                     refresh |= notice.Kind is "memberJoined" or "memberLeft";
                     if (change.ExtensionId is null) catalog.Chat.Notify(notice);
                     else catalog.Entries[change.ExtensionId].Extension.Notify(notice);

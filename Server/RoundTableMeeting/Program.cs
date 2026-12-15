@@ -80,6 +80,7 @@ try
     builder.Services.AddSingleton<HarnessPresence>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<HarnessPresence>());
     builder.Services.AddSingleton<SceneRosterNotifications>();
+    builder.Services.AddSingleton<MeetingProgress>();
     builder.Services.AddScoped<SceneActivities>();
     builder.Services.AddScoped<SceneInbox>();
     builder.Services.AddScoped<RoundTableMeeting.Abstraction.Services.IInitialRoomSceneService>(sp => sp.GetRequiredService<SceneLifecycle>());

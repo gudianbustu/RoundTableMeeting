@@ -16,6 +16,12 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
 {
     internal async Task Receive(string id, SceneDelivery delivery, CancellationToken ct)
     {
+        if (id == "meeting" && delivery.Purpose == SceneDeliveryPurpose.ActionRequired &&
+            activities.IsClosed(delivery))
+        {
+            await activities.Settle(delivery.Room, delivery.Recipient, delivery.Epoch, delivery.Id, ct);
+            return;
+        }
         SessionInboxEntry? inserted = null;
         SessionInboxEntry? withdrawn = null;
         using var tx=await db.Database.BeginTransactionAsync(ct);
@@ -38,7 +44,8 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
             }
             else if (recipient!=null && !await db.Set<SessionInboxEntry>().AnyAsync(e=>e.ID==delivery.Id,ct))
             {
-                inserted = new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),delivery.Guide) {
+                var guide = id == "meeting" ? RoomChat.Extension.MeetingScene.GuideForMeeting(delivery) : delivery.Guide;
+                inserted = new SessionInboxEntry(delivery.Id,recipient,delivery.Purpose.ToString(),guide) {
                     SceneGeneration=delivery.Generation,
                     SceneDataJson=delivery.SceneData?.GetRawText(),
                     ActivityRecipients=delivery.ActivityRecipients is null ? "*" : JsonSerializer.Serialize(delivery.ActivityRecipients)
@@ -49,7 +56,10 @@ internal sealed class SceneInbox(RoundTableMeetingDbContext db, CommittedNotific
         }
         await tx.CommitAsync(ct);
         if (withdrawn != null)
-            await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(withdrawn, "completed", 3));
+        {
+            await activities.EndAction(withdrawn, delivery.Generation);
+            notifications.Member(delivery.Recipient);
+        }
         if (inserted != null) notifications.Member(delivery.Recipient);
         if (inserted != null && delivery.Purpose == SceneDeliveryPurpose.ActionRequired)
             await activities.Publish(delivery.Room, delivery.Generation, SceneActivities.TaskState(inserted,"pending",1));

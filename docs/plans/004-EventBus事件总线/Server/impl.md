@@ -17,3 +17,9 @@
 `SceneRosterNotifications` 按当前房间和场景代次发送 membersChanged。`SceneActivities` 过滤活动受众并提供任务快照。场景页面重载后从当前状态恢复。账号页面使用独立的账号订阅进度。
 
 `SessionEventSubscriptions` 优先返回退会指引。`SessionInboxRepository` 按 SQLite 接收顺序返回当前身份未完成且未撤销的待办，完成时再次检查成员资格及代次。
+
+## 领取与业务完成
+
+`AgentWakeController`、插件事件流和一次核对只探测收件箱，经对端转发时仍保留探测语义。`SimpleMeetingTools.Poll` 先查退会，再处理原生等待编号重试、插件事件引用或收件顺序。`SceneActivities.Claim` 按当前成员和场景条件更新领取标志。插件领取和原生等待在写领取标志前保存重试依据。历史接手使用同一个领取入口。
+
+`SessionInboxRepository.PendingAsync` 在取页前排除默认会议已领取行动，其他场景仍按原确认协议出队。默认会议成功回复、获准跳过后按原事件 ID 结清，聊天发件箱也会重交已关闭结果，供中断恢复。`SceneInbox` 撤回有效行动时同时结束展示。活动事件不进入收件箱。

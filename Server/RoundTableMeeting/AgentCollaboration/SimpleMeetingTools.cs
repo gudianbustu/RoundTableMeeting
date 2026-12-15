@@ -39,6 +39,9 @@ public sealed class SimpleMeetingTools
         public DateTimeOffset RenewAfter { get; set; }
         public Guid? OfferedToPlugin { get; set; }
         public Guid? AcceptedByPlugin { get; set; }
+        public Guid? PluginClaim { get; set; }
+        public int? NativeAttempt { get; set; }
+        public Guid? NativeClaim { get; set; }
         public Guid? Leaving { get; set; }
         public long RemovalEpoch { get; set; }
         public bool Left { get; set; }
@@ -122,6 +125,8 @@ public sealed class SimpleMeetingTools
                 if (!invited) throw new McpOperationException("invitation_changed");
                 // A fresh invitation must pass the ordinary offline-only reconnect check.
                 state.Connection = Guid.Empty;
+                state.PluginClaim = state.NativeClaim = null;
+                state.NativeAttempt = null;
             }
             var services = scope.ServiceProvider;
             var meeting = await services.GetRequiredService<IMeetingRepository>().FindActiveByCodeAsync(Guid.Parse(code), ct);
@@ -247,6 +252,9 @@ public sealed class SimpleMeetingTools
     /// <param name="Purpose">接收端需要执行的处理。</param>
     public sealed record Delivery(string State, string? Error = null, int? NextWaitAttempt = null, string? Guide = null, Guid? EventId = null, string? Type = null, string? Purpose = null)
     {
+        /// <summary>默认会议行动由实际回复或跳过完成。</summary>
+        public bool BusinessAction { get; init; }
+
         /// <summary>事件发生时的结构化场景数据。</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public JsonElement? SceneData { get; init; }
@@ -291,10 +299,8 @@ public sealed class SimpleMeetingTools
             return await services.GetRequiredService<CurrentMcpSessionService>().ExecuteAsync(Key(state), state.Connection,
                 async (connection, token) =>
                 {
-                    await services.GetRequiredService<Scenes.SceneActivities>().Transition(connection.MeetingId,
-                        connection.ParticipantId,state.RemovalEpoch,eventId,true,token);
-                    services.GetRequiredService<CommittedNotifications>().Member(connection.ParticipantId);
-                    return true;
+                    return await services.GetRequiredService<Scenes.SceneActivities>().Transition(connection.MeetingId,
+                        connection.ParticipantId,state.RemovalEpoch,eventId,token);
                 }, ct);
         }, ct);
 
@@ -314,14 +320,14 @@ public sealed class SimpleMeetingTools
                         if (!runtime.RoomTools.Any(t => t.Name == tool)) throw new ArgumentException("未知房间聊天工具。");
                     }
                     if (tool == null) return await runtime.AgentTools(connection.MeetingId,connection.ParticipantId,token);
-                    var result = await runtime.Invoke(connection.MeetingId,connection.ParticipantId,true,null,generation,tool,input,token);
+                    var result = await runtime.Invoke(connection.MeetingId,connection.ParticipantId,true,null,generation,tool,input,token,owner);
                     return result is RoundTableMeeting.Scene.Sdk.SceneTransferIntent intent
                         ? Scenes.SceneTransferTickets.Issue(services,state.Binding,state.Connection,connection.MeetingId,connection.ParticipantId,generation,intent)
                         : result;
                 }, ct);
         }, ct);
 
-    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null, bool pluginNext = false)
+    internal Task<Delivery> Poll(CancellationToken ct, string? listenMode = null, bool pluginStream = false, Guid? requestedEvent = null, bool pluginNext = false, bool preview = false, bool reconnect = false, int? waitAttempt = null)
         => Locked(async (s, sp) =>
         {
             RequireActive(s);
@@ -350,21 +356,39 @@ public sealed class SimpleMeetingTools
                 var page = await sessions.ReadAsync(binding, token);
                 if (page.Leave is { } instruction)
                     return new Delivery("leave_requested", Guide: instruction.Guide, EventId: instruction.EventId, Type: instruction.Type, Purpose: instruction.Purpose);
-                var entry = requestedEvent.HasValue ? page.Deliveries.FirstOrDefault(e => e.EventId == requestedEvent) : page.Deliveries.FirstOrDefault();
-                if (entry is null) return new Delivery(page.MayHaveMore ? "more" : "idle");
-                if (!pluginStream)
-                    await sp.GetRequiredService<Scenes.SceneActivities>().Transition(meetingId, participantId,
-                        s.RemovalEpoch, entry.EventId, false, token);
-                return new Delivery("event", Guide: entry.Payload.Guide, EventId: entry.EventId, Type: entry.Type, Purpose: entry.Payload.Purpose)
+                var activities = sp.GetRequiredService<Scenes.SceneActivities>();
+                if (!preview && waitAttempt.HasValue && s.NativeAttempt == waitAttempt && s.NativeClaim is Guid previous)
                 {
-                    SceneData = entry.Payload.SceneDataJson is string json ? JsonSerializer.Deserialize<JsonElement>(json) : null
-                };
+                    var replay = await activities.Claim(binding, previous, token, allowClaimed: true);
+                    if (replay != null) return replay;
+                }
+                var item = requestedEvent ?? page.Deliveries.FirstOrDefault()?.EventId;
+                if (item is not Guid id) return new Delivery(page.MayHaveMore ? "more" : "idle");
+                if (pluginStream || preview)
+                {
+                    var candidate = page.Deliveries.First();
+                    return new Delivery("event", Guide: candidate.Payload.Guide, EventId: id,
+                        Type: candidate.Type, Purpose: candidate.Payload.Purpose);
+                }
+                // A lost /read response can be retried. A historical takeover has no /read checkpoint.
+                void BeforeClaim()
+                {
+                    if (requestedEvent.HasValue) s.PluginClaim = id;
+                    else
+                    {
+                        s.NativeAttempt = waitAttempt;
+                        s.NativeClaim = id;
+                    }
+                    Save(s);
+                }
+                return await activities.Claim(binding, id, token, requestedEvent.HasValue && s.PluginClaim == id,
+                    requestedEvent.HasValue || waitAttempt.HasValue ? BeforeClaim : null) ?? new Delivery(requestedEvent.HasValue ? "stale" : "more");
             }, ct);
-            if (outcome.State == "idle" && tracker is not null)
+            if ((!preview || pluginNext) && outcome.State == "idle" && tracker is not null)
                 await tracker.EnterWaitAsync(meetingId, participantId, resolvedMode, CancellationToken.None);
             if (pluginStream && outcome.EventId is Guid eventId)
             {
-                if (s.AcceptedByPlugin == eventId) return new Delivery("idle");
+                if (!reconnect && s.AcceptedByPlugin == eventId) return new Delivery("idle");
                 if (s.OfferedToPlugin != eventId)
                 {
                     s.OfferedToPlugin = eventId;
@@ -412,7 +436,7 @@ public sealed class SimpleMeetingTools
         return true;
     }, ct);
 
-    internal async Task<Delivery> WaitForMessage(string? listenMode, TimeProvider clock, CancellationToken ct)
+    internal async Task<Delivery> WaitForMessage(string? listenMode, TimeProvider clock, CancellationToken ct, bool preview = false, int? waitAttempt = null)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(30), clock);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
@@ -422,7 +446,7 @@ public sealed class SimpleMeetingTools
             while (true)
             {
                 var next = watch.Signal.Next;
-                var result = await Poll(budget.Token, listenMode);
+                var result = await Poll(budget.Token, listenMode, preview: preview, waitAttempt: waitAttempt);
                 if (result.State == "more") continue;
                 if (result.State != "idle") return result;
                 while (!next.IsCompleted)

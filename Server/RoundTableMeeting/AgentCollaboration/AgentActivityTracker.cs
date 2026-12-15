@@ -190,7 +190,7 @@ public sealed class AgentActivityTracker
         if (notification is { } item) await PublishSafeAsync(item, cancellationToken);
     }
 
-    /// <summary>在调用续租或长耗时动作类工具时进入或刷新执行态（working）。</summary>
+    /// <summary>长耗时动作或显式携带有效工作说明的续租进入执行态。</summary>
     /// <param name="meetingId">会议标识。</param>
     /// <param name="participantId">参会者标识。</param>
     /// <param name="activityNote">可选自定义短描述。</param>
@@ -200,10 +200,12 @@ public sealed class AgentActivityTracker
     /// <param name="cancellationToken">用于取消本次操作的令牌。</param>
     public async Task EnterWorkingAsync(Guid meetingId, Guid participantId, string? activityNote, string defaultText, string? listenMode = null, bool isLeaseRenew = false, CancellationToken cancellationToken = default)
     {
-        ActivityNotification? notification = null;
-        var baseline = ResolveBaselineState(listenMode);
-        var hasExplicitNote = !string.IsNullOrEmpty(NormalizeActivityNote(activityNote, string.Empty));
+        var text = NormalizeActivityNote(activityNote, isLeaseRenew ? string.Empty : defaultText);
+        // Connection renewal is already committed. A heartbeat alone must not mutate an activity.
+        if (isLeaseRenew && text.Length == 0) return;
 
+        ActivityNotification notification;
+        var baseline = ResolveBaselineState(listenMode);
         lock (sync)
         {
             var now = timeProvider.GetUtcNow();
@@ -211,59 +213,37 @@ public sealed class AgentActivityTracker
             {
                 entry = CreateEntry(meetingId, participantId, baseline, now);
                 entries[(meetingId, participantId)] = entry;
-                if (isLeaseRenew && !hasExplicitNote)
-                {
-                    // 空闲态且未显式传入 activityNote 时仅保活连接，不误推入 working。
-                    return;
-                }
             }
 
-            var isActive = IsActiveWork(entry, now);
-            if (isLeaseRenew && !isActive && !hasExplicitNote)
+            CancelDebounce(entry);
+            if (listenMode is not null) entry.BaselineState = baseline;
+            var preservePrivate = IsActiveWork(entry, now)
+                && string.Equals(entry.Scope, PrivateScope, StringComparison.Ordinal)
+                && entry.PeerParticipantId.HasValue;
+            if (!preservePrivate)
             {
-                if (listenMode is not null && (entry.State != baseline || entry.BaselineState != baseline))
-                {
-                    CancelDebounce(entry);
-                    entry.BaselineState = baseline;
-                    notification = TransitionToBaseline(entry, now);
-                }
-                else
-                {
-                    return;
-                }
+                entry.Scope = PublicScope;
+                entry.PeerParticipantId = null;
+            }
+            entry.State = WorkingState;
+            entry.ActivityText = text;
+            entry.ChangedAt = now;
+            entry.ExpiresAtUtc = now + DefaultWorkingTtl;
+            DeadlineChanged?.Invoke();
+            entry.Revision = NextRevision();
+            if (preservePrivate && entry.PeerParticipantId is Guid peerId)
+            {
+                entry.RecordPrivatePeer(peerId, entry.Revision);
+                SyncPrivatePeers(entry);
+                notification = new(ToDto(entry), new HashSet<Guid> { participantId, peerId }, null);
             }
             else
             {
-                CancelDebounce(entry);
-                if (listenMode is not null) entry.BaselineState = baseline;
-                var preservePrivate = isActive
-                    && string.Equals(entry.Scope, PrivateScope, StringComparison.Ordinal)
-                    && entry.PeerParticipantId.HasValue;
-                if (!preservePrivate)
-                {
-                    entry.Scope = PublicScope;
-                    entry.PeerParticipantId = null;
-                }
-                entry.State = WorkingState;
-                entry.ActivityText = NormalizeActivityNote(activityNote, defaultText);
-                entry.ChangedAt = now;
-                entry.ExpiresAtUtc = now + DefaultWorkingTtl;
-                DeadlineChanged?.Invoke();
-                entry.Revision = NextRevision();
-                if (preservePrivate && entry.PeerParticipantId is Guid peerId)
-                {
-                    entry.RecordPrivatePeer(peerId, entry.Revision);
-                    SyncPrivatePeers(entry);
-                    notification = new(ToDto(entry), new HashSet<Guid> { participantId, peerId }, null);
-                }
-                else
-                {
-                    notification = BuildPublicNotification(entry, ToDto(entry));
-                }
+                notification = BuildPublicNotification(entry, ToDto(entry));
             }
         }
 
-        if (notification is { } item) await PublishSafeAsync(item, cancellationToken);
+        await PublishSafeAsync(notification, cancellationToken);
     }
 
     /// <summary>在发送消息、回复或跳过后清空文案与私聊作用域并回落至基线态。</summary>
