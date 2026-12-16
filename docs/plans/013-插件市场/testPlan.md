@@ -35,6 +35,9 @@ pnpm exec playwright test tests/e2e/market.spec.ts --project=chromium
 - 用脚手架构建示例，并在 RoundTableMeeting.Extensions 运行 node --test sdk/market/build-official.test.mjs，用官方构建脚本生成五子棋 Windows 和 Linux 包。按平台合并同一版本，校验目录和每个 ZIP。检查打包目录不含运行数据库和私钥，确认站点未订阅任何源时仍可使用默认会议。
 - 演练发布保护和只读工作流。未经明确授权不向 GitHub 写入。真实发布环境另核验默认分支目录、Release 附件、跨平台执行和工作流读权限，区分本地模拟、打包检查与目标系统运行。
 
+- 扩展仓 `sdk/market/publish.test.mjs` 验证整批双平台与目录回读、跨条目引用、缓存解除保护、并发重入和中断。任一新版未通过不得删除旧版。已上架重跑只读。
+- `sdk/market/github.test.mjs` 用内存 Git 历史和 HTTP 响应驱动真实适配器。验证机器人身份、第一父链版本、发行 ID 和修订、实际附件、仓库权限和分页，拒绝手工同名、不可变发行、第二页草稿、标签改指及同名重建。模拟两步丢响应并核对写序列，失败不补删。不向真实发行写入。
+
 ## 第三阶段　换源与在线切换
 
 - 同 ID 同版本按 A → B → A 换源。旧卸载确认在 B 和再次安装的 A 都应拒绝，缺仓库或实例、普通用户也不得登记。管理员使用当前确认可正常卸载。
