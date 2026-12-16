@@ -6,23 +6,22 @@ import { listPlugins } from './catalog'
 import { MarketPage } from './MarketPage'
 import type { Installed, MarketView, Source } from './marketApi'
 
-const fingerprint = 'b'.repeat(64)
-const pkg = { platform: 'linux-x64', asset: 'vote.zip', sha256: 'a'.repeat(64), publicKey: 'public-key', signature: 'signature' }
+const pkg = { platform: 'linux-x64', asset: 'vote.zip', sha256: 'a'.repeat(64) }
 const plugin = {
   id: 'vote', name: '匿名投票', tags: ['协作'], version: '1.10.0', description: '投票后独立计票',
   release: 'vote-v1.10.0', sdkVersion: '0.1.0', packages: [pkg],
 }
-const source: Source = { repositoryId: 7, repository: 'example/tools', fingerprint, name: '团队工具', description: '团队协作', plugins: [plugin] }
+const source: Source = { repositoryId: 7, repository: 'example/tools', name: '团队工具', description: '团队协作', plugins: [plugin] }
 const installed: Installed = {
   id: plugin.id, name: plugin.name, version: '1.9.0', tags: plugin.tags, repositoryId: source.repositoryId, repository: source.repository,
-  loaded: true, roomCount: 0, eventCount: 0, fingerprint,
+  loaded: true, roomCount: 0, eventCount: 0,
 }
 const view: MarketView = {
   platform: pkg.platform, sdkVersion: plugin.sdkVersion, canManage: true, sources: [source], installed: [], pending: [], issues: [], reservations: [], published: [],
 }
 const pending = {
   id: plugin.id, name: plugin.name, version: plugin.version, repositoryId: source.repositoryId, repository: source.repository,
-  fingerprint, operation: 'install' as const, ticket: '0b54fe08-1194-4aaf-b721-75e36c3c080b',
+  sha256: pkg.sha256, operation: 'install' as const, ticket: '0b54fe08-1194-4aaf-b721-75e36c3c080b',
 }
 
 function setup(replies: (MarketView | Source | Response)[], isAdmin = true) {
@@ -57,7 +56,7 @@ it.each([[false, true], [true, false]])('shows the default source read-only for 
   expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
-it('previews only on demand, pins the fingerprint and restores the entry after removal', async () => {
+it('previews only on demand, pins the repository ID and restores the entry after removal', async () => {
   const subscribed = { ...view, sources: [{ ...official, repository: official.repository.toLowerCase() }] }
   const { fetchMock } = setup([empty, empty, official, subscribed, subscribed, empty, empty])
   fireEvent.click(await screen.findByRole('tab', { name: '插件源 1' }))
@@ -69,15 +68,15 @@ it('previews only on demand, pins the fingerprint and restores the entry after r
   expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(fetchMock).toHaveBeenCalledWith('/api/market', expect.not.objectContaining({ method: 'POST' }))
   fireEvent.click(preview)
-  expect(await screen.findByRole('dialog')).toHaveTextContent(fingerprint)
+  expect(await screen.findByRole("dialog")).toHaveTextContent(String(official.repositoryId))
   expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/market/preview', expect.objectContaining({
     body: JSON.stringify({ repository: officialUrl }),
   }))
   expect(fetchMock).toHaveBeenCalledTimes(3)
-  fireEvent.click(screen.getByRole('button', { name: '确认指纹并订阅' }))
+  fireEvent.click(screen.getByRole('button', { name: '确认仓库并订阅' }))
   expect(await screen.findByRole('button', { name: /安\s*装/ })).toBeVisible()
   expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/market/subscribe', expect.objectContaining({
-    body: JSON.stringify({ repository: official.repository, repositoryId: official.repositoryId, fingerprint }),
+    body: JSON.stringify({ repository: official.repository, repositoryId: official.repositoryId }),
   }))
   fireEvent.click(screen.getByRole('tab', { name: '插件源 1' }))
   expect(screen.getAllByRole('article')).toHaveLength(1)
@@ -115,22 +114,22 @@ it('previews a repository, subscribes, stages only the confirmed digest, then ca
   expect(await screen.findByText(source.description)).toBeInTheDocument()
   expect(screen.getByRole('dialog')).toHaveTextContent('SDK 0.1.0 · linux-x64')
   expect(screen.getByRole('dialog')).toHaveTextContent('标签 · 协作')
-  expect(screen.getByRole('dialog')).toHaveTextContent(fingerprint)
-  expect(screen.getByRole('dialog')).toHaveTextContent('独立的可信渠道')
+  expect(screen.getByRole('dialog')).toHaveTextContent(String(source.repositoryId))
+  expect(screen.getByRole('dialog')).toHaveTextContent('仓库易主')
   expect(fetchMock).toHaveBeenCalledTimes(2)
-  fireEvent.click(await screen.findByRole('button', { name: '确认指纹并订阅' }))
+  fireEvent.click(await screen.findByRole('button', { name: '确认仓库并订阅' }))
   expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/market/subscribe', expect.objectContaining({
-    method: 'POST', body: JSON.stringify({ repository: source.repository, repositoryId: source.repositoryId, fingerprint }),
+    method: 'POST', body: JSON.stringify({ repository: source.repository, repositoryId: source.repositoryId }),
   }))
   fireEvent.click(await screen.findByRole('button', { name: /安\s*装/ }))
   expect(screen.getByText(/第三方服务端代码/)).toBeInTheDocument()
   expect(screen.getByText(pkg.sha256)).toBeInTheDocument()
-  expect(screen.getByRole('dialog')).toHaveTextContent(fingerprint)
+  expect(screen.getByRole('dialog')).toHaveTextContent(String(source.repositoryId))
   expect(fetchMock).toHaveBeenCalledTimes(3)
   fireEvent.click(screen.getByRole('button', { name: '信任并安装' }))
   expect(await screen.findByText('可立即应用，或等待圆桌服务重启。')).toBeInTheDocument()
   expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/market/stage', expect.objectContaining({
-    method: 'POST', body: JSON.stringify({ id: 'vote', version: plugin.version, sha256: pkg.sha256, repositoryId: 7, fingerprint }),
+    method: 'POST', body: JSON.stringify({ id: 'vote', version: plugin.version, sha256: pkg.sha256, repositoryId: 7 }),
   }))
   fireEvent.click(screen.getByRole('button', { name: /撤\s*销/ }))
   expect(await screen.findByText('已撤销待执行的操作。')).toBeInTheDocument()
@@ -154,9 +153,19 @@ it('lets a viewer search and inspect subscribed sources without any write action
   const dialog = within(screen.getByRole('dialog'))
   expect(dialog.getByText('插件源详情')).toBeInTheDocument()
   expect(dialog.queryByText('上一步')).not.toBeInTheDocument()
-  expect(dialog.getByText(fingerprint)).toBeInTheDocument()
-  expect(dialog.queryByText('确认指纹并订阅')).not.toBeInTheDocument()
+  expect(dialog.getByText(String(source.repositoryId))).toBeInTheDocument()
+  expect(dialog.queryByText('确认仓库并订阅')).not.toBeInTheDocument()
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+it('binds uninstall to the displayed repository and installation', async () => {
+  const instance = '737cb6ea-5415-46ee-9410-9a9c2801b79c'
+  const { fetchMock } = setup([{ ...view, installed: [{ ...installed, instance }] }, view, view])
+  fireEvent.click(await screen.findByRole('button', { name: /卸\s*载/ }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '确认卸载' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/market/uninstall', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ id: 'vote', version: '1.9.0', repositoryId: 7, instance }),
+  })))
 })
 
 it('shows impact on upgrades and disables uninstall while rooms or events reference the plugin', async () => {
@@ -185,11 +194,10 @@ it('closes confirmations on loss of admin permission', async () => {
 })
 
 it('never offers cross-repository takeover, wrong binaries or older versions', () => {
-  const reserved = { id: plugin.id, repositoryId: 8, repository: 'other/repo' }
+  const reserved = { id: plugin.id, repositoryId: 8, repository: 'other/repo', version: '1.0.0' }
   for (const changed of [
     { reservations: [reserved] }, { platform: 'osx-arm64' }, { sdkVersion: '0.5.0' }, { pending: [pending] },
     { installed: [{ ...installed, version: '2.0.0' }] }, { installed: [{ ...installed, repositoryId: null }] },
-    { installed: [{ ...installed, fingerprint: 'e'.repeat(64) }] },
   ]) expect(listPlugins({ ...view, ...changed })[0].offer).toBeUndefined()
 })
 
@@ -201,7 +209,7 @@ it('binds the hot update to the reviewed ticket and shows its actual result', as
   ])
   fireEvent.click(await screen.findByRole('button', { name: '立即应用' }))
   const dialog = screen.getByRole('dialog')
-  expect(dialog).toHaveTextContent(fingerprint)
+  expect(dialog).toHaveTextContent(String(source.repositoryId))
   expect(dialog).toHaveTextContent('3 个房间使用中')
   expect(dialog).toHaveTextContent('短暂中断')
   expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -240,7 +248,7 @@ it('requires explicit publishing, refreshes the chosen version, and withdraws on
   fireEvent.click(screen.getByRole('button', { name: '确认公开' }))
   expect(await screen.findByText('插件已在本站社区公开展示。')).toBeInTheDocument()
   expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/market/publish', expect.objectContaining({
-    method: 'POST', body: JSON.stringify({ repositoryId: post.repositoryId, id: post.id, version: post.version, fingerprint, reason: post.reason }),
+    method: 'POST', body: JSON.stringify({ repositoryId: post.repositoryId, id: post.id, version: post.version, reason: post.reason }),
   }))
   fireEvent.click(screen.getByRole('button', { name: '查看与发布' }))
   fireEvent.click(screen.getByRole('button', { name: '更新公开信息' }))

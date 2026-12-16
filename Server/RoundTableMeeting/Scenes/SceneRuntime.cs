@@ -39,10 +39,11 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         await Member(room,identity,false,ct);
         var state = await db.Set<RoomScene>().SingleOrDefaultAsync(r => r.MeetingId == room,ct);
         return new { id=state?.ExtensionId, generation=state?.Generation ?? Guid.Empty,
-            scenes=catalog.Entries.Values.Select(e=>new { id=e.Id,name=e.Name,version=e.Version,tags=e.Tags }) };
+            scenes=catalog.Entries.Values.Select(e=>new { id=e.Id,name=e.Name,version=catalog.Revision(e),selection=catalog.SelectionKey(e.Id),tags=e.Tags }) };
     }
-    internal async Task Select(Guid room, Guid user, string? id, CancellationToken ct)
+    internal async Task Select(Guid room, Guid user, string? id, CancellationToken ct, Guid? generation = null, string? selection = null)
     {
+        using var admission = catalog.Admission.TryEnter() ?? throw new BadHttpRequestException("场景切换中。",409);
         if (string.IsNullOrWhiteSpace(id)) throw new BadHttpRequestException("请选择可用场景。",400);
         if (!catalog.Entries.ContainsKey(id)) throw new BadHttpRequestException("场景不可用。",404);
         using var lease = await gate.AcquireExclusiveMutationAsync(room, Timeout.InfiniteTimeSpan, ct)
@@ -52,6 +53,10 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
         if (!await db.Meetings.AnyAsync(m => m.ID == room && m.CreatorUserId == user,ct))
             throw new BadHttpRequestException("只有房主可以切换场景。",403);
         var state = await db.Set<RoomScene>().AsTracking().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
+        if (catalog.SelectionKey(id) != (selection ?? id) ||
+            (generation.HasValue || catalog.Origins.ContainsKey(id) || state?.ExtensionId is string prior && catalog.Origins.ContainsKey(prior)) &&
+            generation != (state?.Generation ?? Guid.Empty))
+            throw new BadHttpRequestException("场景或来源已变化，请刷新。", 409);
         if (state?.ExtensionId == id) return;
         if (state == null) { state=new RoomScene {MeetingId=room}; db.Add(state); }
         var previous = state.ExtensionId;
@@ -87,7 +92,8 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
 
     internal async Task<object> AgentTools(Guid room, Guid member, CancellationToken ct)
     {
-        using var traffic = await catalog.Traffic.EnterAsync(ct);
+        using var admission = catalog.Admission.TryEnter() ?? throw new BadHttpRequestException("场景切换中。",409);
+        using var traffic = catalog.Traffic.TryEnter() ?? throw new BadHttpRequestException("场景切换中。",409);
         await Member(room,member,true,ct);
         var state=await db.Set<RoomScene>().SingleOrDefaultAsync(r=>r.MeetingId==room,ct);
         var tools=state?.ExtensionId is string id && catalog.Entries.TryGetValue(id,out var entry) ? ChatTools(entry.Extension, id).ToArray() : [];
@@ -106,7 +112,8 @@ internal sealed class SceneRuntime(RoundTableMeetingDbContext db, SceneCatalog c
 
     internal async Task<object> Invoke(Guid room, Guid identity, bool agent, string? id, Guid generation, string action, JsonElement input, CancellationToken ct, string? binding = null)
     {
-        using var traffic = agent ? await catalog.Traffic.EnterAsync(ct) : null;
+        using var admission = agent ? catalog.Admission.TryEnter() ?? throw new BadHttpRequestException("场景切换中。",409) : null;
+        using var traffic = agent ? catalog.Traffic.TryEnter() ?? throw new BadHttpRequestException("场景切换中。",409) : null;
         using var lease = agent ? null : await gate.AcquireSharedAsync(room, ct)
             ?? throw new BadHttpRequestException("房间不可用。", 404);
         var (extension, context, epoch, policyId) = await Resolve(room, identity, agent, id, generation, ct, MeetingScene.IsIndependentRead(action));

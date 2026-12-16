@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const usage = [
   'node sdk/market/cli.mjs init <工程目录> --id <标识> --name <名称>',
   'node sdk/market/cli.mjs keygen <仓库外的私钥文件.pem>',
-  'node sdk/market/cli.mjs pack <成品目录> --key <私钥文件.pem> --platform <平台> --output <发布目录> [--market-name <市场名>] [--description <插件简介>] [--release <标签>]',
+  'node sdk/market/cli.mjs pack <成品目录> --platform <平台> --output <发布目录> [--market-name <市场名>] [--description <插件简介>] [--release <标签>]',
   'node sdk/market/cli.mjs verify <发布目录> --id <标识>',
   'node sdk/market/cli.mjs verify-github <owner/repo> --id <标识>',
   'node sdk/market/cli.mjs publish <发布目录> --id <标识> --repo <owner/repo>',
@@ -25,7 +25,7 @@ function marketTool(...args) {
 
 function packMarket(input, values) {
   marketTool('pack', input, resolve(values.output), values.platform, values['market-name'] ?? '',
-    values.description ?? '', values.release ?? '', resolve(values.key))
+    values.description ?? '', values.release ?? '')
 }
 
 function publish(directory, { id, repo }) {
@@ -47,13 +47,13 @@ function main() {
   const [command, path, ...args] = process.argv.slice(2)
   if (command === '--help') return console.log(usage)
   const commands = new Map([
-    ['init', ['id', 'name']], ['keygen', []], ['pack', ['platform', 'output', 'key']],
+    ['init', ['id', 'name']], ['keygen', []], ['pack', ['platform', 'output']],
     ['verify', ['id']], ['verify-github', ['id']], ['publish', ['id', 'repo']],
   ])
   const required = commands.get(command)
   if (!required || !path || path.startsWith('-')) throw new Error(usage)
-  if (process.env.GITHUB_ACTIONS === 'true' && !['verify', 'verify-github'].includes(command))
-    throw new Error('GitHub Actions 仅用于校验已签名的产物。')
+  if (process.env.GITHUB_ACTIONS === 'true' && !['pack', 'verify', 'verify-github'].includes(command))
+    throw new Error('自动构建仅允许打包和校验。')
   const options = command === 'pack' ? [...required, 'market-name', 'description', 'release'] : required
   const { values } = parseArgs({ args, options: Object.fromEntries(options.map(key => [key, { type: 'string' }])) })
   if (required.some(key => !values[key]?.trim())) throw new Error(usage)

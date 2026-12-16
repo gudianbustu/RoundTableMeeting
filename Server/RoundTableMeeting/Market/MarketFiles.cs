@@ -28,7 +28,7 @@ internal sealed class MarketFiles(string extensionRoot, string marketRoot)
         finally { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
     }
 
-    internal void Apply(string id, string? zip, MarketPlugin? plugin)
+    internal void Apply(string id, string? zip, MarketPlugin? plugin, bool fresh = false)
     {
         CheckId(id);
         if ((zip is null) != (plugin is null) || (plugin is not null && plugin.Id != id))
@@ -49,7 +49,7 @@ internal sealed class MarketFiles(string extensionRoot, string marketRoot)
             {
                 Extract(zip, plugin!, incoming);
                 var source = installed ? live : Path.Combine(Retained(id), "original");
-                if (Directory.Exists(source)) CopyData(source, incoming);
+                if (!fresh && Directory.Exists(source)) CopyData(source, incoming);
             }
             else File.WriteAllText(Path.Combine(transaction, "uninstall"), "");
 

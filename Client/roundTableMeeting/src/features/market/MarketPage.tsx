@@ -13,10 +13,10 @@ const officialId = 1495963388
 const officialRepository = 'gudianbustu/RoundTableMeeting.Extensions'
 const officialUrl = 'https://github.com/' + officialRepository
 
-const actions = { install: '安装', update: '更新', uninstall: '卸载' }
+const actions = { replace: '换源', install: '安装', update: '更新', uninstall: '卸载' }
 const feedback = {
   subscribe: '已订阅插件源，可在「发现」中选择插件。', refresh: '已刷新插件源。', remove: '已取消订阅，已安装的插件将继续保留。',
-  stage: '安装包已通过签名校验并暂存。', uninstall: '已登记卸载计划。', cancel: '已撤销待执行的操作。', apply: '操作已生效。',
+  replace: '换源计划已暂存。', stage: '安装包已通过校验并暂存。', uninstall: '已登记卸载计划。', cancel: '已撤销待执行的操作。', apply: '操作已生效。',
   publish: '插件已在本站社区公开展示。', unpublish: '插件已停止公开展示。',
 }
 type Command = Parameters<typeof marketApi.apply>[1]
@@ -141,7 +141,7 @@ function Market({ admin }: { admin: boolean }) {
         <div>
           <strong>{actions[item.operation]} {item.name} · v{item.version}</strong>
           <div className="market-meta">{item.repository} · {item.id}</div>
-          <details className="market-key"><summary>签名公钥指纹</summary><code>{item.fingerprint}</code></details>
+          <span>仓库 ID {item.repositoryId}</span>
         </div>
         {manage && item.ticket && <div className="market-actions">
           <Button disabled={busy} type="primary" onClick={() => open({ kind: 'apply', plan: item })}>立即应用</Button>

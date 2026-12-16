@@ -6,7 +6,4 @@ namespace RoundTableMeeting.Market;
 /// <param name="Name">目录名称。</param>
 /// <param name="Description">目录简介。</param>
 /// <param name="Plugins">该仓库发布的插件。</param>
-internal sealed record MarketSource(long RepositoryId, string Repository, string Name, string Description, MarketPlugin[] Plugins)
-{
-    internal string Fingerprint => Plugins[0].Packages[0].Fingerprint;
-}
+internal sealed record MarketSource(long RepositoryId, string Repository, string Name, string Description, MarketPlugin[] Plugins);

@@ -32,11 +32,14 @@ internal sealed class SceneWebHub : Hub
     internal static string Group(Guid room, Guid generation, Guid user) => $"{room:D}/{generation:D}/{user:D}";
 
     internal static async Task DeliverAsync(RoundTableMeetingDbContext db, IHubContext<SceneWebHub> hub,
-        IHubContext<RoomDirectoryHub> directory, string extensionId, SceneWebEvent message, CancellationToken ct)
+        IHubContext<RoomDirectoryHub> directory, string extensionId, SceneWebEvent message, CancellationToken ct,
+        bool requireCurrentScene = false)
     {
         using var tx = await db.Database.BeginTransactionAsync(ct);
         if (message.Name == SceneMemberTask.EventName)
         {
+            if (requireCurrentScene && !await db.Set<RoomScene>().AnyAsync(s => s.MeetingId == message.Room &&
+                s.Generation == message.Generation && s.ExtensionId == extensionId, ct)) return;
             if (message.Recipients is not { Count: 1 } || message.Payload.ValueKind != JsonValueKind.Object ||
                 !message.Payload.TryGetProperty("taskId", out var id) || id.ValueKind != JsonValueKind.String ||
                 !id.TryGetGuid(out var taskId) || taskId == Guid.Empty ||

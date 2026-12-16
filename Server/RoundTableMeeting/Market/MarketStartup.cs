@@ -23,10 +23,14 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
     internal async Task ApplyNowAsync(Plan plan, CancellationToken ct)
     {
         var handled = new HashSet<string>(StringComparer.Ordinal);
+        using (await catalog.Admission.PauseAsync(ct))
         using (await catalog.Traffic.PauseAsync(ct))
         {
             var id = plan.Id;
             if (plan.Operation == "uninstall") await impact.RequireFreeAsync(id, ct);
+            if (plan.Operation == "replace" && (plan.Previous == null ||
+                plan.Impact != await impact.Replacement.InspectAsync(plan.Previous, ct)))
+                throw new InvalidDataException("影响已变化，请撤销计划并重新预览换源。");
             if (plan.Operation != "install" && catalog.Entries.TryRemove(id, out var previous))
                 previous.Extension.Dispose();
             try
@@ -37,6 +41,8 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
             }
             catch (Exception ex)
             {
+                if (plan.Operation == "replace" && catalog.Entries.TryRemove(id, out var isolated))
+                    isolated.Extension.Dispose();
                 state.Faulted = true;
                 logger.LogError(ex, "插件 {Id} 热切换恢复失败，请检查服务端文件后重启", id);
                 throw new InvalidDataException("切换未完成，已停止写入市场，请检查服务端日志。");
@@ -66,7 +72,11 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
         {
             if (!state.Faulted)
             {
+                await impact.Replacement.FinishAsync(state);
+                foreach (var binding in state.Current.Bindings)
+                    catalog.Origins[binding.Id] = MarketReplacement.Origin(binding);
                 state.Files.Recover(id => state.Current.Committed == id);
+                await impact.Replacement.AbortPreparedAsync(state);
                 if (state.Current.Committed != null) state.Save(state.Current with { Committed = null });
                 foreach (var plan in state.Current.Plans)
                     await ApplyAsync(plan, handled);
@@ -76,7 +86,19 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
         catch (Exception ex)
         {
             state.Faulted = true;
-            logger.LogError(ex, "恢复市场文件事务失败，禁止进一步写入");
+            if (impact.Replacement.RecoveringId is not string id)
+            {
+                logger.LogError(ex, "无法确定市场恢复对象，禁止继续启动");
+                throw;
+            }
+            // 已知提交对象时只隔离该实例。保留事务和票据，禁止覆盖未完成的整站市场快照。
+            handled.Add(id);
+            if (catalog.Entries.TryRemove(id, out var isolated)) isolated.Extension.Dispose();
+            catalog.Failures[id] = "换源恢复未完成，请核实聊天作业和备份后重启。";
+            foreach (var binding in state.Current.Bindings)
+                if (binding.Id != id) catalog.Origins[binding.Id] = MarketReplacement.Origin(binding);
+            catalog.Origins.TryRemove(id, out _);
+            logger.LogError(ex, "插件 {Id} 已隔离，市场暂停写入，其他场景继续运行", id);
         }
 
         // 未完成回滚的候选目录绝不能作为独立插件绕过校验。
@@ -105,9 +127,9 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
             if (!MarketManifest.IsId(id) || plugin.Id != id)
                 throw new InvalidDataException("安装计划中的插件标识无效。");
             var owner = snapshot.Bindings.SingleOrDefault(b => b.Id == id);
-            if (owner != null && (owner.RepositoryId != plan.RepositoryId || owner.Fingerprint != plan.Fingerprint))
+            if (owner != plan.Previous || (plan.Operation == "replace") != (owner != null && owner.RepositoryId != plan.RepositoryId))
                 throw new InvalidDataException("已安装插件的来源已改变。");
-            if (plan.Operation == "install")
+            if (plan.Operation == "install" || plan.Operation == "replace" && owner?.Installed != true)
             {
                 if (owner?.Installed == true || Directory.Exists(live) || catalog.Entries.ContainsKey(id))
                     throw new InvalidDataException("安装目录已被占用，未覆盖本地插件。");
@@ -120,6 +142,19 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
                 if (doc.RootElement.GetProperty("id").GetString() != id ||
                     doc.RootElement.GetProperty("version").GetString() != owner.Version)
                     throw new InvalidDataException("本地插件版本已改变，请重新确认操作。");
+            }
+            if (plan.Operation == "replace" && !plan.Drained && owner?.Installed == true)
+            {
+                catalog.LoadDirectory(live, managed: true);
+                try
+                {
+                    if (plan.Outbox != impact.Replacement.Outbox(owner))
+                        throw new InvalidDataException("原插件发件箱已变化，请重新安排换源。");
+                }
+                finally
+                {
+                    if (catalog.Entries.TryRemove(id, out var old)) old.Extension.Dispose();
+                }
             }
             if (uninstall)
             {
@@ -134,8 +169,8 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
                     throw new InvalidDataException("重启后的站点平台或 SDK 已改变，请重新选择版本。");
                 var package = plugin.Packages.Single(p => p.Platform == Platform);
                 package.Verify(plugin);
-                if (package.Fingerprint != plan.Fingerprint || package.Sha256 != plan.Sha256)
-                    throw new InvalidDataException("签名与已确认的发布者或安装包不一致。");
+                if (package.Sha256 != plan.Sha256)
+                    throw new InvalidDataException("安装包与已确认的摘要不一致。");
                 var zip = state.Package(plan.Ticket);
                 await using (var file = File.OpenRead(zip))
                 {
@@ -143,19 +178,37 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
                     if (!Convert.ToHexStringLower(hash).Equals(plan.Sha256, StringComparison.Ordinal))
                         throw new InvalidDataException("暂存安装包的 SHA-256 校验失败。");
                 }
-                state.Files.Apply(id, zip, plugin);
+                if (plan.Operation == "replace") await impact.Replacement.PrepareAsync(plan);
+                state.Files.Apply(id, zip, plugin, fresh: owner == null || plan.Operation == "replace");
                 applied = true;
-                File.WriteAllText(Path.Combine(live, ".market-managed"), plan.Sha256);
+                using (var marker = File.Create(Path.Combine(live, ".market-managed")))
+                {
+                    marker.Write(System.Text.Encoding.ASCII.GetBytes(plan.Sha256));
+                    marker.Flush(true);
+                }
                 catalog.LoadDirectory(live, managed: true);
                 if (!catalog.Entries.ContainsKey(id)) throw new InvalidDataException(catalog.Failures[id]);
                 handled.Add(id);
             }
-            var binding = new Binding(id, plan.RepositoryId, plan.Repository, plugin.Name, plugin.Version, plan.Sha256, plan.Fingerprint, !uninstall);
-            state.Save(next with { Bindings = [.. next.Bindings.Where(b => b.Id != id), binding], Committed = id });
+            var binding = new Binding(id, plan.RepositoryId, plan.Repository, plugin.Name, plugin.Version, plan.Sha256, plan.Instance, !uninstall);
+            next = next with { Bindings = [.. next.Bindings.Where(b => b.Id != id), binding], Committed = id };
+            if (plan.Operation == "replace")
+            {
+                await impact.Replacement.CommitAsync(plan, next);
+                await impact.Replacement.FinishAsync(state);
+                return;
+            }
+            state.Save(next);
+            catalog.Origins[id] = MarketReplacement.Origin(binding);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "扩展 {Id} 的 {Operation} 计划执行失败", id, plan.Operation);
+            if (plan.Operation == "replace" && applied)
+            {
+                db.ChangeTracker.Clear();
+                if (await impact.Replacement.FinishAsync(state)) return;
+            }
             if (applied)
             {
                 if (catalog.Entries.TryRemove(id, out var entry)) entry.Extension.Dispose();
@@ -164,7 +217,9 @@ internal sealed class MarketStartup(MarketState state, SceneCatalog catalog, Mar
                 catalog.Failures.TryRemove(id, out _);
             }
             var reason = ex is InvalidDataException ? ex.Message : "执行安装计划失败，请检查文件权限、暂存包及服务端日志。";
-            state.Save(next with { Issues = [.. next.Issues, new(id, reason)] });
+
+            state.Save(snapshot with { Plans = next.Plans, Issues = [.. next.Issues, new(id, reason)] });
+            if (plan.Operation == "replace") await impact.Replacement.ClearPreparationAsync();
             return;
         }
 

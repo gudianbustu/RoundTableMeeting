@@ -6,7 +6,7 @@ namespace RoundTableMeeting.Market;
 internal static class MarketEndpoints
 {
     internal sealed record Command(string? Repository, long? RepositoryId, string? Id, string? Version, string? Sha256,
-        string? Fingerprint, Guid? Ticket, string? Reason);
+        string? Impact, Guid? Ticket, string? Reason, Guid? Instance);
 
     internal static void AddMarket(this IServiceCollection services)
     {
@@ -26,7 +26,7 @@ internal static class MarketEndpoints
         group.MapGet("", (MarketService market, CancellationToken ct) => market.ViewAsync(ct))
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true));
         CommunityDirectory.MapRoutes(app);
-        foreach (var operation in new[] { "preview", "subscribe", "refresh", "remove", "stage", "uninstall", "cancel", "apply", "publish", "unpublish" })
+        foreach (var operation in new[] { "preview", "subscribe", "refresh", "remove", "stage", "replace", "uninstall", "cancel", "apply", "publish", "unpublish" })
         {
             group.MapPost("/" + operation, async (MarketService market, Command command, CancellationToken ct) =>
             {

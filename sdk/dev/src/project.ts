@@ -153,7 +153,7 @@ export async function verifyRelease(directory: string, id: string) {
 
 // 仅供作者本地 CLI 使用，不在 MCP 或工作台注册密钥操作。
 function localOnly() {
-  if (process.env.GITHUB_ACTIONS === 'true') throw new Error('GitHub Actions 仅用于校验已签名的产物。')
+  if (process.env.GITHUB_ACTIONS === 'true') throw new Error('密钥生成只允许在作者本地执行。')
 }
 
 export async function generateKey(keyFile: string) {
@@ -162,16 +162,13 @@ export async function generateKey(keyFile: string) {
   return { fingerprint: createSigningKey(resolve(keyFile)) as string }
 }
 
-export async function packageRelease(root: string, platform: string, output: string, keyFile: string,
+export async function packageRelease(root: string, platform: string, output: string,
   marketName = '', description = '') {
-  localOnly()
   checkDirectory(output)
   checkPlatform(platform)
-  const key = resolve(keyFile)
   const dist = join(root, 'dist')
-  if (contains(root, key) || contains(output, key)) throw new Error('签名私钥需要保存在工程与发布目录之外。')
   if (contains(output, root) || contains(dist, output)) throw new Error('发布目录不得覆盖工程或位于 dist 目录下。')
   const { id, directory } = await validateProject(root, platform)
-  await run('dotnet', [pack, 'pack', directory, output, platform, marketName, description, '', key], assets, key)
+  await run('dotnet', [pack, 'pack', directory, output, platform, marketName, description, ''], assets)
   return verifyRelease(output, id)
 }

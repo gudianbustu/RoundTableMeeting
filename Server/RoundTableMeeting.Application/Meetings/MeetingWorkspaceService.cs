@@ -32,6 +32,8 @@ public sealed class MeetingWorkspaceService(
     /// <inheritdoc/>
     public async Task<MeetingOperationResult<CreateMeetingResultDto>> CreateAsync(CreateMeetingRequest request, CancellationToken cancellationToken = default)
     {
+        using var creation = initialScene.TryEnterCreation();
+        if (creation == null) return Invalid<CreateMeetingResultDto>("sceneId");
         if (!TryUser(out var userId)) return new(MeetingOperationStatus.Unauthenticated);
         if (request.CreationRequestId == Guid.Empty) return Invalid<CreateMeetingResultDto>("creationRequestId");
         var account = await users.FindByIdAsync(userId, cancellationToken);

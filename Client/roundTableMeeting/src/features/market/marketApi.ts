@@ -1,42 +1,42 @@
 import { notifyUnauthorized } from '@/api/client/authenticationEvents'
 
-export type Package = { platform: string; asset: string; sha256: string; publicKey: string; signature: string }
+export type Package = { platform: string; asset: string; sha256: string }
 export type Plugin = {
   id: string; name: string; description: string; tags: string[]; version: string
   sdkVersion: string; release: string; packages: Package[]
 }
 export type Source = {
-  repositoryId: number; repository: string; fingerprint: string; name: string; description: string; plugins: Plugin[]
+  repositoryId: number; repository: string; name: string; description: string; plugins: Plugin[]
 }
 export type Installed = {
   id: string; name: string; version: string; tags: string[]
-  repositoryId: number | null; repository: string | null; fingerprint: string | null
+  repositoryId: number | null; repository: string | null; instance?: string | null
   roomCount: number; eventCount: number; loaded: boolean
 }
 export type Plan = {
-  id: string; name: string; version: string; repositoryId: number; repository: string; operation: 'install' | 'update' | 'uninstall'
-  fingerprint: string; ticket: string | null
+  id: string; name: string; version: string; repositoryId: number; repository: string; operation: 'replace' | 'install' | 'update' | 'uninstall'
+  sha256: string; ticket: string | null
 }
 export type Publication = { repositoryId: number; id: string; version: string; reason: string }
 export type Review = { nickname: string; recommended: boolean; comment: string; mine: boolean }
 export type CommunityItem = Pick<Plugin, 'id' | 'name' | 'description' | 'tags' | 'version'> &
-  Pick<Source, 'repositoryId' | 'repository' | 'fingerprint'> & { featured: boolean; reason: string; reviews: Review[] }
+  Pick<Source, 'repositoryId' | 'repository'> & { featured: boolean; reason: string; reviews: Review[] }
 export type Community = { signedIn: boolean; canManage: boolean; items: CommunityItem[] }
 export type MarketView = {
   platform: string; sdkVersion: string; canManage: boolean
   sources: Source[]; installed: Installed[]; pending: Plan[]
   published: Publication[]
-  reservations: { id: string; repositoryId: number; repository: string }[]
+  reservations: { id: string; repositoryId: number; repository: string; version: string; impact?: string }[]
   issues: { id: string; message: string }[]
 }
 
 type Command =
-  | { action: 'subscribe'; repository: string; repositoryId: number; fingerprint: string }
+  | { action: 'subscribe'; repository: string; repositoryId: number }
   | { action: 'refresh' | 'remove'; repositoryId: number }
-  | { action: 'stage'; id: string; repositoryId: number; version: string; sha256: string; fingerprint: string }
-  | { action: 'uninstall'; id: string; version: string }
+  | { action: 'stage' | 'replace'; impact?: string; id: string; repositoryId: number; version: string; sha256: string }
+  | { action: 'uninstall'; id: string; version: string; repositoryId: number; instance: string }
   | { action: 'apply' | 'cancel'; id: string; ticket: string }
-  | ({ action: 'publish'; fingerprint: string } & Publication)
+  | ({ action: 'publish' } & Publication)
   | { action: 'unpublish'; repositoryId: number; id: string }
 
 type ReviewCommand = { repositoryId: number; id: string } & (

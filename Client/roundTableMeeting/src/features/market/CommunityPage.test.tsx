@@ -6,7 +6,7 @@ import { CommunityPage } from './CommunityPage'
 import type { Community, CommunityItem, Review } from './marketApi'
 
 const item: CommunityItem = {
-  id: 'poll', repositoryId: 15, repository: 'sample/poll', name: '匿名投票', fingerprint: 'a'.repeat(64),
+  id: 'poll', repositoryId: 15, repository: 'sample/poll', name: '匿名投票',
   description: '收集决策意见', version: '1.0.0', tags: ['办公'], featured: false, reason: '', reviews: [],
 }
 const review: Review = { nickname: '小张', recommended: true, comment: '很好上手', mine: true }

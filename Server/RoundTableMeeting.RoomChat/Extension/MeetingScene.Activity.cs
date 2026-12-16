@@ -30,7 +30,7 @@ public sealed partial class MeetingScene
         if (taskId.HasValue && task == null) throw new ArgumentException("当前成员没有此待办。");
         var id = task?.MessageId ?? messageId;
         if (task == null && db.Set<MeetingDispatch>().Any(d => d.Room == context.Room &&
-            d.Generation == context.Generation && d.MessageId == id && d.RoutingJson != null))
+            d.Generation == context.Generation && d.MessageId == id && d.RoutingJson != null && !d.HandedOff))
             throw new ArgumentException("此消息正在投递，请稍后重试。");
         var message = Visible(db, context).SingleOrDefault(m => m.ID == id);
         if (message?.AuthorParticipantId is not Guid author || author == context.Actor)

@@ -10,7 +10,7 @@ import { currentPlatform } from '../dist/native.js'
 import { installRelease } from './distribution.mjs'
 
 // 仅用打包后安装的入口驱动开发工具。MCP 客户端属于测试进程。
-test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t => {
+test('独立 npm 安装、stdio、真实房间、重载与无签名打包', async t => {
   const work = mkdtempSync(join(tmpdir(), 'roundtable npm-'))
   const client = new Client({ name: 'roundtable-dev-smoke', version: '1' })
   t.after(async () => {
@@ -115,11 +115,9 @@ test('独立 npm 安装、stdio、真实房间、重载与本地签名', async t
   const snapshot = await run('dev_snapshot')
   assert.equal(snapshot.roomId, room.roomId)
   assert.equal(snapshot.sceneGeneration, room.sceneGeneration)
-  const key = join(work, 'author.pem')
-  const { fingerprint } = cli('keygen', key)
-  cli('pack', project, '--key', key, '--output', 'release', '--market-name', '测试源')
+  cli('pack', project, '--output', 'release', '--market-name', '测试源')
   const {report} = await run('dev_verify', {directory:'release', id})
-  assert.ok(report.includes(fingerprint))
+  assert.match(report, /SHA-256 [a-f0-9]{64}/)
   assert.ok(!report.includes('PRIVATE KEY'))
   await run('dev_reset', {confirm:false}, true)
   await run('dev_reset', {confirm:true})

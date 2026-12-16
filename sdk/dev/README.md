@@ -39,16 +39,15 @@ npx roundtable-dev start hello
 
 ## 本地发行
 
-先在工程与 Git 仓库之外创建私钥并妥善保管。keygen 只在初次创建时执行。以下命令使用示例路径，签名私钥不应加入版本控制。pack 签署已构建成品，生成同平台 ZIP 和 roundtable-market.json，不会上传。
+pack 使用已构建成品生成当前平台 ZIP 和 roundtable-market.json，无需密钥，不会上传。
 
 ```sh
 npx roundtable-dev check hello
-npx roundtable-dev keygen ../author.pem
-npx roundtable-dev pack hello --key ../author.pem --output release --market-name 我的场景
+npx roundtable-dev pack hello --output release --market-name 我的场景
 npx roundtable-dev verify release --id hello
 ```
 
-作者将 ZIP 上传到目录中对应的同仓库 GitHub Release，再审阅并更新默认分支根目录的 roundtable-market.json。请通过独立渠道向管理员提供公钥指纹。
+作者将 ZIP 上传到目录中对应的同仓库 GitHub Release，再审阅并更新默认分支根目录的 roundtable-market.json。管理员须核对 GitHub 数值仓库 ID、版本、平台和附件 SHA-256。
 
 ## 许可
 

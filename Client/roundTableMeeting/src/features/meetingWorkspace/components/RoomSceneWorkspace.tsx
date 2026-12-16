@@ -19,7 +19,7 @@ import { getMeetingInvitation } from '../api/getMeetingInvitation'
 import { getMeetingDetails } from '../api/getMeetingDetails'
 import type { MeetingDetails } from '../types/meetingWorkspace'
 
-type Status = { id: string | null; generation: string; scenes: { id: string; name: string; version: string }[] }
+type Status = { id: string | null; generation: string; scenes: { id: string; name: string; version: string; selection?: string }[] }
 const documentSource = createSceneDocument()
 
 function SceneFrame({ base, id, generation, sceneVersion, context, frameRef, onLeaveMeeting }: { onLeaveMeeting: () => void; frameRef: RefObject<HTMLIFrameElement | null>; base: string; id: string; generation: string; sceneVersion: string; context: SceneContext }) {
@@ -34,7 +34,7 @@ function SceneFrame({ base, id, generation, sceneVersion, context, frameRef, onL
   const [percent, setPercent] = useState<number>()
   const [error, setError] = useState('')
   const storagePrefix = account.status === 'authenticated'
-    ? 'roundtable.scene.' + JSON.stringify([account.user.userId, id]) + ':' : undefined
+    ? 'roundtable.scene.' + JSON.stringify([account.user.userId, id, ...sceneVersion.split('@').slice(1)]) + ':' : undefined
   const port = useRef<MessagePort | null>(null)
   const storageChannel = useRef<BroadcastChannel | null>(null)
   useEffect(() => {
@@ -274,7 +274,7 @@ export function RoomSceneWorkspace({ meeting, selectorSlot, onLeaveMeeting }: { 
   const select = async (id: string) => {
     setSaving(true)
     try {
-      await request(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+      await request(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, generation: status?.generation, selection: status?.scenes.find(scene => scene.id === id)?.selection }) })
       window.dispatchEvent(new CustomEvent('roundtable:room-scene-changed', {detail: meeting.meetingId}))
     } catch (e) { setError(String(e)) }
     finally { setSaving(false) }

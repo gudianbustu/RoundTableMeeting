@@ -13,14 +13,14 @@ const usage = `圆桌插件开发工具
   roundtable-dev build | validate | check [工程] [--platform <RID>]
   roundtable-dev start [工程]
   roundtable-dev keygen <仓库外的新私钥文件>
-  roundtable-dev pack [工程] --key <私钥文件> --output <发行目录> [--platform <RID>] [--market-name <目录名称>] [--description <插件简介>]
+  roundtable-dev pack [工程] --output <发行目录> [--platform <RID>] [--market-name <目录名称>] [--description <插件简介>]
   roundtable-dev verify <发行目录> --id <标识>
-工程路径相对工作区。start 会执行工程并保持运行，Ctrl+C 清理本次测试数据。请仅在可信工程中运行。签名操作只在本地 CLI 提供。`
+工程路径相对工作区。start 会执行工程并保持运行，Ctrl+C 清理本次测试数据。请仅在可信工程中运行。打包无需私钥。`
 
 async function runDevCli() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     workspace: {type:'string'}, id: {type:'string'}, name: {type:'string'}, platform: {type:'string'},
-    key: {type:'string'}, output: {type:'string'}, 'market-name': {type:'string'}, description: {type:'string'},
+    output: {type:'string'}, 'market-name': {type:'string'}, description: {type:'string'},
     help: {type:'boolean', short:'h'},
   } })
   const [command, arg] = positionals
@@ -55,7 +55,7 @@ async function runDevCli() {
   switch (command) {
     case 'keygen': output(await generateKey(resolve(required(arg)))); return
     case 'pack': output(await packageRelease(resolve(workspace, project), platform ?? (await environment()).platform,
-      resolve(required(values.output)), resolve(required(values.key)), values['market-name'], values.description)); return
+      resolve(required(values.output)), values['market-name'], values.description)); return
     case 'verify': output(await verifyRelease(resolve(required(arg)), required(values.id))); return
     case 'doctor': output(await session.execute('dev_diagnose', {})); return
     case 'guide': output(await session.execute('dev_get_guide', {})); return

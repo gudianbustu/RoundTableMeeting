@@ -1,6 +1,6 @@
 import type { Installed, MarketView, Package, Plugin, Source } from './marketApi'
 
-export type Offer = { source: Source; plugin: Plugin; asset: Package; installed?: Installed }
+export type Offer = { source: Source; plugin: Plugin; asset: Package; installed?: Installed; previous?: MarketView['reservations'][number] }
 export type Listing = {
   id: string; name: string; version: string; tags: string[]
   source?: Source; plugin?: Plugin; installed?: Installed
@@ -31,16 +31,17 @@ export function listPlugins(view: MarketView, preview?: Source) {
       entries.push(item)
       if ((owner && owner.repositoryId !== source.repositoryId) || (plan && plan.repositoryId !== source.repositoryId)) {
         item.warning = 'ID 冲突 · 已归属' + (owner?.repository || plan?.repository || '本地插件')
+        const previous = reservations.get(id)
+        const asset = plugin.packages.find(file => file.platform === view.platform)
+        if (!preview && !plan && previous?.impact && previous.repositoryId !== source.repositoryId &&
+          asset && plugin.sdkVersion === view.sdkVersion && (!current || current.loaded))
+          item.offer = { source, plugin, asset, installed: current, previous }
         continue
       }
       listed.add(id)
       item.installed = current
       if (current) item.tags = current.tags
       item.pending = plan
-      if (current && current.fingerprint !== source.fingerprint) {
-        item.warning = '签名公钥与已安装版本不一致'
-        continue
-      }
       if (plan || (current && (!current.loaded || !newer(plugin.version, current.version)))) continue
       const asset = plugin.packages.find(file => file.platform === view.platform)
       if (plugin.sdkVersion !== view.sdkVersion) item.warning = '需要 SDK ' + plugin.sdkVersion

@@ -46,20 +46,15 @@ export function MarketDialog({ dialog, view, manage, open, busy, error, close, b
         const canPublish = manage && dialog.kind === 'details'
         const withdrawn = publications.filter(item => !source.plugins.some(plugin => plugin.id === item.id))
         return {
-          title: dialog.kind === 'details' ? '插件源详情' : '预览插件源', ok: subscribed ? '已订阅' : '确认指纹并订阅', disabled: !!subscribed,
-          submit: () => apply({ action: 'subscribe', repository: source.repository, repositoryId: source.repositoryId, fingerprint: source.fingerprint }),
+          title: dialog.kind === 'details' ? '插件源详情' : '预览插件源', ok: subscribed ? '已订阅' : '确认仓库并订阅', disabled: !!subscribed,
+          submit: () => apply({ action: 'subscribe', repository: source.repository, repositoryId: source.repositoryId }),
           body: <>
             <strong>{source.name}</strong>
             <p><GithubOutlined /> {source.repository}</p>
             <p>{source.description}</p>
-            <div>
-              <div className="market-meta">签名公钥指纹 · SHA-256</div>
-              <code>{source.fingerprint}</code>
-            </div>
-            {subscribed && subscribed.fingerprint !== source.fingerprint
-              ? <Alert type="error" showIcon title="此仓库的签名公钥与已订阅的公钥不一致" />
-              : !subscribed && <Alert type="warning" showIcon title="首次订阅前请核对公钥指纹"
-                description="请通过独立的可信渠道向发布者核对完整指纹。订阅后，本站只接受该公钥签名的安装包。" />}
+            <p>GitHub 仓库 ID <code>{source.repositoryId}</code></p>
+            {!subscribed && <Alert type="warning" showIcon title="请核对仓库身份"
+              description="订阅表示信任此仓库的发布权限。仓库易主或被入侵时，目录和安装包可能同时变化。" />}
             {!source.plugins.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此来源尚未发布插件" />}
             {listPlugins(view, source).map(item => {
               const plugin = item.plugin!
@@ -94,13 +89,13 @@ export function MarketDialog({ dialog, view, manage, open, busy, error, close, b
           title: (published ? '更新公开信息' : '发布到社区') + ' · ' + plugin.name, ok: published ? '确认更新' : '确认公开',
           submit: () => apply({
             action: 'publish', repositoryId: source.repositoryId, id: plugin.id, version: plugin.version,
-            fingerprint: source.fingerprint, reason: reason.trim(),
+            reason: reason.trim(),
           }),
           body: <>
             <p>{source.repository} · {plugin.id} · {published && 'v' + published.version + ' → '}v{plugin.version}</p>
             <p>{plugin.description}</p>
             <Alert type="info" showIcon title="所有访客均可查看"
-              description="社区将展示当前版本的插件介绍、代码仓库和公钥指纹。后续刷新插件源不会自动更新公开信息。" />
+              description="社区将展示当前版本的插件介绍、代码仓库和仓库 ID。后续刷新插件源不会自动更新公开信息。" />
             <label htmlFor="market-recommendation">站点推荐理由（选填）</label>
             <Input.TextArea id="market-recommendation" rows={3} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
             <p>填写理由后标为站点推荐，留空则仅公开展示。不影响本站安装状态。</p>
@@ -119,42 +114,52 @@ export function MarketDialog({ dialog, view, manage, open, busy, error, close, b
           submit: () => apply({ action: 'remove', repositoryId: dialog.source.repositoryId }),
           body: <p>取消订阅 {dialog.source.repository} 后，本站社区将停止展示此来源的插件。已安装的插件和数据会保留，本站将无法获取此来源的更新。</p>,
         }
-      case 'uninstall':
+      case 'uninstall': {
+        const { id, version, repositoryId, instance } = dialog.plugin
         return {
+          disabled: !repositoryId || !instance,
           title: '卸载「' + dialog.plugin.name + '」', ok: '确认卸载', danger: true,
-          submit: () => apply({ action: 'uninstall', id: dialog.plugin.id, version: dialog.plugin.version }),
+          submit: () => {
+            if (repositoryId && instance) return apply({ action: 'uninstall', id, version, repositoryId, instance })
+          },
           body: <>
-            <p>{dialog.plugin.repository} · {dialog.plugin.id} · v{dialog.plugin.version}</p>
+            <p>{dialog.plugin.repository} · 仓库 ID {repositoryId} · {id} · v{version}</p>
             <p>卸载生效后，所有房间都将无法选择此插件。业务数据和插件来源会保留。</p>
           </>,
         }
+      }
       case 'apply': {
         const { plan } = dialog
         const current = view.installed.find(item => item.id === plan.id)
-        const operation = { install: '安装', update: '更新', uninstall: '卸载' }[plan.operation]
+        const operation = { replace: '换源', install: '安装', update: '更新', uninstall: '卸载' }[plan.operation]
         return {
-          title: '立即' + operation + '「' + plan.name + '」', ok: '确认应用', danger: plan.operation === 'uninstall',
+          title: '立即' + operation + '「' + plan.name + '」', ok: '确认应用', danger: plan.operation === 'uninstall' || plan.operation === 'replace',
           submit: () => apply({ action: 'apply', id: plan.id, ticket: plan.ticket }),
           body: <>
             <dl>
               <dt>发布仓库</dt><dd>{plan.repository}</dd>
               <dt>插件</dt><dd>{plan.id} · v{plan.version}</dd>
-              <dt>公钥指纹</dt><dd><code>{plan.fingerprint}</code></dd>
+              <dt>目标仓库 ID</dt><dd>{plan.repositoryId}</dd>
               {current && <><dt>当前影响</dt><dd>{current.roomCount} 个房间使用中，{current.eventCount} 条事件待交付。</dd></>}
+              {plan.operation === 'replace' && current &&
+                <><dt>原仓库</dt><dd>{current.repository} · {current.repositoryId} · v{current.version}</dd></>}
+              {plan.sha256 && <><dt>SHA-256</dt><dd><code>{plan.sha256}</code></dd></>}
             </dl>
             <Alert type="warning" showIcon title="无需重启圆桌服务"
-              description="正在使用此插件的场景可能短暂中断，会议会保留。应用失败时将尝试恢复至操作前的状态。" />
+              description={plan.operation === 'replace'
+                ? '换源会清空使用旧插件的场景并撤销旧待办，隔离数据与授权。保留聊天，房主需重新选择场景。'
+                : '正在使用此插件的场景可能短暂中断，会议会保留。应用失败时将尝试恢复至操作前的状态。'} />
           </>,
         }
       }
       case 'stage': {
-        const { source, plugin, asset, installed } = dialog.offer
-        const action = installed ? '更新' : '安装'
+        const { source, plugin, asset, installed, previous } = dialog.offer
+        const action = previous ? '换源' : installed ? '更新' : '安装'
         return {
           title: action + '「' + plugin.name + '」', ok: '信任并' + action,
           submit: () => apply({
-            action: 'stage', id: plugin.id, version: plugin.version, sha256: asset.sha256,
-            repositoryId: source.repositoryId, fingerprint: source.fingerprint,
+            action: previous ? 'replace' : 'stage', id: plugin.id, version: plugin.version, sha256: asset.sha256,
+            repositoryId: source.repositoryId, impact: previous?.impact,
           }),
           body: <>
             <dl>
@@ -163,13 +168,16 @@ export function MarketDialog({ dialog, view, manage, open, busy, error, close, b
               <dt>版本</dt><dd>{installed && 'v' + installed.version + ' → '}v{plugin.version}</dd>
               <dt>发布标签</dt><dd>{plugin.release}</dd>
               <dt>安装包</dt><dd>{asset.asset} · {asset.platform} · SDK {plugin.sdkVersion}</dd>
-              <dt>公钥指纹</dt><dd><code>{source.fingerprint}</code></dd>
+              <dt>目标仓库 ID</dt><dd>{source.repositoryId}</dd>
+              {previous && <><dt>原仓库</dt><dd>{previous.repository} · {previous.repositoryId} · v{previous.version}</dd></>}
               <dt>包 SHA-256</dt><dd><code>{asset.sha256}</code></dd>
               <dt>影响范围</dt><dd>{installed ? '正在使用的房间 ' + installed.roomCount + ' 个，待交付事件 ' + installed.eventCount + ' 条。' : '全站可用，不会自动切换当前房间。'}</dd>
             </dl>
+            {previous && <Alert type="error" showIcon title="换源按全新安装处理"
+              description="生效时清空仍在使用原插件的场景并撤销旧待办。保留聊天，隔离旧数据和授权，房主须重新选择场景。" />}
             <Alert type="warning" showIcon title="此插件包含第三方服务端代码"
-              description="插件在独立进程中以圆桌服务的系统账号运行。签名无法保证代码安全，请通过可信渠道核对指纹，仅在信任发布者时继续。" />
-            <p>确认后将下载并校验安装包。验签通过后可立即应用，也可等圆桌服务重启后生效。</p>
+              description="插件以圆桌服务的系统账号运行。摘要只能核对字节，不能保证代码安全。请确认信任此仓库。" />
+            <p>通过校验后可立即应用，也可等圆桌服务重启后生效。</p>
           </>,
         }
       }

@@ -33,10 +33,10 @@ internal sealed class CommunityDirectory(MarketState state, RoundTableMeetingDbC
         if (publish)
         {
             var plugin = source.Plugins.SingleOrDefault(p => p.Id == input.Id && p.Version == input.Version);
-            if (plugin == null || input.Fingerprint != source.Fingerprint)
-                throw new InvalidDataException("待公开的插件版本或指纹已变化，请重新查看。");
+            if (plugin == null)
+                throw new InvalidDataException("待公开的插件版本已变化，请重新查看。");
             foreach (var package in plugin.Packages) package.Verify(plugin);
-            entries.Add(new(source.RepositoryId, source.Repository, source.Fingerprint, plugin, input.Reason?.Trim() ?? ""));
+            entries.Add(new(source.RepositoryId, source.Repository, plugin, input.Reason?.Trim() ?? ""));
         }
         return snapshot with { Published = entries.ToArray() };
     }
@@ -44,16 +44,16 @@ internal sealed class CommunityDirectory(MarketState state, RoundTableMeetingDbC
     private async Task<object> BrowseAsync(CancellationToken ct)
     {
         var snapshot = state.Current;
-        var reviews = snapshot.Reviews.ToLookup(r => (r.RepositoryId, r.Fingerprint, r.Id));
-        var authors = snapshot.Published.SelectMany(p => reviews[(p.RepositoryId, p.Fingerprint, p.Plugin.Id)])
+        var reviews = snapshot.Reviews.ToLookup(r => (r.RepositoryId, r.Id));
+        var authors = snapshot.Published.SelectMany(p => reviews[(p.RepositoryId, p.Plugin.Id)])
             .Select(r => r.Author).Distinct().ToArray();
         var names = authors.Length == 0 ? new Dictionary<Guid,string>() :
             await db.UserAccounts.AsNoTracking().Where(a => authors.Contains(a.ID)).ToDictionaryAsync(a => a.ID, a => a.Nickname, ct);
         var items = snapshot.Published.Select(p => new
         {
-            p.RepositoryId, p.Repository, p.Fingerprint, p.Plugin.Id, p.Plugin.Name, p.Plugin.Description,
+            p.RepositoryId, p.Repository, p.Plugin.Id, p.Plugin.Name, p.Plugin.Description,
             p.Plugin.Version, p.Plugin.Tags, featured = p.Reason.Length > 0, p.Reason,
-            reviews = reviews[(p.RepositoryId, p.Fingerprint, p.Plugin.Id)].Where(r => names.ContainsKey(r.Author))
+            reviews = reviews[(p.RepositoryId, p.Plugin.Id)].Where(r => names.ContainsKey(r.Author))
                 .Select(r => new { nickname = names[r.Author], r.Recommended, r.Comment, mine = user.UserId == r.Author }).ToArray()
         }).OrderByDescending(p => p.featured).ThenByDescending(p => p.reviews.Count(r => r.Recommended))
             .ThenBy(p => p.Name, StringComparer.Ordinal).ToArray();
@@ -70,9 +70,9 @@ internal sealed class CommunityDirectory(MarketState state, RoundTableMeetingDbC
             var snapshot = state.Current;
             var item = snapshot.Published.SingleOrDefault(p => p.RepositoryId == input.RepositoryId && p.Plugin.Id == input.Id);
             if (item == null) return Results.Problem(statusCode: 404, detail: "该插件未公开或已下架。");
-            var reviews = snapshot.Reviews.Where(r => r.RepositoryId != item.RepositoryId || r.Fingerprint != item.Fingerprint ||
+            var reviews = snapshot.Reviews.Where(r => r.RepositoryId != item.RepositoryId ||
                 r.Id != item.Plugin.Id || r.Author != author).ToList();
-            if (!withdraw) reviews.Add(new(item.RepositoryId, item.Fingerprint, item.Plugin.Id, author,
+            if (!withdraw) reviews.Add(new(item.RepositoryId, item.Plugin.Id, author,
                 input.Recommended!.Value, input.Comment?.Trim() ?? ""));
             state.Save(snapshot with { Reviews = reviews.ToArray() });
         }

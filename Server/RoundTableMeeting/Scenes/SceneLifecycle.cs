@@ -15,9 +15,14 @@ namespace RoundTableMeeting.Scenes;
 internal sealed class SceneLifecycle(RoundTableMeetingDbContext db, SceneCatalog catalog) : IRoomChangeWriter, IInitialRoomSceneService
 {
     /// <inheritdoc/>
+    public IDisposable? TryEnterCreation() => catalog.Admission.TryEnter();
+
+    /// <inheritdoc/>
     public bool TryAssign(Guid roomId, string sceneId)
     {
-        if (!catalog.Entries.ContainsKey(sceneId)) return false;
+        var key = sceneId;
+        sceneId = key.Split('@')[0];
+        if (!catalog.Entries.ContainsKey(sceneId) || catalog.SelectionKey(sceneId) != key) return false;
         var scene = new RoomScene { MeetingId = roomId, ExtensionId = sceneId, Generation = Guid.NewGuid() };
         db.Add(scene);
         Enqueue(sceneId, new("enter", roomId, scene.Generation, null));

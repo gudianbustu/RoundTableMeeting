@@ -17,10 +17,12 @@ internal static class MarketPack
         Console.OutputEncoding = new UTF8Encoding(false);
         try
         {
-            if (args is ["pack", var input, var output, var platform, var marketName, var description, var release, var key])
-                await Pack(input, output, platform, marketName, description, release, key);
+            if (args is ["pack", var input, var output, var platform, var marketName, var description, var release])
+                await Pack(input, output, platform, marketName, description, release);
             else if (args is ["validate", var build, var target])
                 ValidateBuild(build, target);
+            else if (args is ["verify-index", var index])
+                await ReadIndex(index);
             else if (args is ["verify" or "verify-github", var location, var id])
                 await Verify(location, id, args[0] == "verify-github");
             else throw new ArgumentException("请通过 cli.mjs 调用发布工具。");
@@ -59,7 +61,6 @@ internal static class MarketPack
                 files.Validate(path, plugin);
                 Console.WriteLine($"已验证 {package.Asset}  SHA-256 {package.Sha256}");
             }
-            Console.WriteLine($"发布者指纹 {source.Fingerprint}");
         }
         finally { work.Delete(true); }
     }
@@ -137,31 +138,11 @@ internal static class MarketPack
         }
     }
 
-    private static async Task Pack(string input, string output, string platform, string marketName, string description, string release, string keyPath)
+    private static async Task Pack(string input, string output, string platform, string marketName, string description, string release)
     {
         VerifyPath(output);
-        VerifyPath(keyPath);
-        if (ContainsPath(input, keyPath) || ContainsPath(output, keyPath))
-            throw new InvalidDataException("签名私钥必须保存在成品和发布目录之外。");
         if (ContainsPath(input, output))
             throw new InvalidDataException("发布目录不能放在成品目录内。");
-        using var key = ECDsa.Create();
-        var pem = File.ReadAllBytes(keyPath);
-        var chars = Encoding.ASCII.GetChars(pem);
-        try
-        {
-            if (!chars.AsSpan().StartsWith("-----BEGIN PRIVATE KEY-----")) throw new ArgumentException();
-            key.ImportFromPem(chars);
-        }
-        catch (Exception ex) when (ex is CryptographicException or ArgumentException or NotSupportedException)
-        {
-            throw new InvalidDataException("请提供有效的本地 P-256 私钥文件。");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pem);
-            Array.Clear(chars);
-        }
 
         var (files, plugin, asset) = DescribeBuild(input, platform, description, release);
         var id = plugin.Id;
@@ -173,8 +154,6 @@ internal static class MarketPack
         VerifyPath(index);
         VerifyPath(target);
         var current = File.Exists(index) ? await ReadIndex(index) : null;
-        if (current != null && current.Fingerprint != Convert.ToHexStringLower(SHA256.HashData(key.ExportSubjectPublicKeyInfo())))
-            throw new InvalidDataException("签名密钥与当前市场绑定的发布公钥不一致。");
         if (marketName.Length == 0) marketName = current?.Name ?? plugin.Name;
         var plugins = current?.Plugins.ToList() ?? [];
         var previous = plugins.SingleOrDefault(p => p.Id == id);
@@ -186,7 +165,7 @@ internal static class MarketPack
         try
         {
             WriteBuildArchive(input, files, zipTemp);
-            var package = MarketPackage.Sign(plugin, platform, asset, Digest(zipTemp), key);
+            var package = new MarketPackage(platform, asset, Digest(zipTemp));
             var incoming = plugin with { Packages = [package] };
             if (previous == null) plugins.Add(incoming);
             else plugins[plugins.IndexOf(previous)] = Merge(previous, incoming);
@@ -210,7 +189,6 @@ internal static class MarketPack
                 throw;
             }
             Console.WriteLine($"{asset}  SHA-256 {package.Sha256}");
-            Console.WriteLine($"发布者指纹 {package.Fingerprint}");
             Console.WriteLine($"{index}  Release {plugin.Release}");
         }
         finally
@@ -231,8 +209,8 @@ internal static class MarketPack
             throw new InvalidDataException("同版本不同平台必须使用相同的标签、名称、简介、发布标签和 SDK。");
         var package = incoming.Packages.Single();
         var existing = previous.Packages.SingleOrDefault(p => p.Platform == package.Platform);
-        // ECDSA 每次签名可以不同，已发布的相同附件沿用原签名。
-        if (existing != null && existing != (package with { Signature = existing.Signature }))
+        // 已发布的平台只允许重复提交相同字节。
+        if (existing != null && existing != package)
             throw new InvalidDataException("不能替换同版本同平台的安装包，请提升插件版本。");
         return incoming with { Packages = existing == null ? [.. previous.Packages, package] : previous.Packages };
     }

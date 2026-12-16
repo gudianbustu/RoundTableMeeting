@@ -13,6 +13,8 @@ namespace RoundTableMeeting.Market;
 /// <param name="catalog">已加载的场景及公屏服务。</param>
 internal sealed class MarketImpact(RoundTableMeetingDbContext db, SceneCatalog catalog)
 {
+    internal MarketReplacement Replacement { get; } = new(db, catalog);
+
     internal sealed record Usage(int RoomCount, int EventCount);
 
     internal async Task<Dictionary<string, Usage>> ReadAsync(CancellationToken ct)

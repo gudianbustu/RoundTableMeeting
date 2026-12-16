@@ -15,7 +15,13 @@ internal sealed class SceneCatalog : IDisposable
     internal readonly ConcurrentDictionary<string,Entry> Entries = new(StringComparer.Ordinal);
     internal readonly ConcurrentDictionary<string,string> Failures = new(StringComparer.Ordinal);
     internal string Root { get; }
+    // 先封闭建房与选择入口，再等待已有场景调用和后台交接排空。
+    internal SceneTraffic Admission { get; } = new();
     internal SceneTraffic Traffic { get; } = new();
+    internal ConcurrentDictionary<string, string> Origins { get; } = new(StringComparer.Ordinal);
+    internal string SelectionKey(string id) => Origins.TryGetValue(id, out var origin) ? $"{id}@{origin}" : id;
+    internal string Revision(Entry entry) => Origins.TryGetValue(entry.Id, out var origin)
+        ? $"{entry.Version}@{origin}" : entry.Version;
     internal Domain.Repositories.ChangeSignal Changed { get; } = new();
     internal RoundTableMeeting.RoomChat.Extension.MeetingScene Chat { get; } = new();
     private readonly ILogger<SceneCatalog> logger;
@@ -26,6 +32,7 @@ internal sealed class SceneCatalog : IDisposable
         Root = root;
         Directory.CreateDirectory(chatRoot);
         Chat.Initialize(chatRoot);
+        Chat.PolicyOrigin = id => Origins.GetValueOrDefault(id);
     }
 
     // 由启动流程先恢复未完成的安装事务，再读取本次运行的文件。

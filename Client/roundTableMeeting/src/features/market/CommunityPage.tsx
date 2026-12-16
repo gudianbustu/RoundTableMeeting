@@ -57,7 +57,7 @@ function CommunityCard({ item, votes, signedIn, edit }: {
       {Array.from(new Set(item.tags)).map(tag => <span key={tag} className="market-tag">{tag}</span>)}
     </div>}
     {item.featured && <p className="community-reason"><strong>推荐理由</strong>　{item.reason}</p>}
-    <details className="market-key"><summary>签名公钥指纹</summary><code>{item.fingerprint}</code></details>
+    <span>仓库 ID {item.repositoryId}</span>
     <footer>
       <span className="market-meta"><LikeOutlined aria-hidden /> {votes} 人推荐 · {item.reviews.length - votes} 人不推荐</span>
       {signedIn ? <Button onClick={edit}>{mine ? '修改评价' : '写评价'}</Button>

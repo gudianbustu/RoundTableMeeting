@@ -33,7 +33,7 @@ export const developerGuide = {
   actors: 'dev_create_room 后房主是 alice。用 dev_add_member 添加人类或脚本 Agent。先查询 Agent 的工具，再调用场景动作。人类调用使用网页操作名。dev_open 指定人类可取一次性预览链接。要测试模型自主行为，可在预览房间用站点邀请功能接入同机 AI 宿主。',
   delivery: '服务端按 SceneContext.Actor 判断可见内容。客户端隐藏按钮不能替代鉴权。ISceneOutbox 的业务事件与状态一起落库，交接成功后按 ID 确认。用 dev_events 检查 Agent 的首条交付，处理后 dev_call 调用 acknowledge_event 并传 eventId。人类查看活动快照。',
   testing: '先检查 dev_snapshot，再执行 dev_replay。步骤在当前测试房间依次执行，失败保留已完成的操作。dev_reload 重编译并重启本地宿主，保留房间和插件数据。dev_reset 丢弃当前临时站点。dev_stop 或结束 MCP 会话会释放临时数据。',
-  release: '确认版本、目标平台和成品，逐平台调用 dev_check_release。作者在本地用 roundtable-dev keygen 和 pack 签名，dev_verify 校验目录。通过 GitHub Releases 上传 ZIP，并将 roundtable-market.json 放到同仓库默认分支根目录。不要向 AI 提供私钥。'
+  release: '确认版本、目标平台和成品，逐平台调用 dev_check_release。作者在本地使用 roundtable-dev pack 打包，无需签名。dev_verify 核对目录、ZIP、SHA-256 和包结构。核实 GitHub 数值仓库 ID，获准发行后上传同仓 Release 附件并更新默认分支根目录的 roundtable-market.json。',
 }
 
 export async function readSceneGuide(symbol?: string) {

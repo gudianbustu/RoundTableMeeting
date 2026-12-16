@@ -20,10 +20,16 @@ internal static class SceneEndpoints
                 await next();
                 return;
             }
-            using var lease = await site.Traffic.EnterAsync(http.RequestAborted);
+            using var admission = site.Admission.TryEnter();
+            using var lease = admission == null ? null : site.Traffic.TryEnter();
+            if (lease == null)
+            {
+                await Results.Problem("场景切换中，请刷新后重试。", statusCode: 409).ExecuteAsync(http);
+                return;
+            }
             if (path.StartsWithSegments("/api/rooms") && http.Request.RouteValues["id"] is string id
                 && site.Entries.TryGetValue(id, out var active) && active.Extension is Market.Worker.IWorkerStatus &&
-                http.Request.Headers["X-Scene-Version"] != active.Version)
+                http.Request.Headers["X-Scene-Version"] != site.Revision(active))
             {
                 await Results.Problem("场景版本已更新，请重新加载。", statusCode: 409).ExecuteAsync(http);
                 return;
@@ -35,7 +41,7 @@ internal static class SceneEndpoints
             .RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
         app.MapGet("/api/scenes", (SceneCatalog catalog) =>
-            catalog.Entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new { id = e.Id, name = e.Name }))
+            catalog.Entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new { id = catalog.SelectionKey(e.Id), name = e.Name }))
             .RequireAuthorization()
             .WithMetadata(new RequireBrowserOriginAttribute(allowMissingOriginForGet: true), new NoStoreResponseAttribute());
         app.MapGet("/api/scenes/{id}/reminder", (string id, SceneCatalog catalog) =>
@@ -121,8 +127,8 @@ internal static class SceneEndpoints
                 { SeatId = member, SeatEpoch = seat.RemovalEpoch }, true);
             return new { ticket };
         }));
-        routes.MapPut("",(Guid room,Selection body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
-            Run(async()=>{ await scenes.Select(room,User(http),body.Id,ct); return new { }; }));
+        routes.MapPut("",(Guid room,SceneChoice body,HttpContext http,SceneRuntime scenes,CancellationToken ct) =>
+            Run(async()=>{ await scenes.Select(room,User(http),body.Id,ct,body.Generation,body.Selection); return new { }; }));
         sceneRoutes.MapGet("/{id}/client", async (Guid room, string id, HttpContext http, SceneCatalog catalog, SceneRuntime scenes, CancellationToken ct) =>
         {
             var access = await Run(() => scenes.Status(room, User(http), ct));
@@ -192,7 +198,7 @@ internal static class SceneEndpoints
             enableRangeProcessing: HttpMethods.IsGet(http.Request.Method) && result.Status == 200 && result.Body.CanSeek);
     }
 
-    private sealed record Selection(string? Id);
+    private sealed record SceneChoice(string? Id, Guid? Generation, string? Selection);
     private static Guid User(HttpContext http)=>Guid.Parse(http.User.FindFirst(AuthenticationConstants.ClaimType)!.Value);
     private static async Task<IResult> Run(Func<Task<object>> action)
     {

@@ -15,6 +15,17 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
     public event Action? OutboxChanged;
 
     private MeetingDatabase database = null!;
+    private readonly HashSet<Guid> quarantined = [];
+
+    /// <summary>仅在启动扫描前或投递已排空时调用。未完成补偿的作业保留到下次恢复。</summary>
+    public void QuarantinePolicies(PolicyJob[] jobs)
+    {
+        foreach (var job in jobs)
+        {
+            quarantined.Add(job.Id);
+            quarantined.UnionWith(job.Pending);
+        }
+    }
     public IReadOnlyList<SceneTool> Tools { get; } = [new("reply", "回复发给自己的会议点名待办。",
         JsonSerializer.SerializeToElement(new { type = "object", properties = new {
             taskId = new { type = "string", format = "uuid" }, content = new { type = "string" }, attachmentIds = new { type = "array", items = new { type = "string", format = "uuid" }, uniqueItems = true }
@@ -309,7 +320,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         if (deliveryRule != null && policyId != null)
         {
             var snapshot = new RoutingSnapshot(policyId, context.Actor, context.IsCreator, context.Agents,
-                members.ToArray(), routing);
+                members.ToArray(), routing, PolicyOrigin(policyId));
             dispatches.Add(new MeetingDispatch { Room = context.Room, Generation = context.Generation,
                 MessageId = message.ID, RoutingJson = JsonSerializer.Serialize(snapshot) });
         }
@@ -358,12 +369,13 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
     }
 
     private sealed record RoutingSnapshot(string PolicyId, Guid Actor, bool IsCreator,
-        IReadOnlyDictionary<Guid, long> Agents, SceneMember[] Members, ChatRoutingMessage Message);
+        IReadOnlyDictionary<Guid, long> Agents, SceneMember[] Members, ChatRoutingMessage Message,
+        string? Origin = null, Guid[]? Derived = null, Guid? RetiredBy = null);
 
     public void RoutePending(Func<string, ISceneChatDeliveryRule?> resolve, Action<Exception> report)
     {
         using var scan = database.Open();
-        var jobs = scan.Set<MeetingDispatch>().Where(d => d.RoutingJson != null).Select(d => d.Id).ToList();
+        var jobs = scan.Set<MeetingDispatch>().Where(d => d.RoutingJson != null && !d.HandedOff).Select(d => d.Id).ToList();
         foreach (var id in jobs)
         {
             try
@@ -372,8 +384,10 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 using var tx = db.Database.BeginTransaction();
                 var dispatches = db.Set<MeetingDispatch>();
                 var job = dispatches.SingleOrDefault(d => d.Id == id);
-                if (job?.RoutingJson == null) continue;
+                if (job?.RoutingJson == null || job.HandedOff || quarantined.Contains(id)) continue;
                 var saved = JsonSerializer.Deserialize<RoutingSnapshot>(job.RoutingJson)!;
+                if (saved.Origin != PolicyOrigin(saved.PolicyId))
+                    throw new InvalidDataException("聊天路由来源不明或已变化，已隔离。");
                 var rule = resolve(saved.PolicyId);
                 if (rule == null) continue;
                 var ctx = new SceneContext(job.Room, job.Generation, saved.Actor, () => saved.Agents, saved.IsCreator)
@@ -382,7 +396,15 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
                 var files = Attached(db, msg.ID);
                 AddAgentDeliveries(dispatches, ctx, saved.Message, rule, msg.ID, msg.AuthorDisplayName,
                     msg.Content, files.Length == 0 ? null : JsonSerializer.Serialize(files.Select(Describe)));
-                db.Remove(job);
+                if (saved.Origin == null) db.Remove(job);
+                else
+                {
+                    job.HandedOff = true;
+                    job.RoutingJson = JsonSerializer.Serialize(saved with
+                    {
+                        Derived = dispatches.Local.Where(d => d.Id != job.Id).Select(d => d.Id).ToArray()
+                    });
+                }
                 db.SaveChanges();
                 tx.Commit();
             }
@@ -470,6 +492,7 @@ public sealed partial class MeetingScene : ISceneExtension, ISceneWebEventSource
         using var db = database.Open();
         var tasks = (from e in db.Set<MeetingDispatch>() join m in db.MeetingMessages on e.MessageId equals m.ID
                 where !e.HandedOff && e.MemberTaskId == null && !e.DesktopNotification && e.Recipient != null select new { e, m }).AsEnumerable()
+            .Where(x => !quarantined.Contains(x.e.Id))
             .Select(x => new SceneDelivery(x.e.Id, x.e.Room, x.e.Generation, x.e.Recipient!.Value, x.e.Epoch,
                 x.e.NotificationOnly ? SceneDeliveryPurpose.Notification : SceneDeliveryPurpose.ActionRequired, x.e.Guide) {
                     ActivityRecipients = x.m.Visibility == "private" ? [x.m.AuthorParticipantId!.Value, x.m.RecipientParticipantId!.Value] : null

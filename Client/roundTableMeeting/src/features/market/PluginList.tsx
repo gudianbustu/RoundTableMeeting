@@ -27,9 +27,6 @@ function PluginRow({ item, manage, busy, open }: Pick<Props, 'manage' | 'busy' |
       </div>
       {plugin && <p>{plugin.description}</p>}
       <div className="market-meta">{repository ? <><GithubOutlined /> {repository}</> : '本地安装'} · {item.id}</div>
-      {installed?.fingerprint && <details className="market-key">
-        <summary>已安装版本的签名公钥指纹</summary><code>{installed.fingerprint}</code>
-      </details>}
       {manage && installed && inUse && <div className="market-meta">
         {installed.roomCount} 个房间使用中 · {installed.eventCount} 条事件待交付{removable && ' · 处理完成后可卸载'}
       </div>}
@@ -39,7 +36,7 @@ function PluginRow({ item, manage, busy, open }: Pick<Props, 'manage' | 'busy' |
       {pending ? <span className="market-warning">待生效</span>
         : installed && (installed.loaded ? <span className="market-enabled"><CheckCircleOutlined /> 已启用</span> : <span className="market-error">加载失败</span>)}
       {offer && (manage
-        ? <Button disabled={busy} onClick={() => open({ kind: 'stage', offer })}>{installed ? '更新' : '安装'}</Button>
+        ? <Button disabled={busy} onClick={() => open({ kind: 'stage', offer })}>{offer.previous ? '换源' : installed ? '更新' : '安装'}</Button>
         : <span>{installed ? '有可用更新' : '可由管理员安装'}</span>)}
       {removable && <Button disabled={busy || inUse} danger onClick={() => open({ kind: 'uninstall', plugin: installed })}>卸载</Button>}
     </div>

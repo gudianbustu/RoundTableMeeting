@@ -77,7 +77,8 @@ internal sealed class SceneOutboxWorker(SceneCatalog catalog,IServiceScopeFactor
                                 var owner = id ?? await SceneId(scope.ServiceProvider, message.Room, message.Generation, stoppingToken);
                                 if (owner != null) await SceneWebHub.DeliverAsync(scope.ServiceProvider.GetRequiredService<RoundTableMeetingDbContext>(),
                                     scope.ServiceProvider.GetRequiredService<IHubContext<SceneWebHub>>(),
-                                    scope.ServiceProvider.GetRequiredService<IHubContext<RoundTableMeeting.RealtimeChat.RoomDirectoryHub>>(), owner, message, stoppingToken);
+                                    scope.ServiceProvider.GetRequiredService<IHubContext<RoundTableMeeting.RealtimeChat.RoomDirectoryHub>>(), owner, message, stoppingToken,
+                                    requireCurrentScene: id != null && catalog.Origins.ContainsKey(id));
                                 extension.Acknowledge(message.Id);
                             }
                         }

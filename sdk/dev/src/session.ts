@@ -53,10 +53,10 @@ export class DevSession {
       dev_build: devTool('执行可信工程的 build.mjs 并用市场校验器检查成品。', {project,platform},
         async a => buildProject(path(a.project), a.platform ?? (await environment()).platform)),
       dev_validate: devTool('检查现有构建目录、清单、目标平台和 SDK，不启动插件。', {project,platform}, validate, true),
-      dev_check_release: devTool('检查当前平台成品并提供签名和发行指引，不读取私钥。', {project,platform},
+      dev_check_release: devTool('检查当前平台成品并提供打包和发行指引，不读取私钥。', {project,platform},
         async a => ({ build: await validate(a), next: developerGuide.release }), true),
-      dev_release_guide: devTool('获取作者本地签名和手动发布指引。', empty, () => developerGuide.release, true),
-      dev_verify: devTool('验签工作区内已生成的发行目录及指定插件附件。', {directory: text,id:text}, a => verifyRelease(path(a.directory), a.id), true),
+      dev_release_guide: devTool('获取作者本地打包和手动发布指引。', empty, () => developerGuide.release, true),
+      dev_verify: devTool('校验工作区内已生成的发行目录及指定插件附件。', {directory: text,id:text}, a => verifyRelease(path(a.directory), a.id), true),
       dev_start: devTool('构建可信插件，在临时目录启动本地测试站点和工作台，执行本地代码。', {project}, a => this.start(path(a.project))),
       dev_stop: devTool('停止当前站点并清理本次测试的临时数据。', empty, async () => { await this.close(); return {stopped:true} }),
       dev_reset: devTool('删除当前临时站点和所有测试房间，重新构建并启动。', {confirm: z.literal(true)}, async () => {

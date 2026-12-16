@@ -42,8 +42,7 @@ internal static class MarketManifest
         }
 
         if (index is null || string.IsNullOrWhiteSpace(index.Name) || index.Plugins is not { Length: > 0 })
-            throw new InvalidDataException("市场目录需要名称及至少一个已签名插件。");
-        string? publicKey = null;
+            throw new InvalidDataException("市场目录需要名称及至少一个插件。");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (i, plugin) in index.Plugins.Index())
         {
@@ -71,10 +70,6 @@ internal static class MarketManifest
                     throw new InvalidDataException($"插件 {plugin.Id} 的附件必须是 ZIP 文件名。");
                 if (package.Sha256 is not { Length: 64 } || !package.Sha256.All(char.IsAsciiHexDigit))
                     throw new InvalidDataException($"插件 {plugin.Id} 的安装包 SHA-256 无效。");
-                package.Verify(index.Plugins[i]);
-                publicKey ??= package.PublicKey;
-                if (package.PublicKey != publicKey)
-                    throw new InvalidDataException("同一仓库的全部插件安装包必须使用同一发布公钥。");
                 plugin.Packages[j] = package with { Sha256 = package.Sha256.ToLowerInvariant() };
             }
         }

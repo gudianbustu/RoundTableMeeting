@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
-import { createHash, createPublicKey, verify } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,28 +22,6 @@ function run(cwd, executable, args, failure) {
   return output
 }
 
-// 独立计算协议载荷，防止签名和验证端同时改变编码却未被发现。
-function verifyPackage(plugin, pkg) {
-  const fields = []
-  function number(length) {
-    const word = Buffer.alloc(4)
-    word.writeUInt32BE(length)
-    fields.push(word)
-  }
-  function text(value) {
-    const bytes = Buffer.from(value, 'utf8')
-    number(bytes.length)
-    fields.push(bytes)
-  }
-  for (const value of ['RoundTableMeeting.market.package.v1', plugin.id, plugin.name, plugin.description,
-    plugin.version, plugin.sdkVersion, plugin.release]) text(value)
-  number(plugin.tags.length)
-  plugin.tags.forEach(text)
-  for (const value of [pkg.platform, pkg.asset, pkg.sha256, pkg.publicKey]) text(value)
-  const key = createPublicKey({ key: Buffer.from(pkg.publicKey, 'base64'), type: 'spki', format: 'der' })
-  assert.equal(key.asymmetricKeyDetails.namedCurve, 'prime256v1')
-  assert.ok(verify('sha256', Buffer.concat(fields), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(pkg.signature, 'base64')))
-}
 
 test('从独立脚手架编译、打包到加载，验证多平台合并和发布保护', async t => {
   const root = mkdtempSync(join(tmpdir(), 'roundtable market-'))
@@ -53,14 +31,8 @@ test('从独立脚手架编译、打包到加载，验证多平台合并和发�
   const index = join(release, 'roundtable-market.json')
   const dist = join(project, 'dist/win-x64')
   const entry = join(dist, 'extension.json')
-  const key = join(root, 'local.pem')
-  const other = join(root, 'other.pem')
-  const info = run(root, process.execPath, [cli, 'keygen', key])
-  assert.doesNotMatch(info, /PRIVATE KEY/)
-  run(root, process.execPath, [cli, 'keygen', key], /EEXIST/)
-  run(root, process.execPath, [cli, 'keygen', other])
-  const pack = (rid, error, path = join(project, 'dist', rid), signer = key) =>
-    run(root, process.execPath, [cli, 'pack', path, '--platform', rid, '--output', release, '--key', signer], error)
+  const pack = (rid, error, path = join(project, 'dist', rid)) =>
+    run(root, process.execPath, [cli, 'pack', path, '--platform', rid, '--output', release], error)
   run(root, process.execPath, [cli, 'init', project, '--id', 'greet', '--name', '示例场景'])
   run(root, process.execPath, [cli, 'init', project, '--id', 'greet', '--name', '重复创建'], /已存在/)
   for (const rid of ['win-x64', 'linux-x64']) {
@@ -68,13 +40,10 @@ test('从独立脚手架编译、打包到加载，验证多平台合并和发�
     pack(rid)
   }
   const first = json(index).plugins[0]
-  first.packages.forEach(pkg => verifyPackage(first, pkg))
-  const fingerprint = createHash('sha256').update(Buffer.from(first.packages[0].publicKey, 'base64')).digest('hex')
-  assert.ok(info.includes(fingerprint))
-  assert.ok(run(root, process.execPath, [cli, 'verify', release, '--id', 'greet']).includes(fingerprint))
+  for (const pkg of first.packages) assert.deepEqual(Object.keys(pkg).sort(), ['asset', 'platform', 'sha256'])
+  run(root, process.execPath, [cli, 'verify', release, '--id', 'greet'])
   pack('win-x64')
   assert.deepEqual(json(index).plugins[0], first)
-  pack('win-x64', /发布公钥/, dist, other)
   assert.equal(first.release, 'greet-v0.1.0')
   assert.deepEqual(first.packages.map(p => p.platform), ['win-x64', 'linux-x64'])
   const zip = join(release, first.packages[0].asset)
@@ -115,7 +84,7 @@ test('从独立脚手架编译、打包到加载，验证多平台合并和发�
   pack('win-x64', /替换同版本/)
   writeFileSync(unexpected, 'SQLite format 3\0')
   pack('win-x64', /数据库/)
-  writeFileSync(unexpected, readFileSync(key))
+  writeFileSync(unexpected, '-----BEGIN PRIVATE KEY-----\nsynthetic')
   pack('win-x64', /私钥材料/)
   unlinkSync(unexpected)
   const link = join(dist, 'client/link')
@@ -126,9 +95,9 @@ test('从独立脚手架编译、打包到加载，验证多平台合并和发�
   assert.equal(readFileSync(index, 'utf8'), snapshot)
   assert.ok(readdirSync(release).every(file => file.endsWith('.zip') || file === 'roundtable-market.json'))
   const tampered = json(index)
-  tampered.plugins[0].name = '冒充其他插件'
+  tampered.plugins[0].packages[0].sha256 = 'bad'
   writeFileSync(index, JSON.stringify(tampered))
-  run(root, process.execPath, [cli, 'verify', release, '--id', 'greet'], /签名校验失败/)
+  run(root, process.execPath, [cli, 'verify', release, '--id', 'greet'], /SHA-256/)
   writeFileSync(index, snapshot)
   writeFileSync(join(release, updated[0].packages[0].asset), 'changed')
   run(root, process.execPath, [cli, 'verify', release, '--id', 'greet'], /SHA-256/)

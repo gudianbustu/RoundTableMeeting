@@ -12,16 +12,13 @@ public sealed class GitHubMarketTests
     private const string Cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/42/file?token=abc";
     private static readonly byte[] Archive = "mock archive"u8.ToArray();
     private static readonly string Sha = Convert.ToHexString(SHA256.HashData(Archive));
-    private static readonly string Manifest = DirectoryJson(false);
+    private const string Release = """{"tag_name":"chess-v1.2.3","draft":false,"prerelease":false,"assets":[{"name":"chess.zip","state":"uploaded"}]}""";
+    private static readonly string Manifest = DirectoryJson();
 
-    private static string DirectoryJson(bool changeKey)
+    private static string DirectoryJson()
     {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var chess = new MarketPlugin("chess", "象棋", "", "1.2.3", [], "0.1.0", "chess-v1.2.3", []);
-        var go = new MarketPlugin("go", "围棋", "", "0.1.0", ["棋类"], "0.1.0", "go-v0.1.0", []);
-        var first = MarketPackage.Sign(chess, "linux-x64", "chess.zip", Sha, key);
-        var second = MarketPackage.Sign(go, "win-x64", "go.zip", Sha, changeKey ? other : key);
+        var first = new MarketPackage("linux-x64", "chess.zip", Sha);
+        var second = new MarketPackage("win-x64", "go.zip", Sha);
         return $$"""
             {"name":"桌游","plugins":[
               {"id":"chess","name":"象棋","version":"1.2.3","sdkVersion":"0.1.0","release":"chess-v1.2.3",
@@ -64,8 +61,9 @@ public sealed class GitHubMarketTests
             {
                 1 or 3 => Json(Metadata),
                 2 => Json(Manifest),
-                4 => Redirect(Cdn),
-                5 => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Archive) },
+                4 => Json(Release),
+                5 => Redirect(Cdn),
+                6 => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Archive) },
                 _ => throw new InvalidOperationException()
             };
         }));
@@ -79,7 +77,6 @@ public sealed class GitHubMarketTests
         Assert.Empty(plugin.Tags);
         Assert.Equal("棋类", Assert.Single(source.Plugins[1].Tags));
         Assert.Equal(Sha.ToLowerInvariant(), Assert.Single(plugin.Packages).Sha256);
-        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Convert.FromBase64String(plugin.Packages[0].PublicKey))), source.Fingerprint);
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         try
         {
@@ -89,6 +86,7 @@ public sealed class GitHubMarketTests
                 "https://api.github.com/repos/alice/games",
                 "https://api.github.com/repos/Alice/Games/contents/roundtable-market.json",
                 "https://api.github.com/repos/Alice/Games",
+                "https://api.github.com/repos/Alice/Games/releases/tags/chess-v1.2.3",
                 "https://github.com/Alice/Games/releases/download/chess-v1.2.3/chess.zip",
                 Cdn
             ], calls);
@@ -124,15 +122,7 @@ public sealed class GitHubMarketTests
     [InlineData("\"sha256\":\"", "\"sha256\":\"x")]
     [InlineData("\"plugins\":[", "\"plugins\":[null,")]
     [InlineData("\"packages\":[", "\"packages\":[null,")]
-    [InlineData("\"signature\":\"", "\"signature\":\"x")]
-    [InlineData("\"publicKey\":\"", "\"publicKey\":\"x")]
-    [InlineData("chess.zip", "untrusted.zip")]
-    [InlineData("chess-v1.2.3", "other-v1.2.3")]
-    [InlineData("linux-x64", "linux-arm64")]
-    [InlineData("棋类", "冒充")]
-    [InlineData("象棋", "冒充")]
-    [InlineData("1.2.3", "1.2.4")]
-    [InlineData("\"sdkVersion\":\"0.1.0\"", "\"sdkVersion\":\"0.2.0\"")]
+    [InlineData("linux-x64", "../linux")]
     public async Task MalformedOrAmbiguousDirectoryIsNotAccepted(string find, string replace)
     {
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Manifest.Replace(find, replace)));
@@ -140,11 +130,9 @@ public sealed class GitHubMarketTests
     }
 
     [Fact]
-    public async Task RejectsUnsignedEmptyOrMixedPublisherDirectory()
+    public async Task RejectsEmptyDirectoryOrMissingDigest()
     {
-        var unsigned = System.Text.Json.Nodes.JsonNode.Parse(Manifest)!;
-        unsigned["plugins"]![0]!["packages"]![0]!.AsObject().Remove("signature");
-        foreach (var json in new[] { DirectoryJson(true), """{"name":"空","plugins":[]}""", unsigned.ToJsonString() })
+        foreach (var json in new[] { """{"name":"空","plugins":[]}""", Manifest.Replace("sha256", "missing") })
         {
             using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
             await Assert.ThrowsAsync<InvalidDataException>(() => MarketManifest.ReadAsync(stream, 42, "Alice/Games", Token));
@@ -152,17 +140,12 @@ public sealed class GitHubMarketTests
     }
 
     [Fact]
-    public async Task RejectsTamperedDigestDescriptionAndNonP256Key()
+    public async Task RejectsPackageOutsideApprovedSnapshot()
     {
         var plugin = (await ReadSourceAsync()).Plugins[1];
         var package = plugin.Packages[0];
         var tampered = package with { Sha256 = new string('0', 64) };
         Assert.Throws<InvalidDataException>(() => tampered.Verify(plugin));
-        Assert.Throws<InvalidDataException>(() => package.Verify(plugin with { Description = "被改写" }));
-        Assert.Throws<InvalidDataException>(() => (package with { Signature = "" }).Verify(plugin));
-        Assert.Throws<InvalidDataException>(() => (package with { PublicKey = Convert.ToBase64String(new byte[91]) }).Verify(plugin));
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        Assert.Throws<InvalidDataException>(() => MarketPackage.Sign(plugin, "win-x64", "go.zip", Sha, key));
     }
 
     [Fact]
@@ -197,8 +180,9 @@ public sealed class GitHubMarketTests
         using var http = new HttpClient(new Handler(_ => ++calls switch
         {
             1 => Json(Metadata),
-            2 => Redirect(Cdn),
-            3 => next == null ? Json("tampered") : Redirect(next),
+            2 => Json(Release),
+            3 => Redirect(Cdn),
+            4 => next == null ? Json("tampered") : Redirect(next),
             _ => throw new InvalidOperationException()
         }));
         try
@@ -206,7 +190,7 @@ public sealed class GitHubMarketTests
             var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 new GitHubMarket(http).DownloadAsync(source, plugin, plugin.Packages[0], Path.Combine(directory.FullName, "plugin.zip"), Token));
             Assert.Contains(next == null ? "SHA-256" : "重定向", error.Message);
-            Assert.Equal(3, calls);
+            Assert.Equal(4, calls);
             Assert.Empty(directory.GetFileSystemInfos());
         }
         finally { directory.Delete(); }

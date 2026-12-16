@@ -26,12 +26,20 @@ internal sealed class GitHubMarket(HttpClient http)
             !MarketManifest.IsRelease(plugin.Release) || !MarketManifest.IsAsset(package.Asset))
             throw new InvalidDataException("选择的安装包不在此市场目录中。");
         package.Verify(plugin);
-        if (package.Fingerprint != source.Fingerprint)
-            throw new InvalidDataException("安装包与订阅来源的发布公钥不一致。");
         var (id, name) = await IdentifyAsync(source.Repository, ct);
         if (id != source.RepositoryId)
             throw new InvalidDataException("GitHub 仓库标识已改变，请核实插件来源。");
 
+        using var metadata = new MemoryStream();
+        await FetchAsync($"https://api.github.com/repos/{name}/releases/tags/{Uri.EscapeDataString(plugin.Release)}",
+            "application/vnd.github+json", metadata, null, ct);
+        using var release = JsonDocument.Parse(metadata.ToArray(), new() { AllowDuplicateProperties = false });
+        var root = release.RootElement;
+        if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean() ||
+            root.GetProperty("tag_name").GetString() != plugin.Release ||
+            root.GetProperty("assets").EnumerateArray().Count(a => a.GetProperty("name").GetString() == package.Asset &&
+                a.GetProperty("state").GetString() == "uploaded") != 1)
+            throw new InvalidDataException("无法确认正式发行附件。");
         var url = $"https://github.com/{name}/releases/download/{Uri.EscapeDataString(plugin.Release)}/{Uri.EscapeDataString(package.Asset)}";
         var temporary = $"{destination}.{Guid.NewGuid():N}.part";
         try
