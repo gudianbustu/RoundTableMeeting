@@ -119,7 +119,7 @@ export function mount(root,bridge){
   root.append(host);
   const shadow=host.attachShadow({mode:'open'});
   const style=document.createElement('style');
-  style.textContent=styles;
+  style.textContent=styles+(bridge.styles||'');
   const container=document.createElement('div');
   container.className='panel';
   const main=document.createElement('main'), feedback=document.createElement('p');
@@ -130,6 +130,8 @@ export function mount(root,bridge){
     if(disposed)throw Error('面板已关闭');
     return bridge.call(op,op==='state' ? data : {expectedSite:view?.site,...data});
   };
+  const manual=bridge.manualRefresh;
+  const workspace=bridge.workspace?.({main,el,row,button,action,go,run,feedback});
   function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
   function openDialog(dialog){
     const previous=shadow.activeElement;
@@ -167,7 +169,7 @@ export function mount(root,bridge){
   async function run(fn){
     if(busy)return;busy=true;main.inert=true;feedback.textContent='';
     try{await fn()}catch(err){
-      if(err.message.includes('重新登录') || err.message.includes('投递失败')){
+      if(!manual && (err.message.includes('重新登录') || err.message.includes('投递失败'))){
         for(const dialog of shadow.querySelectorAll('dialog[open]'))dialog.close();
         page='home';await draw();
       }
@@ -388,7 +390,7 @@ export function mount(root,bridge){
     }),'primary'));
   }
   function login(site){
-    header('圆桌会议',true);
+    header('圆桌会议',true);workspace?.home(view);
     const panel=el('section',null,'auth-panel');main.append(panel);
     if(!site){panel.append(button('添加站点',()=>go('site',{}),'primary'));return}
     function render(register,username=''){
@@ -409,12 +411,29 @@ export function mount(root,bridge){
     render(false);
   }
   function activeProfile(){return view.profiles.find(p=>p.id===view.identity)||view.profiles[0]}
-  async function join(mid){
+  function showConfirmation(message){
+    main.replaceChildren(el('h2','等待确认'),el('p',message));
+    feedback.textContent='';
+    main.append(button('查看入会结果',async()=>{
+      const current=await action('state');
+      if(current.meeting?.bindingId)await draw(current);
+      else feedback.textContent='尚未收到入会确认，请核对当前聊天。';
+    },'primary'),button('返回会议列表',()=>go('home'),'wide'));
+  }
+  async function join(mid,title){
     const identity=activeProfile();if(!identity)throw Error('请先添加常用 Agent 身份');
     const site=view.site;
+    if(workspace)return go('chat',{site,meetingId:mid,title,identity:identity.id,name:identity.name,
+      revision:view.revision,mode:view.defaultMode,account:view.sites.find(s=>s.url===site)?.account});
     const {requestId,newConversation,rolePrompt}=await action('join',{meetingId:mid,identity:identity.id});
     feedback.textContent='正在启动当前聊天，等待服务端确认入会…';
-    const delivery=await action('start_join',{requestId,newConversation,...(rolePrompt && {rolePrompt})});
+    let delivery;
+    try { delivery=await action('start_join',{requestId,newConversation,...(rolePrompt && {rolePrompt})}); }
+    catch(error){
+      if(!manual)throw error;
+      return showConfirmation('未确认消息是否发送，请先核对聊天。'+error.message);
+    }
+    if(manual)return showConfirmation('已提交入会请求，请在当前聊天确认后查看结果。');
     if(delivery?.manualPrompt){
       const card=el('section',null,'join-assist'),details=el('details');
       const instruction=el('textarea');instruction.rows=4;
@@ -441,7 +460,7 @@ export function mount(root,bridge){
       while(!disposed && !until.aborted){
         const current=await action('state');
         if(current.meetings?.some(m=>m.bindingId && m.meetingId===mid && m.site===site)){
-          feedback.textContent='';await go('home');return;
+          feedback.textContent='';page='home';await draw(current);return;
         }
         if(until.aborted || disposed)break;
         await action('wait_state',{version:current.changeVersion,watchId:joinWatch});
@@ -451,7 +470,7 @@ export function mount(root,bridge){
     if(!disposed)throw Error('尚未收到服务端入会确认，请查看当前聊天。');
   }
   async function meetings(){
-    header('我的会议',true);main.append(el('h3','Agent身份'));
+    header('我的会议',true);workspace?.home(view);main.append(el('h3','Agent身份'));
     const p=activeProfile();
     if(p){
       const picker=el('div',null,'identity-picker'),s=el('select');
@@ -465,7 +484,7 @@ export function mount(root,bridge){
       picker.append(s);main.append(picker);
     }else main.append(button('＋ 添加身份',()=>profileEditor({}),'wide'));
     const search=el('input');search.type='search';search.placeholder='搜索会议';search.setAttribute('aria-label','搜索会议');
-    const create=button('＋',createMeeting,'icon','新建会议并加入');create.disabled=!p;
+    const create=button('＋',createMeeting,'icon',workspace&&!p?'新建会议':'新建会议并加入');create.disabled=!workspace&&!p;
     const byCode=button('#',joinByCode,'icon','按会议码加入');byCode.disabled=!p;
     const heading=row(el('h3','会议列表'),search,byCode,create);heading.classList.add('section-heading','meeting-heading');
     const list=el('div',null,'meeting-list');main.append(heading,list);
@@ -481,7 +500,7 @@ export function mount(root,bridge){
       list.replaceChildren();list.scrollTop=0;
       if(!matches.length)list.append(el('p',query?'没有匹配的会议':'暂无可加入的会议'));
       for(const m of matches){
-        const b=button('⇥',()=>join(m.meetingId),'icon','加入「'+m.name+'」');b.disabled=!p;
+        const b=button('⇥',()=>join(m.meetingId,m.name),'icon','加入「'+m.name+'」');b.disabled=!p;
         const line=item(m.name,b,'',null,list);
         if(matches.length>1)bindDrag(line,m.meetingId);
       }
@@ -515,11 +534,11 @@ export function mount(root,bridge){
             submit.textContent='确认加入';return;
           }
           if(!preview.alreadyJoined){
-            await action('join_account_by_code',{code:code.value.trim(),displayName:displayName.value.trim()});
+            await action('join_account_by_code',{...(workspace && {revision:view.revision}),code:code.value.trim(),displayName:displayName.value.trim()});
             preview.alreadyJoined=true;displayName.disabled=true;
           }
           status.textContent='等待当前聊天确认入会…';
-          await join(preview.meetingId);dialog.close();
+          await join(preview.meetingId,preview.meetingName);dialog.close();
         }catch(err){status.textContent=err.message}
         finally{close.disabled=submit.disabled=false;code.readOnly=false}
       });
@@ -540,7 +559,7 @@ export function mount(root,bridge){
     const label=el('label','初始场景');label.append(scene);
     const identity=activeProfile(),message=el('p');message.setAttribute('role','status');
     let meetingId,requestId=crypto.randomUUID(),lastPayload;
-    const submit=button('创建并加入',async()=>{
+    const submit=button(identity?'创建并加入':'创建会议',async()=>{
       if(!name.reportValidity())return;
       close.disabled=true;submit.disabled=true;message.textContent='';
       try{
@@ -549,24 +568,25 @@ export function mount(root,bridge){
           const key=JSON.stringify(payload);
           if(lastPayload && lastPayload!==key)requestId=crypto.randomUUID();
           lastPayload=key;
-          ({meetingId}=await action('create',{...payload,requestId}));
+          ({meetingId}=await action('create',{...payload,requestId,...(workspace && {revision:view.revision})}));
           name.disabled=true;scene.disabled=true;
         }
-        await join(meetingId);
+        if(identity)await join(meetingId,name.value.trim());
+        else await go('home');
         dialog.close();
       }catch(err){
         message.textContent=err.message;
-        if(meetingId)submit.textContent='重试加入会议';
+        if(meetingId)submit.textContent=identity?'重试加入会议':'返回会议列表';
       }finally{close.disabled=false;submit.disabled=false}
     },'primary');
     if (!scenes.length) { submit.disabled=true; message.textContent='暂无可用场景，无法创建会议。'; }
-    dialog.append(label,row(avatar(identity.image),el('span',identity.name)),message,submit);
+    dialog.append(label,identity?row(avatar(identity.image),el('span',identity.name)):el('p','创建后添加身份，再选择参会聊天。'),message,submit);
     dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault()});
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     main.append(dialog);openDialog(dialog);name.focus();
   }
   function joined(m){
-    header(m.siteName);
+    header(m.siteName);workspace?.describe(m);
     const title=el('h2',m.title,'joined-title');
     if(m.meetingId){
       const link=externalLink(m.title,m.site+'/meetings/'+encodeURIComponent(m.meetingId),'meeting');
@@ -579,18 +599,28 @@ export function mount(root,bridge){
     const info=el('div',null,'grow');info.append(el('strong','来信唤醒'),el('p',m.wake?'通过插件接收会议消息':'通过 next 等待消息。'));
     const toggle=el('input');toggle.type='checkbox';toggle.checked=m.wake;toggle.disabled=Boolean(m.modeFixed);
     toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','来信唤醒');
-    toggle.onchange=()=>run(async()=>{const enabled=toggle.checked;toggle.checked=!enabled;await action('set_mode',{enabled,bindingId:m.bindingId});await draw()});
+    toggle.onchange=()=>run(async()=>{
+      const enabled=toggle.checked;toggle.checked=!enabled;
+      const next=await action('set_mode',{enabled,bindingId:m.bindingId});
+      await draw(manual?next:undefined);
+      if(manual)feedback.textContent='已提交切换请求，请刷新状态核实。';
+    });
     const wake=row(info,toggle);wake.classList.add('joined-wake');main.append(wake);
     if(m.wake&&m.notified)info.append(el('small','最近唤醒 '+new Date(m.notified*1000).toLocaleTimeString()));
     if(m.startPending)main.append(button('重试启动当前聊天',async()=>{await action('join');await draw()},'wide'));
     const footer=el('footer',null,'joined-footer');
-    footer.append(button('退出会议',async()=>{await action('leave');await go('home')}));main.append(footer);
+    footer.append(button('退出会议',async()=>{
+      await action('leave',workspace||manual?{bindingId:m.bindingId}:{});
+      if(!manual)return go('home');
+      main.replaceChildren(el('h2','已退出会议'),button('返回会议列表',()=>go('home'),'wide'));
+    }));
+    main.append(footer);
   }
-  async function draw(){
-    const snapshot=await action('state');
+  async function draw(snapshot){
+    snapshot??=await action('state');
     if(disposed)return;
     view=snapshot;
-    void watchHome(snapshot.changeVersion);
+    if(!manual)void watchHome(snapshot.changeVersion);
     main.replaceChildren();
     if(view.readOnly){
       main.append(el('h2','圆桌会议'),el('p','当前聊天 · '+view.thread),
@@ -600,6 +630,13 @@ export function mount(root,bridge){
     const site=view.sites.find(x=>x.url===view.site);
     if(page==='settings')return settings(site);
     if(page==='site'){header('添加站点');return siteForm({})}
+    if(workspace && page==='chat')return workspace.choose(edit,view);
+    if(workspace && page==='binding'){
+      const bound=workspace.binding(edit,view);
+      if(bound)return joined(bound);
+      page='home';
+    }
+    if(manual)main.append(button('刷新状态',()=>draw(),'wide'));
     if(view.meeting)return joined(view.meeting);
     if(!site?.account)return login(site);
     return meetings();
@@ -623,29 +660,53 @@ export function mount(root,bridge){
     finally{watching=false;}
   }
   let checkingState=false;
-  const canRefresh=()=>!disposed && !busy && !document.hidden && page==='home' && view && !shadow.querySelector('dialog[open]');
+  const canRefresh=()=>!disposed && !busy && !document.hidden && (page==='home' || (workspace && ['binding','chat'].includes(page))) && view && !shadow.querySelector('dialog[open]');
   async function refresh(event){
-    if(checkingState || !canRefresh())return;
+    if(manual || checkingState || !canRefresh())return;
     if(!watching && view)void watchHome(view.changeVersion);
     checkingState=true;
     changedWhileBusy=false;
     const previous=view;
     try{
+      if(page==='chat'){
+        const pending=edit;
+        if(pending?.requestId){
+          const status=await action('join_status',{requestId:pending.requestId});
+          if(edit===pending && canRefresh()){
+            if(status.state==='joined')await run(()=>go('binding',status.bindingId));
+            else if(status.state==='confirming' || status.state==='refused')pending.onStatus?.(status);
+          }
+        }
+        return;
+      }
       const updated=await action('state');
       if(!canRefresh()){changedWhileBusy=true;return;}
       if(view!==previous)return;
       if(event?.type==='visibilitychange' || Boolean(updated.meeting)!==Boolean(previous.meeting) ||
          updated.meeting?.bindingId!==previous.meeting?.bindingId ||
-         updated.meeting?.wake!==previous.meeting?.wake)await run(draw);
+         updated.meeting?.wake!==previous.meeting?.wake ||
+         (workspace && (JSON.stringify(updated.attending)!==JSON.stringify(previous.attending) ||
+           JSON.stringify(updated.recovering)!==JSON.stringify(previous.recovering))))await run(()=>draw(updated));
     }catch(error){if(!disposed)feedback.textContent=error.message;}finally{checkingState=false;if(changedWhileBusy && canRefresh())void refresh();}
   }
   shadow.addEventListener('close',()=>{if(changedWhileBusy)void refresh()},true);
-  document.addEventListener('visibilitychange',refresh);
-  main.append(button('重新读取状态',draw));
-  run(draw);
+  if(manual){
+    let initial=true;
+    bridge.onSnapshot(snapshot=>{
+      if(!initial || busy || disposed)return;
+      initial=false;
+      run(()=>draw(snapshot));
+    });
+    main.append(el('h2','圆桌会议'),el('p','点击读取当前聊天的会议状态。'),
+      button('读取圆桌状态',()=>{initial=false;return draw()},'primary'));
+  }else{
+    document.addEventListener('visibilitychange',refresh);
+    main.append(button('重新读取状态',()=>draw()));
+    run(draw);
+  }
   return ()=>{
     disposed=true;
-    for(const watchId of [homeWatch,joinWatch])void bridge.call('stop_wait',{watchId}).catch(()=>{});
+    if(!manual)for(const watchId of [homeWatch,joinWatch])void bridge.call('stop_wait',{watchId}).catch(()=>{});
     document.removeEventListener('visibilitychange',refresh);
     for(const dialog of shadow.querySelectorAll('dialog[open]'))dialog.close();
     host.remove();

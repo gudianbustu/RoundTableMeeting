@@ -153,38 +153,66 @@ export function overview(thread) {
     db.prepare('SELECT id, site, participant, mode FROM bindings LEFT JOIN binding_modes ON binding_modes.binding=id WHERE thread=? AND room IS NOT NULL').all(thread)};
 }
 
-export async function attend(thread, link, mode = defaultMode()) {
+function reserveAdmission(thread, link, expectedId) {
   const url = new URL(link);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
       !url.pathname.endsWith('/agent/invite') || !url.searchParams.get('t')) throw Error('请输入完整的圆桌邀请链接');
   const site = new URL('../', url).href.replace(/\/$/, '');
   const invitation = createHash('sha256').update(url.searchParams.get('t')).digest('hex');
   // SQLite serializes this conditional insert across every plugin process.
-  db.prepare(`INSERT OR IGNORE INTO bindings(id,thread,site,invitation)
+  if(!expectedId)db.prepare(`INSERT OR IGNORE INTO bindings(id,thread,site,invitation)
     SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM bindings WHERE thread=?)`)
     .run(randomUUID(),thread,site,invitation,thread);
   const row = db.prepare('SELECT * FROM bindings WHERE site=? AND invitation=?').get(site,invitation);
+  if(expectedId && row?.id!==expectedId)throw Error('原邀请或入会记录不匹配，请核对原聊天');
   if (!row) throw Error('当前聊天已经入会或正在入会，请先退会再换会议');
   if (row.thread !== thread) throw Error('这份邀请已绑定其他聊天');
+  return row;
+}
+
+export async function attend(thread, link, mode = defaultMode(), admission) {
+  if(!admission && host.attendDirect)
+    return host.attendDirect({db,thread,link,mode,reserveAdmission,finishAdmission});
+  const row=reserveAdmission(thread,link,admission?.bindingId);
+  return finishAdmission(row,link,mode,admission);
+}
+
+async function finishAdmission(row,link,mode,admission) {
+  const {thread,site}=row;
   if (!row.room) {
-    let result;
-    try { result=await request(row,'join',{link,admissionId:row.id}); }
+    let result=admission?.accepted;
+    try {
+      if(!result){
+        result=await request(row,'join',{link,admissionId:row.id});
+        admission?.checkpoint(result);
+      }
+    }
     catch(error){
-      if ([400,401,403,404,409,410,422,429].includes(error.status))
-        db.prepare('DELETE FROM bindings WHERE id=? AND room IS NULL').run(row.id);
+      if ([400,401,403,404,409,410,422,429].includes(error.status)){
+        if(admission)admission.refuse();
+        else db.prepare('DELETE FROM bindings WHERE id=? AND room IS NULL').run(row.id);
+      }
       throw error;
     }
     const response = await fetch(site + '/api/agent/plugin-control', {method:'POST',redirect:'error',
       headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(30000),
       body:JSON.stringify({room:result.room,mode})});
+    if(response.status===410 && admission){
+      if(admission.expire(result.room))throw Error('参会凭据已失效，请在面板重新加入');
+      throw Error('入会状态已变化，请刷新面板核对');
+    }
     if (!response.ok) throw Error('服务端未确认入会模式');
     const status = await response.json();
     if (!['wake','next'].includes(status.mode)) throw Error('服务端返回未知入会模式');
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,status.mode);
-      if(status.mode==='next')beginGoal(row);
-      db.prepare('UPDATE bindings SET room=?,participant=? WHERE id=?').run(result.room,result.participantId,row.id);
+      if(!admission || !binding(row.id)?.room){
+        db.prepare('INSERT OR REPLACE INTO binding_modes VALUES(?,?)').run(row.id,status.mode);
+        if(status.mode==='next')beginGoal(row);
+        const saved=db.prepare('UPDATE bindings SET room=?,participant=? WHERE id=?').run(result.room,result.participantId,row.id);
+        if(!saved.changes)throw Error('该入会请求已结束');
+        admission?.record(row.id,result.room);
+      }
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
@@ -499,7 +527,7 @@ export function shutdown(){
   if(!workers.size)db.close();
 }
 
-const workspace=panelWorkspace(db,{attend,act,overview,defaultMode,admissionResult,stableChatId:host.stableChatId,canStartConversation:host.canStartConversation});
+const workspace=panelWorkspace(db,{attend,reserveAdmission,act,overview,defaultMode,admissionResult,createRequests:host.createRequests,stableChatId:host.stableChatId,canStartConversation:host.canStartConversation});
 
 export async function workspaceAction(thread,op,data={},signal){
   const key=(data.draftId || thread)+'/'+data.watchId;
@@ -519,7 +547,12 @@ export async function workspaceAction(thread,op,data={},signal){
     }finally{if(panelWaits.get(key)===controller)panelWaits.delete(key);}
   }
   const version=revision();
-  const result=await workspace(thread,op,data);
-  if(op==='confirm_join')changed();
+  let result;
+  try{result=await workspace(thread,op,data)}
+  catch(error){
+    if(host.createRequests && op==='confirm_join')changed();
+    throw error;
+  }
+  if(op==='confirm_join' || op==='cancel_join')changed();
   return op==='overview'?{...result,changeVersion:version}:result;
 }

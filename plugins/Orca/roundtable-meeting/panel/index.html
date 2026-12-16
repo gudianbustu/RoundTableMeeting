@@ -9,96 +9,13 @@
 :root{color-scheme:light dark;--color-text-primary:var(--orca-foreground);--color-text-secondary:var(--orca-muted-foreground);--color-text-danger:var(--orca-destructive);--color-background-primary:var(--orca-background);--color-background-secondary:var(--orca-secondary);--color-background-tertiary:var(--orca-accent);--color-border-secondary:var(--orca-border)}
 html,body{height:100%;margin:0;overflow-x:hidden;background:var(--orca-background);color:var(--orca-foreground);font:14px/1.5 var(--orca-font-sans)}
 body{display:flex;flex-direction:column}
-/* 聊天选择栏：Orca 面板拿不到“当前聊天”，需要显式选择绑定目标。控件风格与共享面板一致。 */
-.chat-bar{flex:none;display:flex;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--color-border-secondary)}
-.chat-bar select,.chat-bar button{font:inherit;color:inherit;border:1px solid var(--color-border-secondary);border-radius:8px;background:var(--color-background-secondary);padding:7px 10px;max-width:100%}
-.chat-bar button{cursor:pointer;white-space:nowrap;flex:none}
-.chat-bar button:hover{background:var(--color-background-tertiary)}
-.chat-bar button:disabled{opacity:.5;cursor:default}
-.chat-picker{position:relative;flex:1;min-width:0}
-.chat-picker select{display:block;appearance:none;-webkit-appearance:none;width:100%;cursor:pointer;padding-block:4px;padding-inline-end:32px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-/* 自绘下拉箭头，不使用浏览器原生控件外观（与共享面板 .site-picker::after 同款）。 */
-.chat-picker::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
-.chat-picker:has(select:disabled)::after{opacity:.5}
-.chat-bar select:focus-visible,.chat-bar button:focus-visible{outline:2px solid var(--orca-ring);outline-offset:2px}
 #panel{flex:1;min-height:0}
-#panel>p{margin:16px;color:var(--color-text-secondary)}
-#panel>p#error{white-space:pre-wrap;color:var(--color-text-danger)}
 </style>
 </head>
 <body>
-<div id="chat-bar" class="chat-bar">
-  <span class="chat-picker"><select id="chat-select" aria-label="绑定聊天" disabled><option>正在读取聊天…</option></select></span>
-  <button id="chat-refresh" type="button" title="重新读取聊天列表">刷新</button>
-</div>
 <div id="panel"></div>
 <script type="module">
 /*__PANEL_SOURCE__*/
-// Orca 面板壳：面板是工作区级视图，拿不到“当前聊天”，由顶部的选择栏显式绑定一个聊天（threadId 是 Orca 会话 ID）。
-const select=document.getElementById('chat-select');
-const refreshButton=document.getElementById('chat-refresh');
-const panelRoot=document.getElementById('panel');
-const CHOOSE='请选择要绑定的聊天';
-let currentThread;
-let dispose;
-
-// 卸载当前面板并把提示写进 #panel：与共享面板的 #error 一致，用 textContent 写入，不拼接 HTML。
-function message(text,isError=false){
-  dispose?.();dispose=undefined;
-  panelRoot.replaceChildren();
-  if(text==null)return;
-  const p=document.createElement('p');
-  if(isError)p.id='error';
-  p.setAttribute('role','status');p.textContent=text;
-  panelRoot.append(p);
-}
-// 可绑定聊天的数据源：worker 的 chats.list（CLI `orca agent list`），返回 Orca 会话 ID 与仓库、工作区。
-// 不走 orca.host.call('agents.list')：它给的是 agent 自身会话 ID，CLI 拒绝投递，且只覆盖聚焦工作区。
-async function chats(){
-  const items=await orca.plugin.request('chats.list');
-  return Array.isArray(items)?items.filter(i=>typeof i?.sessionId==='string'&&i.sessionId):[];
-}
-// 聊天状态用中文展示；未知状态原样显示。title 为空时回退 agent。
-const STATE_LABEL={working:'处理中',blocked:'等待确认',waiting:'等待输入',done:'空闲'};
-const stateLabel=state=>STATE_LABEL[state]??state??'';
-function textOf(item){
-  const parts=[item.title||item.agent||'聊天'];
-  if(item.agent&&item.agent!==parts[0])parts.push(item.agent);
-  const state=stateLabel(item.state);
-  if(state)parts.push(state);
-  return parts.join(' · ');
-}
-// 按仓库 / 工作区分组：worker 已按最近活动排好序，这里按首次出现的顺序建组，组内保持该顺序。
-// folder 型工作树没有 repo，标签只显示工作区。
-function groupChats(items){
-  const groups=new Map();
-  for(const item of items){
-    const label=[item.repo,item.workspace].filter(Boolean).join(' / ')||'其他聊天';
-    if(!groups.has(label))groups.set(label,[]);
-    groups.get(label).push(item);
-  }
-  return groups;
-}
-// 只有唯一一个聊天时自动绑定；多个时保留已选项，否则等待用户选择。返回当前绑定是否仍有效。
-function renderChats(items){
-  select.replaceChildren();
-  if(!items.length){
-    select.add(new Option('没有可绑定的聊天',''));select.value='';select.disabled=true;
-    currentThread=undefined;return false;
-  }
-  select.disabled=false;
-  // 多个聊天且未选中时插入不可选的占位项：select.value='' 必须对应真实 option，否则 selectedIndex=-1 会显示成空白。
-  const exists=Boolean(currentThread)&&items.some(i=>i.sessionId===currentThread);
-  if(!exists)currentThread=items.length===1?items[0].sessionId:undefined;
-  if(!currentThread)select.add(new Option(CHOOSE,''));
-  for(const [label,group] of groupChats(items)){
-    const optgroup=document.createElement('optgroup');optgroup.label=label;
-    for(const item of group)optgroup.append(new Option(textOf(item),item.sessionId));
-    select.append(optgroup);
-  }
-  select.value=currentThread??'';
-  return exists;
-}
 function openLink(url){
   let protocol;
   try{protocol=new URL(url).protocol}catch{throw Error('无法识别的链接：'+url)}
@@ -118,57 +35,271 @@ function jsonInput(value){
   }
   return value;
 }
-function mountPanel(){
-  // 桥与 codex/adapter.js 对照：open_link 交给宿主外壳打开，start_join 与其余 op 都走 worker。
-  // 闭包捕获 thread 而不是读 currentThread：切换聊天后，旧面板在途的请求不会串到新聊天。
-  const thread=currentThread;
-  return mount(panelRoot,{version:1,rolePrompts:true,async call(op,data={}){
-    if(op==='open_link')return await openLink(data.url);
-    return await orca.plugin.request(op,jsonInput({threadId:thread,...data}));
-  }});
-}
-function draw(){
-  dispose?.();dispose=undefined;
-  panelRoot.replaceChildren();
-  // 未绑定聊天时主体留空：顶部选择栏的占位项已是引导，不再重复一行提示。
-  if(!currentThread)return;
-  try{dispose=mountPanel()}
-  catch(error){message(error?.message??String(error),true)}
-}
-select.onchange=()=>{currentThread=select.value||undefined;draw()};
-refreshButton.onclick=()=>reload(true);
-let seq=0;
-let inflight=false;
-// 重读聊天列表。agent 状态事件很频繁：事件触发时只在绑定失效后才重挂载面板，避免清空用户正在填写的
-// 表单和对话框；用户点“刷新”则总是重挂载。首次加载时面板尚未挂载（dispose 为空），必须挂载一次。
-// 已有重读在途时，事件触发直接跳过（在途那次返回时拿到的就是最新列表），避免高频事件反复发起 IPC。
-function reload(redraw){
-  if(!redraw&&inflight)return;
-  return runReload(redraw);
-}
-async function runReload(redraw){
-  const token=++seq;
-  inflight=true;
-  refreshButton.disabled=true;
-  try{
-    const items=await chats();
-    if(token!==seq)return;
-    const bound=renderChats(items);
-    if(redraw||!bound||!dispose)draw();
-  }catch(error){
-    if(token!==seq)return;
-    message(error?.message??String(error),true);
-  }finally{
-    if(token===seq){inflight=false;refreshButton.disabled=false}
+const workspaceStyles=`
+.panel:has(.meeting-list){overflow:auto}
+main:has(.meeting-list){min-height:fit-content}
+.meeting-list{flex:auto;overflow:visible}
+.orca-home,.orca-choice,.orca-binding{overflow-wrap:anywhere}
+.orca-home summary{cursor:pointer;font-size:13px}
+.orca-home details{margin-block:8px}
+.orca-hint,.orca-binding{font-size:13px;line-height:1.55}
+.orca-choice{padding-block:16px}
+.orca-choice h2{font-size:17px}
+.orca-choice h3{font-size:13px;font-weight:500}
+.orca-choice .row{flex-wrap:wrap}
+.orca-choice input[type=search]{flex:1;min-width:8em}
+.orca-instruction textarea{width:100%;resize:vertical;font:inherit;padding:8px;border-radius:8px;color:inherit;background:var(--color-background-secondary);border:1px solid var(--color-border-secondary)}
+.orca-chat,.orca-card{display:flex;align-items:center;gap:10px;text-align:start;padding:10px;margin:6px 0;width:100%;border-radius:9px;border:1px solid var(--color-border-secondary);cursor:pointer}
+.orca-chat strong,.orca-card strong,.orca-chat small,.orca-card small{display:block}
+.orca-chat:hover,.orca-chat:has(:checked){background:var(--color-background-secondary)}
+.orca-chat:has(:checked){border-color:currentColor}
+.orca-chat input{margin:0;flex:none;width:auto}
+.orca-chat strong{display:flex;gap:6px;align-items:baseline;justify-content:space-between}
+.orca-chat code{font-size:12px;font-weight:400;color:var(--color-text-secondary);white-space:nowrap}
+.orca-chat:focus-within,:focus-visible{outline:2px solid var(--orca-ring,currentColor);outline-offset:2px}
+.orca-actions{position:sticky;bottom:0;background:var(--color-background-primary,Canvas);padding-block:6px}
+.orca-actions button{margin:4px 0}
+.orca-card{justify-content:space-between}
+.orca-home .join-assist{margin:8px 0}.orca-home .join-assist small{display:block}
+.orca-card::after{content:"›";font-size:18px}
+.orca-choice [role=status]{font-size:13px}
+@container (max-width:340px){.meeting-heading{flex-wrap:wrap}.meeting-heading input{order:1;flex-basis:100%}}
+`;
+const STATE_LABEL={working:'处理中',blocked:'等待确认',waiting:'等待输入',done:'空闲'};
+function workspace({main,el,row,button,action,go}){
+  let refreshVisible;
+  for(const event of ['workspace.changed','agent.status.changed']){
+    try{orca.on(event,()=>refreshVisible?.())}catch{}
   }
+  const short=(id,items=[])=>{
+    let length=8;
+    while(length<id.length && items.some(x=>x.sessionId!==id && x.sessionId.endsWith(id.slice(-length))))length++;
+    return id.slice(-length);
+  };
+  const group=item=>[item.bot,item.repo,item.workspace].filter(Boolean).join(' / ') || '其他工作区';
+  const summary=item=>{
+    const time=item.updatedAt?new Date(item.updatedAt).toLocaleString('zh-CN',{dateStyle:'short',timeStyle:'short'}): '活动时间未知';
+    return [item.agent,STATE_LABEL[item.state]||item.state||'状态未知',time].filter(Boolean).join(' · ');
+  };
+  function home(view){
+    const area=el('section',null,'orca-home');
+    const help=el('details');
+    help.append(el('summary','已有私密邀请？在当前聊天直接入会'),
+      el('p','在已启用插件的目标聊天发送“请用 meeting_attend 和这份完整私密邀请入会”，并附上完整链接。中断时在原聊天用同一完整邀请重试，无须登录面板。若未提供聊天 ID，请启用插件 MCP 后新开聊天。','orca-hint'));
+    area.append(help);
+    const labels=[];
+    const sessions=[...view.recovering,...view.attending].map(m=>({sessionId:m.thread}));
+    function chatLabel(m){
+      const label=el('small','#'+short(m.thread,sessions));
+      label.title=m.thread;
+      labels.push({id:m.thread,label});
+      return label;
+    }
+    if(view.recovering.length)area.append(el('h3','入会未完成'));
+    for(const m of view.recovering){
+      const card=el('section',null,'join-assist');
+      card.append(el('strong',m.title+' · '+m.name),chatLabel(m),
+        el('p',m.modePending?'服务器已接受入会，接收方式待确认。':'入会结果未知，请先核对原聊天。'));
+      const recover=button('获取原聊天恢复指令',async()=>{
+        const {requestId}=await action('recover_join',{bindingId:m.bindingId,target:m.thread});
+        recover.replaceWith(el('p','只发给原聊天，继续本次入会。'),instruction(requestId,'恢复指令'));
+      },'wide');
+      card.append(recover);area.append(card);
+    }
+    if(view.attending.length)area.append(el('h3','已入会'));
+    for(const m of view.attending){
+      const open=button('',()=>go('binding',m.bindingId),'orca-card');
+      const text=el('span',null,'grow');
+      text.append(el('strong',m.title||m.site),chatLabel(m),
+        el('small',[m.name||'身份待核实',m.mode==='next'?'持续参会':m.mode==='wake'?'来信唤醒':'方式待核实'].join(' · ')));
+      open.append(text);area.append(open);
+    }
+    main.append(area);
+    if(labels.length)void action('chats.list').then(({items})=>{
+      if(!area.isConnected)return;
+      const all=[...items,...sessions];
+      for(const {id,label} of labels){
+        const chat=items.find(x=>x.sessionId===id);
+        label.textContent=[chat?.title,'#'+short(id,all)].filter(Boolean).join(' · ');
+      }
+    }).catch(()=>{}); // Keep the precise short IDs when CLI metadata is unavailable.
+  }
+  function instruction(requestId,label){
+    const box=el('div',null,'orca-instruction');
+    const command=el('textarea');command.readOnly=true;
+    command.setAttribute('aria-label',label);command.rows=5;
+    command.value='请在本聊天调用圆桌 meeting_confirm_join，requestId='+requestId+'。成功后按 guide 参会。';
+    const copy=button('复制'+label,async()=>{
+      try{await navigator.clipboard.writeText(command.value);copy.textContent='已复制'}
+      catch{command.focus();command.select();copy.textContent='已选中，请手动复制'}
+    },'primary');
+    box.append(command,copy);
+    return box;
+  }
+  function binding(id,view){
+    const value=view.attending.find(m=>m.bindingId===id);
+    if(!value)return;
+    const same=view.sites.some(s=>s.url===value.site && s.url===view.site && s.account);
+    return {...value,siteName:value.siteName||value.site,title:value.title||'会议待核实',
+      name:value.name||'参会者 '+value.participant,wake:value.mode==='wake',
+      modeFixed:!value.mode||!value.meetingId||!same,same};
+  }
+  function describe(m){
+    const id=el('p','已入会 · '+m.thread,'orca-binding');
+    main.append(id);
+    action('chats.list').then(({items})=>{
+      const item=items.find(x=>x.sessionId===m.thread);
+      id.textContent=item?['已入会',group(item),item.title||'标题不可用',m.thread].join(' · '):
+        '已入会 · 聊天已关闭或不可投递 · '+m.thread;
+    }).catch(()=>{id.textContent+=' · 暂无法核实聊天状态'});
+    if(!m.same)main.append(el('p','切换到绑定站点并登录后可核实详情和管理接收方式。'));
+    else if(!m.meetingId)main.append(button('核实会议和身份',async()=>{
+      await action('resolve_binding',{bindingId:m.bindingId});await go('binding',m.bindingId);
+    },'wide'));
+  }
+  function choose(model,view){
+    const area=el('section',null,'orca-choice');
+    main.append(area);
+    const back=button('取消',async()=>{
+      if(model.requestId){
+        const result=await action('cancel_join',{requestId:model.requestId});
+        if(result.state==='joined')return go('binding',result.bindingId);
+      }
+      return go('home');
+    });
+    if(model.site!==view.site || model.revision!==view.revision || !view.profiles.some(p=>p.id===model.identity)){
+      area.append(el('p','站点、账号、身份或接收方式已变化，请重新选择。'),back);return;
+    }
+    const heading=row(el('h2','选择参会聊天'),back);
+    area.append(heading,el('strong',model.title),el('p',model.site+' · '+model.account),el('p',model.name+' · '+(model.mode==='next'?'持续参会':'来信唤醒')));
+    const content=el('div');
+    area.append(content);
+    const status=el('p','正在读取聊天…');status.setAttribute('role','status');
+    const search=el('input');search.type='search';search.placeholder='搜索标题、Bot 或工作区';
+    search.setAttribute('aria-label','搜索参会聊天');
+    const list=el('div');
+    const refresh=button('刷新',()=>reload());
+    const claim=button('由聊天主动认领',()=>prepare('claim'),'wide');
+    const send=button('发送确认请求',()=>prepare('target'),'primary');
+    const actions=el('div',null,'orca-actions');
+    actions.append(send);
+    content.append(claim,el('h3','或指定一个聊天'),row(search,refresh),status,list,actions);
+    let items=[],warning='',selected,sequence=0;
+    send.disabled=true;
+    function renderChats(){
+      const query=search.value.trim().toLowerCase();
+      const groups=new Map();
+      const previous=list.querySelector('input:focus')?.value;
+      list.replaceChildren();
+      send.disabled=true;
+      for(const item of items){
+        if(![item.title,item.workspace,item.bot,item.repo,item.sessionId].some(s=>s?.toLowerCase().includes(query)))continue;
+        const key=group(item);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(item);
+      }
+      for(const [key,groupItems] of groups){
+        list.append(el('h3',key));
+        for(const item of groupItems){
+          const radio=el('input');radio.type='radio';radio.name='chat';radio.value=item.sessionId;
+          radio.checked=item.sessionId===selected;
+          if(radio.checked)send.disabled=false;
+          radio.onchange=()=>{selected=item.sessionId;send.disabled=false};
+          const label=el('label',null,'orca-chat'),body=el('span',null,'grow');
+          const title=el('strong',item.title||'标题不可用');
+          title.append(el('code','#'+short(item.sessionId,items)));
+          body.append(title,el('small',summary(item)));
+          label.append(radio,body);list.append(label);
+          if(previous===radio.value)radio.focus({preventScroll:true});
+        }
+      }
+      const hint=!items.length?'没有可投递的聊天，可在新聊天中认领。':!groups.size?'没有匹配的聊天。':'仅所选聊天可确认，请核对短 ID。';
+      status.textContent=[warning,hint].filter(Boolean).join('。');
+    }
+    async function reload(){
+      if(!list.isConnected)return;
+      const current=++sequence;
+      refresh.disabled=send.disabled=true;
+      try{
+        const data=await action('chats.list');
+        if(current!==sequence || !list.isConnected)return;
+        items=data.items;warning=data.warning;
+        if(selected && !items.some(i=>i.sessionId===selected)){
+          selected=undefined;warning='所选聊天已关闭或不可投递，请重新选择。'+warning;
+        }
+      }catch(error){
+        if(current!==sequence)return;
+        items=[];selected=undefined;warning=error.message;
+      }
+      refresh.disabled=false;renderChats();
+    }
+    async function prepare(kind){
+      const target=kind==='target'?selected:undefined;
+      const chat=items.find(item=>item.sessionId===target);
+      const label=chat?[chat.title,'#'+short(target,items)].filter(Boolean).join(' · '):'';
+      const {requestId}=await action('join',{kind,target,meetingId:model.meetingId,identity:model.identity,
+        name:model.name,account:model.account,revision:model.revision,mode:model.mode});
+      model.requestId=requestId;
+      const controls=el('div');
+      const show=result=>{
+        if(result.state==='joined')return go('binding',result.bindingId);
+        controls.replaceChildren();
+        if(result.state==='confirming'){
+          status.textContent='入会未完成。如已中断，请返回列表获取恢复指令。';
+          content.querySelector('.orca-instruction')?.remove();back.hidden=true;
+        }else if(result.state==='refused'){
+          back.hidden=false;status.textContent='服务器拒绝了本次入会，请核对后在原聊天重试或取消。';
+        }else if(result.state==='failed'){
+          status.textContent='请求未送达。请确认目标聊天后重试。';
+          controls.append(button('重试投递',()=>sendRequest({retry:true}),'wide'));
+        }else if(result.state==='unknown'){
+          status.textContent='未能确认投递结果，请先查看原聊天和入会结果。';
+          if(result.canCheck)controls.append(button('核对原投递回执',()=>sendRequest({checkReceipt:true}),'wide'));
+          else controls.append(el('p','未取得可核对的回执。若原聊天未收到，请取消本次请求后重新选择。'));
+        }else if(result.state==='delivered')status.textContent='Orca 已受理请求，等待聊天确认。';
+        else status.textContent='等待目标聊天确认。';
+      };
+      model.onStatus=show;
+      const sendRequest=async options=>{
+        status.textContent=options?.checkReceipt?'正在核对原投递回执…':'正在向指定聊天投递…';
+        try{return show(await action('start_join',{requestId,target,...options}))}
+        catch(error){status.textContent=error.message}
+      };
+      content.replaceChildren(status);
+      heading.firstChild.textContent='等待入会确认';
+      if(kind==='claim'){
+        status.textContent='只将以下指令发给目标聊天。首个成功认领的聊天将绑定本场会议。';
+        content.append(instruction(requestId,'认领指令'));
+      }else{
+        const selectedChat=el('p','指定聊天 · '+label);
+        selectedChat.title=target;
+        content.prepend(selectedChat);
+        await sendRequest();
+      }
+      content.append(controls,button('查看入会结果',async()=>show(await action('join_status',{requestId})),'wide'),
+        button('返回会议列表',()=>go('home'),'wide'),el('small','返回列表不会取消请求。'));
+    }
+    search.oninput=renderChats;
+    let dirty=false,loading=false;
+    refreshVisible=async()=>{
+      dirty=true;
+      if(loading)return;
+      loading=true;
+      try{while(dirty && list.isConnected){dirty=false;await reload()}}
+      finally{loading=false}
+    };
+    void reload();
+  }
+  return {home,binding,describe,choose};
 }
-window.addEventListener('pagehide',()=>dispose?.());
-// 聚焦的工作区切换、终端开闭、agent 状态变化都会改变可绑定的聊天列表，事件到达时自动重读。
-// 用箭头包装而不是直接传 reload：事件 payload 会被当成 redraw 参数。
-for(const event of ['workspace.changed','agent.status.changed']){
-  try{orca.on(event,()=>reload())}catch(error){console.warn('无法订阅 '+event,error)}
-}
-reload();
+const dispose=mount(document.getElementById('panel'),{
+  version:1,rolePrompts:true,workspace,styles:workspaceStyles,
+  async call(op,data={}){
+    if(op==='open_link')return await openLink(data.url);
+    return await orca.plugin.request(op,jsonInput(data));
+  }
+});
+window.addEventListener('pagehide',dispose,{once:true});
 </script>
 </body>
 </html>

@@ -16,7 +16,7 @@ const panel = {
   _meta: { ui: { resourceUri: resource.uri }, ...(host.panelMetadata ?? { 'openai/ui': { entrypoints: [{ type: 'thread' }] } }) }
 };
 const workspace = {
-  name: 'workspace', description: '读取当前聊天的面板状态',
+  name: 'workspace', description: '读取面板状态或执行用户选择的站点、身份和会议操作',
   inputSchema: { type:'object', properties:{op:{type:'string'},data:{type:'object'}}, required:['op'], additionalProperties:false },
   _meta: { ui: { visibility: ['app'] } }
 };
@@ -35,7 +35,14 @@ async function dispatch(method, params, signal) {
       if (params.uri !== resource.uri) throw Object.assign(Error('未知面板资源'), { code: -32602 });
       return { contents: [{ ...resource, text: await readFile(new URL('./panel.html', import.meta.url), 'utf8') }] };
     case 'tools/call': {
-      if ((!host.panelResource || host.panelMetadata) && params.name === 'panel') return { content: [] };
+      if ((!host.panelResource || host.panelMetadata) && params.name === 'panel') {
+        const id=params._meta?.threadId;
+        if(!host.thread && typeof id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)){
+          const {meeting,site}=await workspaceAction(id,'overview');
+          if(meeting)return {content:[],_meta:{roundtablePanel:{meeting,site,sites:[]}}};
+        }
+        return {content:[]};
+      }
       let thread = host.thread ? host.thread(params) : params._meta?.threadId;
       if (!thread && host.canStartConversation && params.name === 'workspace' && params.arguments?.op !== 'confirm_join') {
         const id = params.arguments?.data?.draftId;

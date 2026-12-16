@@ -17,7 +17,7 @@
 | Codex（本地圆桌插件缓存 0.2.13） | 项目渲染器把共享 panel.js 与 Codex 桥内联为 HTML；本次在内存构建并检查输出完整包含共享源码。本机插件包也有 panel.html 和后台 server.py。沿用现有面板作为基线。 | 现有适配器执行 MCP UI 握手、接收主题、调用宿主工具。后台用可信线程上下文解析绑定。本次核验构建，没有重跑桌面端离线重投。 |
 | DeepSeek Harness 0.2.2-rc.5 | 本机 app.asar 内置 dsh-client-ui-sidebar-right，其 contract/slots.ts 声明 sidebar.right.pane.tab，session-view.ts 持有 sessionId。选用原生侧栏壳，在标签内容挂载共享 DOM。 | 壳在宿主视图生命周期中获取上下文，后端重新验证会话归属。确认切换 A/B 后上下文随之更新，以及关闭标签后服务端扩展仍可定向通知 A。 |
 | ZCode 4.1.2 | 官方 UI 插件契约支持清单声明 ui.surfaces、工具标明目标 surface、注册 ui:// HTML 资源；本机可见官方 UI 类插件包。采用会话侧面板与 MCP Apps 桥。 | 验证侧面板所属会话与工具调用上下文能否稳定对应；单独验证原聊天卸载、重新打开和面板销毁后的定向投递。 |
-| Orca 1.4.290 | `trusted-worker` 常驻 worker + 原生 HTML 面板。 | 面板工作区级、无当前聊天，经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`，按仓库与工作区分组选择绑定目标；MCP 仅新聊天注入 `ORCA_AGENT_SESSION_ID`；`agent send` 投递；无 session goal API。 |
+| Orca 1.4.290 | `trusted-worker` 常驻 worker + 原生 HTML 面板。 | 面板工作区级、无当前聊天，经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`，先选会议和身份，再指定聊天或交由聊天认领；MCP 仅新聊天注入 `ORCA_AGENT_SESSION_ID`；`agent send` 投递；无 session goal API。 |
 | Antigravity App 2.38.0 | 官方自 2.34.0 起支持 MCP Apps；本机包含 mcpAppViews.js 和 mcpAppViewPreload.js。采用 aux_pane 会话侧栏，手动打开时允许空参数。 | 全局页面缺少会话级消息能力；侧栏关闭会中止视图内未完成的工具调用。会话级工具通过宿主提供的 conversation_id 确认绑定。常驻 sidecar 使用 agentapi 向原聊天投递，收起侧栏和冷启动后已实测收到回复。向新聊天发送消息不能作为原聊天唤醒验收。 |
 | WorkBuddy AI 5.11.7 | 本机 app.asar 的 main/app-server-mcp-apps-host.js 含 ui/resourceUri、text/html;profile=mcp-app、tools/call 和 sessionId，另有专用 preload。优先试工具返回的会话内卡片。 | 厂商 MCP Apps 文档明确支持 WorkBuddy Code 的 Web UI 与 IDE 嵌入形态。当前桌面 AI 版仍须确认第三方工具准入、脚本执行、桥调用、同会话绑定和关闭后投递。企业导航页属于单独的企业配置入口。 |
 
@@ -45,9 +45,9 @@
 
 ### 2.2 Orca 宿主适配
 
-Orca 1.4.290 采用 `trusted-worker` 常驻 worker 与原生 HTML 面板。面板是工作区级视图，`orca.panel` 不提供“当前聊天”；面板经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`（Orca 会话 ID，与 MCP 注入的 `ORCA_AGENT_SESSION_ID` 一致），按仓库与工作区分组列出 `kind=chat` 的聊天供选择。`agents.list` 返回的是 agent 自身会话 ID，不能用于投递，面板不使用。插件级 stdio MCP 只在新聊天启动时注入 `ORCA_AGENT_SESSION_ID`，旧聊天不会出现 `meeting_*` 工具。终端型 agent 不能被 `agent send` 投递。插件指南页据此在 Orca 条目上标注“仅聊天方式”，说明终端会话既不会注入插件工具，也不能接收来信唤醒。
+Orca 1.4.290 采用 `trusted-worker` 常驻 worker 与原生 HTML 面板。面板是工作区级视图，`orca.panel` 不提供“当前聊天”；面板经 worker 调用 CLI `orca agent list` 取 `orcaSessionId`（Orca 会话 ID，与 MCP 注入的 `ORCA_AGENT_SESSION_ID` 一致），只列出 `kind=chat` 的可投递候选。通过本机 Bot 目录和 `orca bot chats`，按完整 Orca 会话 ID 唯一对应标题。普通项目聊天可用同一条 agent list 记录中可核实的 title，不读正文或摘要。Bot 标题优先，权限不足、归属冲突或标题未知时退回短 ID。候选、等待确认和已绑定卡片按同一完整 ID 显示名称。列表刷新保留完整 ID，目标消失则清除选择。面板用独立站点偏好浏览与建会，不根据候选数量或活跃度决定绑定。`agents.list` 返回的是 agent 自身会话 ID，不能用于投递，面板不使用。插件级 stdio MCP 只在新聊天启动时注入 `ORCA_AGENT_SESSION_ID`，旧聊天不会出现 `meeting_*` 工具。终端型 agent 不能被 `agent send` 投递。插件指南页据此在 Orca 条目上标注“仅聊天方式”，说明终端会话既不会注入插件工具，也不能接收来信唤醒。
 
-MCP 进程优先使用 `ORCA_CLI_COMMAND` 投递，worker 进程从 `process.execPath` 推导桌面端 `resources/bin/orca`，删除 `ELECTRON_RUN_AS_NODE` 后用 `execFile` 执行 `agent send`。Orca 面板不注入 `--color-*` 主题变量，面板壳把共享面板用到的 `--color-*` 别名到 `--orca-*`，随 `<html>` 的 `light`/`dark` class 切换。Orca 没有 session goal API，宿主设置 `host.goals=false` 关闭目标流程，`readGoal` 不再被调用，agent 只会收到 `meeting_next` 指引。
+普通 Node MCP 使用宿主指定的绝对路径 `ORCA_CLI_COMMAND`，桌面 worker 可从宿主进程路径推导 `resources/bin/orca`。每次校验可执行文件，不走 PATH。删除 `ELECTRON_RUN_AS_NODE` 后用 `execFile` 执行 `agent send`。Orca 面板不注入 `--color-*` 主题变量，面板壳把共享面板用到的 `--color-*` 别名到 `--orca-*`，随 `<html>` 的 `light`/`dark` class 切换。Orca 没有 session goal API，宿主设置 `host.goals=false` 关闭目标流程，`readGoal` 不再被调用，agent 只会收到 `meeting_next` 指引。
 
 ## 3. 共享代码与安装包
 

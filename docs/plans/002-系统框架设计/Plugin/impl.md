@@ -2,17 +2,17 @@
 
 ## 构建与装载
 
-从仓库根目录运行 `node plugins/Codex/panel/build.mjs`。渲染器把共享 [panel.js](../../../../plugins/shared/roundtable-panel/src/panel.js) 与 [Codex 桥](../../../../plugins/Codex/panel/adapter.js) 内联到插件包的 panel.html。该资源随包分发，修改任一输入都要重新构建。市场清单引用 [Codex 包](../../../../plugins/Codex/roundtable-meeting/.codex-plugin/plugin.json)，Codex 按包内 .mcp.json 使用 Node 启动同目录的 [stdio 服务](../../../../plugins/Codex/roundtable-meeting/server.mjs)。
+从仓库根目录运行 [构建脚本](../../../../Client/roundtable-panel/build.mjs) `node Client/roundtable-panel/build.mjs`。[渲染器](../../../../Client/roundtable-panel/codex/render.mjs) 将共享 [panel.js](../../../../Client/roundtable-panel/src/panel.js) 与 [Codex 桥](../../../../Client/roundtable-panel/codex/adapter.js) 内联到 [panel.html](../../../../plugins/Codex/roundtable-meeting/panel.html)。修改输入后重新构建。市场清单引用 [Codex 包](../../../../plugins/Codex/roundtable-meeting/.codex-plugin/plugin.json)，Codex 按包内 .mcp.json 使用 Node 启动 [stdio 服务](../../../../plugins/Codex/roundtable-meeting/server.mjs)。
 
-## 面板调用
+## Codex 面板调用
 
-1. panel 工具声明 thread 入口与 HTML 资源 URI。宿主通过 resources/read 加载页面，页面完成 ui/initialize 握手，应用主题并挂载共享视图。
-2. 首次挂载和点击“刷新状态”都会调用 state。Codex 桥发送 workspace 的 overview 请求，服务只读取宿主随请求附带的 _meta.threadId。缺少上下文时返回可见错误，面板允许重新读取。
-3. 返回的 _meta.workspace 包含 readOnly、thread 和 ISO 格式的 readAt。共享视图显示聊天标识与本地时间。每次刷新都重新请求，页面关闭后卸载视图。开发预览另有业务演示数据。事件订阅和投递归入 004。
+1. `panel` 声明 thread 入口与 HTML 资源 URI。服务从宿主的 `_meta.threadId` 识别聊天，已有绑定时可随工具结果提供 `_meta.roundtablePanel` 展示快照。宿主通过 resources/read 加载页面，页面完成 ui/initialize 握手后挂载。
+2. 仅初始化阶段接收父宿主的快照。无快照时由用户点击「读取圆桌状态」。手动读取、刷新或查看入会结果时，桥将 state 映射为一次 `workspace` 的 overview，使用返回的 `_meta.workspace` 绘制。该工具也能执行写入，保留原审批边界。
+3. 空闲、切回、重绘、事件和关闭不发起工具调用。拒绝或发送结果未知时由用户核对，取消不重试。后台收件及其他宿主的事件等待见 004。
 
 ## 桌面验收
 
-使用仓库市场装载 0.3.0 插件，在无会议的聊天 A 打开面板，确认聊天标识可见。隔一秒刷新，读取时间应变化。在聊天 B 打开面板应看到 B 的标识；关闭并重新打开 A 应再次读取 A。测试机器须能从 Codex 启动 Node。全局配置中不应有手动登记的同名 MCP。
+在聊天 A 打开已绑定会议，确认展示初始快照时没有后台审批。在无快照的聊天 B 确认只有手动读取才查询 B。反复切回、拒绝操作、关闭重开，确认不重复读取、投递或写入。测试机器须能从 Codex 启动 Node，全局配置中不应有手动登记的同名 MCP。
 
 若从外部 CLI 安装后已有聊天找不到 `meeting_panel`，按 [Codex 装载流程](Codex/design.md) 重启桌面端并回到原聊天。投递验收使用两个独立聊天，分别核对面板内发送、后台定向唤醒、忙时队列的轮次与标记。
 
@@ -61,8 +61,10 @@
 3. `orca plugin dev load .local/desktop-plugins/Orca/roundtable-meeting --json`（或 `orca plugin install .local/desktop-plugins/Orca/roundtable-meeting`）；若返回 `approval_required`，用 `orca plugin dev load .local/desktop-plugins/Orca/roundtable-meeting --approve <fingerprint>`
 4. Settings → MCP servers → From plugins 启用 `roundtable-meeting`
 5. **新开**聊天（旧聊天不生效），调用 `meeting_*`
-6. 面板顶部选择聊天后走面板入会；或在聊天内调用 `meeting_attend`
+6. 面板选择站点、身份和会议，点击加入后搜索聊天并发送确认请求，或复制本次认领指令到指定聊天。已有完整私密邀请时直接在目标聊天调用 `meeting_attend`。确认后在面板查看绑定、切换接收方式和退会
 7. 点名后确认被唤醒并回帖
+
+`src/host.mjs` 仅解析本机 CLI 元数据及发送回执。`src/requests.mjs` 与共享 workspace 校验选择版本，保存待确认、投递状态和准入占用。已受理不重发，结果未知且有回执标识时只按原命令核对。指定或认领中断后从面板「入会未完成」复制指令到原聊天。确认接收方式时若服务端明确返回 410 且未完成的凭据仍匹配，释放占用并重新加入。直入走 Orca 独立的本机恢复记录，只能由原聊天以原邀请继续。等待页可直接返回当前站点的列表，不提交旧站点操作。只有确认入会后才能操作接收方式与退会。
 
 GitHub 安装使用 README 中的版本化 npm 包。安装机运行包内的 `configure.mjs`，将本机 Node 和 MCP server 的绝对路径写入清单，再交给 Orca 校验、安装和授权。保留安装目录供插件启动 MCP。面板无网络访问，圆桌 HTTP/SSE 都由 trusted-worker 完成。终端型 agent 不能被 `agent send` 投递。插件级 MCP 只对新开的聊天生效。
 

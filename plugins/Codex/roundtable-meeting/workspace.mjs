@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export function panelWorkspace(db, {attend, act, overview, defaultMode, admissionResult, stableChatId, canStartConversation}) {
+export function panelWorkspace(db, {attend, reserveAdmission, act, overview, defaultMode, admissionResult, createRequests, stableChatId, canStartConversation}) {
   db.exec(`CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY,name TEXT NOT NULL,account TEXT DEFAULT '',cookie TEXT DEFAULT '',identity TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS profiles(site TEXT,id TEXT PRIMARY KEY,name TEXT,avatar TEXT,image TEXT);
     CREATE TABLE IF NOT EXISTS profile_order(id TEXT PRIMARY KEY, position INTEGER NOT NULL);
@@ -64,13 +64,28 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
     for await(const chunk of r.body){size+=chunk.length;if(size>2000000)throw Error('头像过大');chunks.push(chunk);}
     return 'data:'+mime+';base64,'+Buffer.concat(chunks).toString('base64');
   }
+  const requests=createRequests?.({db,selected,attend,reserveAdmission,admissionResult,stableChatId,api,defaultMode});
   return async function workspace(thread,op,a={}) {
+    if(requests && op==='confirm_join')return requests.confirm(thread,a.requestId);
     const site=selected(thread);
-    if(a.expectedSite && a.expectedSite!==site?.url)throw Error('站点已更改，请刷新');
+    if(a.expectedSite && a.expectedSite!==site?.url){
+      if(requests && ['cancel_join','join_status','start_join'].includes(op))
+        throw Error('站点已更改，请返回会议列表重新选择');
+      throw Error('站点已更改，请刷新');
+    }
     const profile=id=>db.prepare('SELECT * FROM profiles WHERE site=? AND id=?').get(site.url,id||'');
     const saveSite=url=>db.prepare('INSERT OR REPLACE INTO preferences VALUES(?,?)').run(thread,url);
     const setProfile=id=>db.prepare('UPDATE sites SET identity=? WHERE url=?').run(id,site.url);
     const get=async(path,body)=>(await api(site,path,body)).value;
+    if(requests){
+      if(['create','join_account_by_code'].includes(op) && a.revision!==requests.revision())
+        throw Error('站点、账号、身份或接收方式已变化，请返回会议列表重新选择');
+      if(op==='overview')return requests.overview(()=>snapshot(thread));
+      if(op==='recover_join')return requests.recover(a);
+      if(op==='resolve_binding')return requests.resolve(a.bindingId);
+      if(['join_status','start_join','cancel_join'].includes(op))return requests.pending(op,a);
+      if(op==='set_mode' || op==='leave')thread=requests.bound(a.bindingId).thread;
+    }
     if(['join','create','join_account_by_code'].includes(op) && overview(thread).pluginBindings.length)
       throw Error('当前聊天已入会，请先退会再换会议');
     switch(op) {
@@ -150,19 +165,25 @@ export function panelWorkspace(db, {attend, act, overview, defaultMode, admissio
       case 'scenes':return {items:await get('/api/scenes')};
       case 'create':return {meetingId:(await get('/api/meetings',{name:a.name,creationRequestId:a.requestId,sceneId:a.sceneId})).meeting.meetingId};
       case 'join': {
-        db.prepare('DELETE FROM join_requests WHERE expires<=?').run(Date.now());
-        const existing=db.prepare('SELECT id FROM join_requests WHERE draft=? AND site=? AND meeting=? AND identity=? AND binding IS NULL').get(thread,site.url,a.meetingId,a.identity);
+        const intent=requests ? await requests.prepare(site,a) : undefined;
+        if(!requests)db.prepare('DELETE FROM join_requests WHERE expires<=?').run(Date.now());
+        const existing=!requests && db.prepare('SELECT id FROM join_requests WHERE draft=? AND site=? AND meeting=? AND identity=? AND binding IS NULL').get(thread,site.url,a.meetingId,a.identity);
         const person=profile(a.identity);
         if(!person)throw Error('请先选择身份');
         if(existing)return {requestId:existing.id,rolePrompt:person.rolePrompt};
         const path='/api/meetings/'+encodeURIComponent(a.meetingId);
         const meeting=await get(path);
+        if(intent)requests.validate(site,a);
         const ticket=await get(path+'/agent-invitations',{displayName:person.name,avatarId:person.avatar});
         const url=new URL('/agent/invite',site.url);url.searchParams.set('t',ticket.signedTicket);
         const id=randomUUID();
         const details={defaultMode:defaultMode(),meetingId:a.meetingId,title:meeting.name,name:person.name,image:person.image,siteName:site.name};
-        db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(id,thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
-        return {requestId:id,rolePrompt:person.rolePrompt};
+        if(intent)details.intent={...intent,rolePrompt:person.rolePrompt};
+        const save=()=>db.prepare('INSERT INTO join_requests VALUES(?,?,?,?,?,?,?,?,NULL)')
+          .run(id,intent?'pending:'+id:thread,site.url,a.meetingId,a.identity,url.href,JSON.stringify(details),Date.now()+15*60000);
+        if(intent)requests.publish(site,a,save);
+        else save();
+        return requests ? {requestId:id} : {requestId:id,rolePrompt:person.rolePrompt};
       }
       case 'confirm_join': {
         const request=db.prepare('SELECT * FROM join_requests WHERE id=? AND expires>?').get(a.requestId,Date.now());

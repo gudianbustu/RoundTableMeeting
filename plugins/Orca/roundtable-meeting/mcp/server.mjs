@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 
 const thread = () => {
   const id = process.env.ORCA_AGENT_SESSION_ID;
-  if (typeof id !== 'string' || !id) throw Object.assign(Error('Orca 未提供当前聊天 ID，请在新聊天中使用 meeting_* 工具'), { code: -32602 });
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim()) throw Object.assign(Error('Orca 未提供当前聊天 ID，请在新聊天中使用 meeting_* 工具'), { code: -32602 });
   return id;
 };
 
@@ -27,6 +27,7 @@ async function dispatch(method, params, signal) {
           const result = await runSceneTool(id,params.name,args,signal);
           return {content:[{type:'text',text:JSON.stringify(result)}]};
         }
+        if (params.name === 'meeting_confirm_join' && Object.keys(args).some(key => key !== 'requestId')) return failure('仅接受本次面板请求的 requestId');
         if (!meetingTools.some(tool => tool.name === params.name)) return failure('未知工具');
         const op=params.name.slice('meeting_'.length);
         const result = op==='confirm_join' ? await workspaceAction(id,op,args) : op==='attend' ? await attend(id,args.link) : await act(id,op,args,signal);

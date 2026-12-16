@@ -42,7 +42,7 @@ async function buildOrca(){
   await mkdir(dest,{recursive:true});
   for(const dir of ['src','mcp','panel']) await cp(join(source,dir),join(dest,dir),{recursive:true});
   for(const name of ['participation.mjs','workspace.mjs','tools.mjs']) await cp(join(codex,name),join(dest,name));
-  await cp(join(source,'src','host.mjs'),join(dest,'host.mjs'));
+  await write(join(dest,'host.mjs'),"export { host } from './src/host.mjs';\n");
   const panel=await readFile(join(root,'Client/roundtable-panel/src/panel.js'),'utf8');
   const shell=await readFile(join(source,'panel/index.html'),'utf8');
   const manifest=await readFile(join(source,'manifest.base.json'),'utf8');
