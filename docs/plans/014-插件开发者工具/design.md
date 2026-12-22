@@ -22,7 +22,7 @@ sdk/pack-scenes.mjs 从同一份聊天、未读、成员侧栏、渲染资源插
 
 - `dev_get_guide`、`dev_get_sdk` 和 `dev_get_example` 与随包模板同源。示例保留问候场景的 client、server，另用 publicChat 给出可运行公屏示例。分别说明网页动作和 Agent 工具的字段、授权与可见范围。公屏只展示公开历史，网页端无 peer 的 chat_historyPage 与 Agent 的本人可见 chat_history 范围不同。iframe 只能通过 SDK 桥接宿主允许的能力。
 - `SceneNotice` 没有统一通知标识。enter、exit、memberJoined、memberLeft、roomDeleted 五类生命周期通知可能重投。按房间、代次和持久化业务状态做幂等转换，只有发生状态变化时才产生相应副作用。同一成员在同一代次可以多次离会再入，不能永久排除重复的 Kind 与 Member。
-- `agent.activity` 由宿主直接通知，不承诺补发。按 Member、EventId 区分活动，比较 Version 并遵守 Recipients 的可见范围。连接变化的 EventId 为空。发件箱按投递 ID 确认宿主接收或失效，Agent 处理事件后另行确认。
+- `agent.activity` 由宿主直接通知，不承诺补发。同一房间和代次内按 Member、ActivityId 区分活动，比较 Version 并遵守 Recipients 的可见范围。连接基态的 ActivityId 为空。EventId 标识关联的待办，同一待办可以有多个活动。发件箱按投递 ID 确认宿主接收或失效，Agent 处理事件后另行确认。
 - 工程层在 build、validate、check、pack 共用成品检查，MCP 与 CLI 复用同一实现。读取 dist 对应平台清单指向的真实网页入口，按单文件 ESM 解析并核对具名 mount 导出。可选提醒脚本需导出 getNotification 且模块内存在同名绑定，提醒 Worker 会直接使用该名字。预检不执行模块，动态赋值、工厂结果等静态不能判定的行为留待实际运行。静态错误标明阶段和文件，有源码位置时给行列。脚手架与工程检查使用配套 SDK 的可重复内容身份，隔离还原缓存，区分版本错误、同版内容不同和等价重建。发行目录、同仓来源、SHA-256 和包结构校验由 013 负责，无需作者签名。
 - 服务端 SDK 同版校验以工具配套 NuGet 包为基准。比较规格、XML 契约和规范化后的托管代码及元数据，忽略归档时间、压缩方式和可确认与契约无关的构建标识。等价重建要求这些内容相同。不同编译器可能改变 IL，即使源码和版本相同也会报内容不同。只读诊断，不覆写工程、不自动迁移。脚手架让工程及其测试独立还原到工程缓存，工具检查已还原的 SDK，直接 dotnet 不能替代该检查。
 - 浏览器分别观察 sceneVisible、模块加载、入口校验和 mount 完成。按当前 iframe 生命周期报告挂载成功或失败，使用固定的阶段、文件和安全说明，不转发异常正文、堆栈、脚本、URL 参数或凭据。静态通过和服务端加载不能替代浏览器验证。

@@ -43,7 +43,7 @@
 
 ## 事件与真实模型边界
 
-对照 `SceneNotice`、`SceneRoomChanges`、`SceneActivities` 和 `SceneOutboxWorker` 核对指南。五类生命周期通知按持久化业务状态幂等处理，重投不重复写入，同代次离会再入仍生效。检查 agent.activity 不承诺补发，按 Member、EventId 和 Version 区分活动与新旧状态，遵守 Recipients。发件箱交接和 Agent 实际处理分别确认。
+对照 `SceneNotice`、`SceneRoomChanges`、`SceneActivities` 和 `SceneOutboxWorker` 核对指南。五类生命周期通知按持久化业务状态幂等处理，重投不重复写入，同代次离会再入仍生效。检查 agent.activity 不承诺补发，按 Member、ActivityId 和 Version 区分活动与新旧状态，验证同一 EventId 下的多个活动互不覆盖，遵守 Recipients。发件箱交接和 Agent 实际处理分别确认。
 
 使用带定向待办的场景加入两个脚本 Agent。检查只有目标成员收到事件，未确认时重复读取仍可见，显式确认后才消失。回放中加入一个无效动作，错误应指出步骤，保留前面已执行操作。验证插件自己保存的业务状态在重载后保留。
 
