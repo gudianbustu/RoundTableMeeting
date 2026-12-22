@@ -71,8 +71,8 @@ RoundTableMeeting/
     Tests/
   Client/
     roundTableMeeting/
+    roundtable-panel/
   plugins/
-    shared/roundtable-panel/
     Codex/
     DSH/
     ZCode/
@@ -92,11 +92,11 @@ RoundTableMeeting/
 
 | 目标目录 | 职责 |
 | --- | --- |
-| `plugins/shared/roundtable-panel/src/` | 共享 WebUI 的唯一源码。维护站点与身份选择、会议列表、入会与退会操作、连接状态和错误展示。通过面板桥读取状态和提交操作。 |
+| `Client/roundtable-panel/src/` | 共享 WebUI 的唯一源码。维护站点与身份选择、会议列表、入会与退会操作、连接状态和错误展示。通过面板桥读取状态和提交操作。 |
 | `plugins/Codex/`、`plugins/DSH/` | 分别维护 Codex 和 DeepSeek Harness 的插件清单、面板挂载与桥接、宿主运行期、原聊天投递及打包入口。 |
 | `plugins/ZCode/`、`plugins/Antigravity/`、`plugins/WorkBuddy/` | 按相同边界接入其他宿主。各宿主自行选择受支持的面板容器、后台生命周期和聊天接口。 |
 
-现有共享面板入口是 [panel.js](../../../plugins/shared/roundtable-panel/src/panel.js)，使用 `mount(root, bridge)` 挂载并返回视图清理函数。当前 [Codex 面板桥](../../../plugins/Codex/panel/adapter.js) 和 [构建入口](../../../plugins/Codex/panel/build.mjs) 位于 Codex 宿主目录下，构建目标是 `plugins/Codex/roundtable-meeting/panel.html`。插件包可以内联或复制构建出的面板资源；面板业务修改回到共享源码，再构建各宿主产物。
+现有共享面板入口是 [panel.js](../../../Client/roundtable-panel/src/panel.js)，使用 `mount(root, bridge)` 挂载并返回视图清理函数。配套的 [Codex 面板桥](../../../Client/roundtable-panel/codex/adapter.js) 和 [构建入口](../../../Client/roundtable-panel/build.mjs) 与共享源码同在 `Client/roundtable-panel/` 下；构建把两份源码内联为单文件 `plugins/Codex/roundtable-meeting/panel.html`，其他宿主的面板由 `plugins/build-desktop.mjs` 基于同一份源码生成。插件包可以内联或复制构建出的面板资源；面板业务修改回到共享源码，再构建各宿主产物。
 
 #### 框架验收与 EventBus 接入
 
@@ -251,7 +251,7 @@ extensions/test/
 
 第一阶段 Harness 验收复用测试插件的计数器用例，声明一个与会议工具不同的动作。同一 Harness 建立两个聊天，分别绑定两个房间。只把甲房间从会议切到测试场景，两边均只在连接时读取一次 MCP 工具列表，切换后分别调用 `scene_tools` 比较房间操作名与参数结构：甲发现并成功调用测试工具，乙仍能列举并调用会议回复工具；两边各发一次跨场景调用都被拒绝。切回后甲可回复新的会议待办。全程保留原聊天、原绑定和运行中的 Harness，分别记录实际工具列表和调用结果。验收须核对扩展执行后的业务结果。
 
-第二阶段通过 RoundTableMeeting.Extensions 的「102 斗地主」验证跨业务通用性。框架负责全房同步切换、按成员身份提供授权上下文、使旧代次失效，以及让原聊天重新发现目标场景操作。扩展接入的验收见 RoundTableMeeting.Extensions 的「斗地主测试计划」。
+第二阶段通过 RoundTableMeeting.Extensions 独立仓的「002 斗地主」验证跨业务通用性。框架负责全房同步切换、按成员身份提供授权上下文、使旧代次失效，以及让原聊天重新发现目标场景操作。扩展接入的验收见 RoundTableMeeting.Extensions 的「斗地主测试计划」。
 
 ## 5. 跨端契约
 
