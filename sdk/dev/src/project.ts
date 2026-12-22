@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process'
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkSdk, sdkPackage } from './sdk-package.js'
+import { checkWebEntry } from './web-entry.js'
 import { currentPlatform, nativeRuntime } from './native.js'
 
 const assets = fileURLToPath(new URL('../assets/', import.meta.url))
@@ -22,27 +24,20 @@ function checkPlatform(platform: string) {
 function checkDirectory(directory: string) {
   if (!isAbsolute(directory)) throw new Error('请提供绝对路径。')
   // 即使目标尚未创建，也要排除已有父目录中的符号链接和 Windows 联接。
-  let part = resolve(directory)
-  while (true) {
+  const parts = []
+  for (let path = resolve(directory); ; path = resolve(path, '..')) {
+    parts.push(path)
+    if (path === resolve(path, '..')) break
+  }
+  for (const part of parts.reverse()) {
     const info = lstatSync(part, { throwIfNoEntry: false })
     if (info && !info.isDirectory()) throw new Error('请使用普通目录，不能包含文件或链接。')
-    const parent = resolve(part, '..')
-    if (parent === part) break
-    part = parent
   }
 }
 
 function contains(root: string, file: string) {
   const path = relative(root, file)
   return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
-}
-
-function sdkPackage(directory: string) {
-  for (const name of readdirSync(directory)) {
-    const sdkVersion = /^RoundTableMeeting\.Scene\.Sdk\.(\d+\.\d+\.\d+)\.nupkg$/.exec(name)?.[1]
-    if (sdkVersion) return { name, sdkVersion }
-  }
-  throw new Error('缺少 RoundTableMeeting.Scene.Sdk 的本地 NuGet 包。')
 }
 
 // stdout 专供 MCP 协议，构建工具的输出只能作为函数结果或诊断返回。
@@ -94,14 +89,18 @@ export async function createProject(root: string, id: string, name: string) {
 function manifest(directory: string) {
   const path = join(directory, 'extension.json')
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error('缺少普通文件 extension.json。')
-  const { id, name, version, tags = [], client, server, reminder } = JSON.parse(readFileSync(path, 'utf8'))
+  let data
+  try { data = JSON.parse(readFileSync(path, 'utf8')) }
+  catch { throw Error('extension.json 无法读取或 JSON 格式错误。') }
+  const { id, name, version, tags = [], client, server, reminder } = data ?? {}
   checkId(id)
   if (typeof name !== 'string' || !name.trim() || typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version) ||
       !Array.isArray(tags) || tags.some(tag => typeof tag !== 'string' || !tag.trim()))
     throw new Error('extension.json 需要名称、三段正式版本号及有效标签。')
   function entry(value: unknown, prefix: string, suffix: string) {
     if (typeof value !== 'string' || !value.startsWith(prefix + '/') || !value.toLowerCase().endsWith(suffix) ||
-        value.includes('\\') || value.split('/').some(part => !part || part === '.' || part === '..' || part.includes(':')))
+        /[\\\x00-\x1f?#:]/.test(value) ||
+        value.split('/').some(part => !part || /[. ]$/.test(part) || reserved.test(part.split('.')[0])))
       throw new Error('extension.json 的 ' + prefix + ' 入口必须是包内相对路径。')
     return value
   }
@@ -117,10 +116,7 @@ export async function inspectProject(root: string) {
   const info = manifest(root)
   if (!lstatSync(join(root, 'build.mjs'), { throwIfNoEntry: false })?.isFile())
     throw new Error('缺少工程构建脚本 build.mjs。')
-  const { sdkVersion } = sdkPackage(join(root, 'sdk'))
-  const supported = sdkPackage(join(assets, 'scene-sdk')).sdkVersion
-  if (sdkVersion !== supported)
-    throw new Error('当前工程 SDK ' + sdkVersion + ' 与开发工具 SDK ' + supported + ' 不匹配。')
+  const sdkVersion = checkSdk(root, assets)
   return { root, ...info, sdkVersion }
 }
 
@@ -132,6 +128,8 @@ export async function validateProject(root: string, platform: string) {
   const built = manifest(directory)
   if (Object.entries(built).some(([field, value]) => JSON.stringify(value) !== JSON.stringify(project[field as keyof typeof project])))
     throw new Error('工程与成品清单不一致，请重新构建。')
+  checkWebEntry(directory, built.client, 'mount')
+  if (built.reminder) checkWebEntry(directory, built.reminder, 'getNotification')
   await run('dotnet', [pack, 'validate', directory, platform], assets)
   return { ...project, directory, platform }
 }

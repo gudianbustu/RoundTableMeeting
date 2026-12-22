@@ -28,6 +28,17 @@ function writeScene(target, id, name, { prepareSdk, clientSdk, template }) {
     cpSync(join(template, file), join(target, file))
   const project = join(target, 'server/Starter.csproj')
   writeFileSync(project, readFileSync(project, 'utf8').replace('__SDK_VERSION__', version))
+  // 同级测试工程也会单独还原传递依赖，不能仅在 Starter.csproj 设置缓存目录。
+  writeFileSync(join(target, 'Directory.Build.props'), [
+    '<Project>',
+    '  <PropertyGroup>',
+    '    <RestoreSources Condition="\'$(RestoreSources)\' == \'\'">$(MSBuildThisFileDirectory)sdk</RestoreSources>',
+    '    <RestorePackagesPath>$(MSBuildThisFileDirectory)server/obj/packages</RestorePackagesPath>',
+    '    <RestoreFallbackFolders>clear</RestoreFallbackFolders>',
+    '    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>',
+    '  </PropertyGroup>',
+    '</Project>', '',
+  ].join('\r\n'))
   const manifest = {
     id, name, version: '0.1.0', tags: [],
     client: { entry: 'client/index.js' }, server: { entry: 'server/Starter.dll' },

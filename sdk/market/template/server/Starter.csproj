@@ -5,6 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="RoundTableMeeting.Scene.Sdk" Version="__SDK_VERSION__" ExcludeAssets="runtime" />
+    <PackageReference Include="RoundTableMeeting.Scene.Sdk" Version="[__SDK_VERSION__]" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>

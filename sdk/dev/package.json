@@ -31,7 +31,7 @@
     "build": "tsc -p tsconfig.json",
     "assets": "node scripts/assets.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:browser": "npm run build && node --test test/workbench.browser.mjs test/workbench.live.mjs",
+    "test:browser": "npm run build && node --test test/workbench.browser.mjs test/workbench.live.mjs test/scene-sdk.browser.mjs",
     "pack:all": "npm run build && node scripts/pack.mjs",
     "publish:dry-run": "node scripts/dry-run.mjs",
     "test:installed": "npm run pack:all && node --test test/installed.mjs",
@@ -40,6 +40,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",
+    "acorn": "8.19.2",
+    "fflate": "0.8.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
