@@ -283,12 +283,20 @@ export function useMeetingWorkspace() {
       }
     }
     const info = (event: Event) => {
-      const { meetingId, name } = (event as CustomEvent<{ meetingId: string; name: string }>).detail
-      if (typeof name !== 'string') return
+      const { meetingId, name, description } = (event as CustomEvent<{ meetingId: string; name: string; description?: string | null }>).detail
+      if (!meetingId || typeof name !== 'string') return
+      const changes = description === undefined ? { name } : { name, description: description ?? undefined }
+      setDetails(previous => previous?.meetingId === meetingId ? { ...previous, ...changes } : previous)
+      setDetailsCache(previous => previous[meetingId]
+        ? { ...previous, [meetingId]: { ...previous[meetingId], ...changes } }
+        : previous)
       setLists(previous => {
         const update = (items: typeof previous.active) => items.map(item => item.meetingId === meetingId ? { ...item, name } : item)
         return { active: update(previous.active), history: update(previous.history) }
       })
+      // 变更前发出的请求可能带回旧资料，只替换仍在进行的相关读取。
+      if (listController.current) void requestList()
+      if (detailController.current && activeRoute.current === meetingId) void requestDetails(meetingId)
     }
     window.addEventListener('roundtable:meeting-info', info)
     window.addEventListener('roundtable:availability', availability)
@@ -296,7 +304,7 @@ export function useMeetingWorkspace() {
       window.removeEventListener('roundtable:availability', availability)
       window.removeEventListener('roundtable:meeting-info', info)
     }
-  }, [handleMeetingUnavailable, requestList])
+  }, [handleMeetingUnavailable, requestDetails, requestList])
 
   return { lists, listReady, listError, view, setView, updateHistory, leave, membershipChanged, meetings, selectedId: routeId, details, invitation, loading, detailLoading, error, joinError, preview, previewLoading, operationLoading, createSucceeded, joinSucceeded, select, refresh, refreshList: requestList, refreshDetails, create, previewCode, clearJoin, join, remove, handleMeetingUnavailable, clearError: () => setError(undefined) }
 }

@@ -109,3 +109,63 @@ it('refreshes the directory and only the latest room on reconnect', async () => 
   expect(mocks.list.mock.calls.map(([, view]) => view).sort()).toEqual(['active', 'history'])
   expect(mocks.details.mock.calls.map(([id]) => id)).toEqual(['other'])
 })
+
+it('applies meeting information to the active list and open details without waiting for a reload', async () => {
+  const meeting = { meetingId: 'current', name: '原名', description: '原介绍', participants: [], canDelete: false }
+  mocks.details.mockResolvedValue(meeting)
+  mocks.list.mockResolvedValueOnce([{ meetingId: 'current', name: '原名', taskCount: 2 }])
+  const view = renderHook(() => useMeetingWorkspace())
+  await waitFor(() => expect(view.result.current.details).toEqual(meeting))
+
+  const detail = { meetingId: 'current', name: '新名', description: '新介绍' }
+  act(() => { window.dispatchEvent(new CustomEvent('roundtable:meeting-info', { detail })) })
+
+  expect(view.result.current.lists.active).toEqual([{ meetingId: 'current', name: '新名', taskCount: 2 }])
+  expect(view.result.current.details).toEqual({ ...meeting, ...detail })
+  expect(view.result.current.detailLoading).toBe(false)
+  expect(mocks.details).toHaveBeenCalledTimes(1)
+})
+
+it('updates cached history without replacing another open meeting', async () => {
+  const left = { meetingId: 'current', name: '原名', description: '原介绍', membershipState: 'left', participants: [] }
+  const other = { meetingId: 'other', name: '另一场', participants: [] }
+  mocks.details.mockResolvedValueOnce(left).mockResolvedValueOnce(other)
+  mocks.list.mockResolvedValueOnce([other]).mockResolvedValueOnce([left])
+  const view = renderHook(() => useMeetingWorkspace())
+  await waitFor(() => expect(view.result.current.details).toEqual(left))
+  mocks.location.pathname = '/meetings/other'
+  view.rerender()
+  await waitFor(() => expect(view.result.current.details).toEqual(other))
+
+  const detail = { meetingId: 'current', name: '新名', description: null }
+  act(() => { window.dispatchEvent(new CustomEvent('roundtable:meeting-info', { detail })) })
+  expect(view.result.current.details).toEqual(other)
+  expect(view.result.current.lists.active).toEqual([other])
+  expect(view.result.current.lists.history[0].name).toBe('新名')
+
+  mocks.details.mockImplementationOnce(() => new Promise(() => {}))
+  mocks.location.pathname = '/meetings/current'
+  view.rerender()
+  expect(view.result.current.details).toEqual({ ...left, name: '新名', description: undefined })
+})
+
+it('does not let earlier directory and detail responses undo a live rename', async () => {
+  const old = { meetingId: 'current', name: '原名', participants: [] }
+  const updated = { ...old, name: '新名' }
+  let finish!: (value: typeof old) => void
+  const pending = new Promise<typeof old>(resolve => { finish = resolve })
+  mocks.details.mockReturnValueOnce(pending).mockResolvedValue(updated)
+  mocks.list.mockReturnValueOnce(pending.then(meeting => [meeting])).mockResolvedValueOnce([])
+    .mockResolvedValueOnce([updated]).mockResolvedValueOnce([])
+  const view = renderHook(() => useMeetingWorkspace())
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('roundtable:meeting-info', { detail: { meetingId: 'current', name: '新名' } }))
+    finish(old)
+  })
+
+  expect(view.result.current.details).toEqual(updated)
+  expect(view.result.current.lists.active).toEqual([updated])
+  expect(view.result.current.detailLoading).toBe(false)
+  expect(view.result.current.listReady).toBe(true)
+})
