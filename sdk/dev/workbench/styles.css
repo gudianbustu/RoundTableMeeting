@@ -62,6 +62,10 @@ main.wrap { margin: 30px auto 52px; }
 .grid { display: grid; grid-template-columns: 286px minmax(0, 1fr); gap: 18px; }
 aside #room-id { display: block; margin: 7px 0 13px; font-size: 12px; }
 #preview { width: 100%; }
+#manage .row { margin-top: 12px; }
+#manage select { flex: 1; }
+#leave, #rejoin { margin-top: 10px; width: 100%; }
+#actors button, #room-id { overflow-wrap: anywhere; }
 aside .row:not(:first-child) { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 15px; }
 #actors { display: grid; gap: 5px; margin-top: 12px; }
 #actors button { width: 100%; justify-content: flex-start; border-color: transparent; text-align: left; padding: 10px; }

@@ -45,11 +45,13 @@ test('本地工作台覆盖会话、成员视角、场景调用、操作回放�
     switch (name) {
       case 'dev_create_room':
         state.roomId = randomUUID()
-        state.actors = [{ kind: 'human', name: 'alice' }]
+        state.sceneGeneration = randomUUID()
+        state.scenes = [state.scene, { id: 'away', name: '另一个场景', version: '1.0.0' }]
+        state.actors = [{ kind: 'human', name: 'alice', isCreator: true, membershipState: 'joined' }]
         state.roomUrl = '/preview#' + randomUUID()
         break
       case 'dev_add_member':
-        state.actors.push(args)
+        state.actors.push({ kind: args.kind, name: args.name, membershipState: 'joined' })
         break
       case 'dev_list_tools':
         return route.fulfill({ json: { result: { tools: [{ name: 'greet', description: '问候当前成员', inputSchema: { type: 'object' } }] } } })
@@ -90,7 +92,7 @@ test('本地工作台覆盖会话、成员视角、场景调用、操作回放�
   await page.locator('#input').fill('{"language":"zh"}')
   await page.getByRole('button', { name: '执行调用' }).click()
   await expect(page.locator('#output')).toContainText('你好，Tom')
-  const step = { actor: 'Tom', name: 'greet', input: { language: 'zh' } }
+  const step = { roomId: state.roomId, sceneGeneration: state.sceneGeneration, actor: 'Tom', name: 'greet', input: { language: 'zh' } }
   assert.deepEqual(calls.at(-1), { name: 'dev_call', args: step })
   await page.getByRole('button', { name: '成员事件' }).click()
   await expect(page.locator('#output')).toContainText('<script>alert(1)</script>')
@@ -100,6 +102,18 @@ test('本地工作台覆盖会话、成员视角、场景调用、操作回放�
   await page.getByRole('button', { name: '执行回放' }).click()
   await expect(page.locator('#output')).toContainText('greet')
   assert.deepEqual(calls.at(-1), { name: 'dev_replay', args: { steps: [step] } })
+  await page.getByRole('button', { name: '操作回放' }).click()
+  await page.locator('#steps').fill(JSON.stringify([{ actor: 'Tom', name: 'greet', input: {}, expectRejection: 'not_creator' }]))
+  await page.getByRole('button', { name: '执行回放' }).click()
+  await expect(page.locator('#output')).toContainText('not_creator')
+  assert.deepEqual(calls.at(-1).args.steps, [{ ...step, input: {}, expectRejection: 'not_creator' }])
+  await expect(page.locator('#manage')).toBeHidden()
+  state.actors[1].membershipState = 'unknown'
+  await page.locator('#sync').click()
+  await expect(page.locator('#identity')).toContainText('核对成员 ID')
+  await expect(page.locator('#tools')).toBeDisabled()
+  await expect(page.locator('#rejoin')).toBeHidden()
+  state.actors[1].membershipState = 'joined'
   await page.locator('#reload').click()
   await expect(page.locator('#version')).toHaveText('v0.2.0')
   await expect(page.locator('#as')).toHaveText('Tom')

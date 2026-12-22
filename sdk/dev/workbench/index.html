@@ -59,6 +59,18 @@
         <div class="row"><h2>调试成员</h2><button type="button" id="add">＋ 添加</button></div>
         <div id="actors" aria-label="切换成员"></div>
         <p id="identity"></p>
+        <button type="button" id="leave" hidden>本人离会</button>
+        <button type="button" id="rejoin" hidden>重新加入</button>
+        <div id="manage" hidden>
+          <div id="remove-row" class="row">
+            <select id="target" aria-label="移出目标"></select>
+            <button type="button" id="remove">移出成员</button>
+          </div>
+          <div id="scene-row" class="row">
+            <select id="next-scene" aria-label="目标场景"></select>
+            <button type="button" id="switch">切换场景</button>
+          </div>
+        </div>
       </aside>
       <section class="card controls">
         <div class="row">
@@ -91,7 +103,7 @@
       <pre id="output" tabindex="0" aria-live="polite"></pre>
       <form id="replay" hidden>
         <label for="steps">操作序列 <code>JSON</code></label>
-        <p>本页成功的调用会自动记入序列。回放会按顺序在当前房间再次执行这些操作，并可能改变场景状态。</p>
+        <p>本页成功的调用会自动记入序列。回放会按顺序在当前房间再次执行这些操作，并可能改变场景状态。步骤可加 <code>"expectRejection":"not_creator"</code> 断言精确业务码。人类 <code>chat_</code> 操作和事件确认带断言时不会执行。意外成功或其他错误会停止回放，已执行的操作保留。</p>
         <textarea id="steps" required spellcheck="false" rows="7">[]</textarea>
         <div class="row">
           <button type="button" id="restore">恢复本页记录</button>

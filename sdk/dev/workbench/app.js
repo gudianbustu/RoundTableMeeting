@@ -40,13 +40,26 @@ async function invokeWorkbenchTool(name, args = {}) {
   return (await devToolRequest('/api/tool', { name, arguments: args })).result
 }
 
+function workbenchScope() {
+  return { roomId: state.roomId, sceneGeneration: state.sceneGeneration }
+}
+
+function updateMemberControls() {
+  const joined = actor?.membershipState === 'joined'
+  $('#preview').disabled = busy || !joined || actor.kind !== 'human'
+  for (const el of document.querySelectorAll('#tools, #call button, [data-view="events"]')) el.disabled = busy || !joined
+  $('#leave').hidden = !joined || actor.isCreator
+  $('#rejoin').hidden = actor?.membershipState !== 'left'
+  $('#manage').hidden = !joined || !actor.isCreator
+}
+
 function setWorkbenchBusy(message) {
   busy = !!message
   $('#progress').textContent = message || ''
   $('#progress').hidden = !busy
   for (const el of document.querySelectorAll('button, input, select, textarea')) el.disabled = busy
   $('#reload').disabled = busy || !state?.running
-  $('#preview').disabled = busy || actor?.kind !== 'human'
+  updateMemberControls()
 }
 
 async function runWorkbenchJob(message, task) {
@@ -84,15 +97,17 @@ function updateWorkbenchTools() {
 }
 
 function selectWorkbenchActor(member) {
-  const changed = actor?.name !== member?.name || actor?.kind !== member?.kind
+  const changed = actor?.name !== member?.name || actor?.kind !== member?.kind || actor?.membershipState !== member?.membershipState
   actor = member
-  $('#preview').disabled = busy || member?.kind !== 'human'
+  updateMemberControls()
   $('#as').textContent = member?.name || '未选择'
   for (const item of $('#actors').children)
     item.setAttribute('aria-pressed', String(item.value === member?.name))
   $('#identity').textContent = member?.kind === 'agent'
     ? '模拟 Agent 通过场景工具参与，不会调用大模型。切换到测试用户可预览房间。'
     : '成员事件显示用户的当前活动。预览会切换本浏览器的测试账号，同时查看不同账号请使用独立浏览器会话。'
+  if (member?.membershipState === 'unknown')
+    $('#identity').textContent = '身份未确认。请在房间快照中核对成员 ID。原成员仍在会时，可由房主移出后再显式加入。'
   if (changed) {
     $('#action').value = ''
     $('#input').value = '{}'
@@ -124,6 +139,12 @@ function renderDevWorkbench(previousRoom) {
     $('#steps').value = '[]'
     actor = undefined
   }
+  const targets = state.actors.filter(m => m.canRemove)
+  $('#target').replaceChildren(...targets.map(m => new Option(m.name, m.name)))
+  $('#remove-row').hidden = !targets.length
+  const choices = state.scenes?.filter(s => s.id !== state.scene.id) || []
+  $('#next-scene').replaceChildren(...choices.map(s => new Option(s.name + ' (' + s.id + ')', s.id)))
+  $('#scene-row').hidden = !choices.length
   $('#actors').replaceChildren()
   for (const member of state.actors) {
     const button = document.createElement('button')
@@ -136,6 +157,7 @@ function renderDevWorkbench(previousRoom) {
     icon.append(use)
     const kind = document.createElement('small')
     kind.textContent = member.kind === 'agent' ? 'Agent' : '用户'
+    if (member.membershipState !== 'joined') kind.textContent = member.membershipState === 'left' ? '已离会' : '未确认'
     button.append(icon, member.name, kind)
     button.onclick = () => selectWorkbenchActor(member)
     $('#actors').append(button)
@@ -147,8 +169,10 @@ function renderDevWorkbench(previousRoom) {
 
 async function refreshWorkbenchState() {
   const previousRoom = state?.roomId
+  const generation = state?.sceneGeneration
   try {
     state = await devToolRequest('/api/state')
+    if (generation !== state.sceneGeneration && actor) actor = { name: actor.name }
     renderDevWorkbench(previousRoom)
   } catch (error) {
     $('#status').classList.remove('online')
@@ -163,7 +187,7 @@ function readWorkbenchSteps() {
     step && typeof step.actor === 'string' && step.actor.trim() && typeof step.name === 'string' &&
     step.name.trim() && step.input && typeof step.input === 'object' && !Array.isArray(step.input)))
     throw Error('回放需要包含 actor、name 和 input 对象的操作数组。')
-  return steps
+  return steps.map(step => ({ ...workbenchScope(), ...step }))
 }
 
 function startWorkbenchPage() {
@@ -193,6 +217,22 @@ function startWorkbenchPage() {
       showWorkbenchOutput('response', result)
     })
   }
+  function manage(name, extra = {}) {
+    return runWorkbenchJob('正在更新测试房间…', async () => {
+      try {
+        const result = await invokeWorkbenchTool(name, { ...workbenchScope(), actor: actor.name, ...extra })
+        await refreshWorkbenchState()
+        showWorkbenchOutput('response', result)
+      } catch (error) {
+        await refreshWorkbenchState().catch(() => {})
+        throw error
+      }
+    })
+  }
+  $('#leave').onclick = () => manage('dev_leave')
+  $('#rejoin').onclick = () => manage('dev_rejoin')
+  $('#remove').onclick = () => manage('dev_remove_member', { target: $('#target').value })
+  $('#switch').onclick = () => manage('dev_switch_scene', { sceneId: $('#next-scene').value })
   $('#add').onclick = () => {
     $('#name').value = ''
     $('#member-error').hidden = true
@@ -203,7 +243,7 @@ function startWorkbenchPage() {
     event.preventDefault()
     runWorkbenchJob('正在添加成员…', async () => {
       const name = $('#name').value.trim()
-      const result = await invokeWorkbenchTool('dev_add_member', { name, kind: $('#kind').value })
+      const result = await invokeWorkbenchTool('dev_add_member', { ...workbenchScope(), name, kind: $('#kind').value })
       $('dialog').close()
       await refreshWorkbenchState()
       selectWorkbenchActor(state.actors.find(m => m.name === name) || actor)
@@ -211,7 +251,7 @@ function startWorkbenchPage() {
     })
   }
   $('#preview').onclick = () => runWorkbenchJob('正在准备预览…', async () => {
-    const current = await devToolRequest('/api/state?actor=' + encodeURIComponent(actor.name))
+    const current = await devToolRequest('/api/state?' + new URLSearchParams({ ...workbenchScope(), actor: actor.name }))
     if (!current.roomUrl || current.roomId !== state.roomId)
       throw Error('房间已变化或预览不可用，请先刷新状态。')
     const url = new URL(current.roomUrl, location.origin)
@@ -222,7 +262,7 @@ function startWorkbenchPage() {
     window.open(url.href, '_blank', 'noopener,noreferrer')
   })
   $('#tools').onclick = () => runWorkbenchJob('正在读取工具…', async () => {
-    const result = await invokeWorkbenchTool('dev_list_tools', { actor: actor.name })
+    const result = await invokeWorkbenchTool('dev_list_tools', { ...workbenchScope(), actor: actor.name })
     tools = result.tools
     $('#actions').replaceChildren(...tools.map(tool => new Option(tool.name, tool.name)))
     if (!$('#action').value && tools.length) $('#action').value = tools[0].name
@@ -235,7 +275,7 @@ function startWorkbenchPage() {
     runWorkbenchJob('正在执行场景操作…', async () => {
       const input = JSON.parse($('#input').value)
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('调用参数需要是 JSON 对象。')
-      const step = { actor: actor.name, name: $('#action').value.trim(), input }
+      const step = { ...workbenchScope(), actor: actor.name, name: $('#action').value.trim(), input }
       const result = await invokeWorkbenchTool('dev_call', step)
       recorded.push(step)
       if (!edited) $('#steps').value = JSON.stringify(recorded, null, 2)
@@ -244,7 +284,7 @@ function startWorkbenchPage() {
   }
   for (const tab of tabs) tab.onclick = () => runWorkbenchJob('正在读取调试数据…', async () => {
     const view = tab.dataset.view
-    if (view === 'events') showWorkbenchOutput(view, await invokeWorkbenchTool('dev_events', { actor: actor.name }))
+    if (view === 'events') showWorkbenchOutput(view, await invokeWorkbenchTool('dev_events', { ...workbenchScope(), actor: actor.name }))
     else if (view === 'snapshot') showWorkbenchOutput(view, await invokeWorkbenchTool('dev_snapshot'))
     else if (view === 'logs') {
       await refreshWorkbenchState()

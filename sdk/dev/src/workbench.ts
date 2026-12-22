@@ -11,9 +11,10 @@ const files = new Map([
   ['/preview', ['preview.html', 'text/html']],
 ])
 
+type Snapshot = Awaited<ReturnType<DevHost['actors']['snapshot']>>
 type Command = (name: string, input: unknown) => Promise<unknown>
 const actions = new Set(['dev_reload', 'dev_create_room', 'dev_add_member', 'dev_list_tools', 'dev_call',
-  'dev_events', 'dev_snapshot', 'dev_replay'])
+  'dev_leave', 'dev_rejoin', 'dev_remove_member', 'dev_switch_scene', 'dev_events', 'dev_snapshot', 'dev_replay'])
 
 export class DevWorkbench {
   readonly #server = createServer((req, res) => {
@@ -23,10 +24,11 @@ export class DevWorkbench {
     })
   })
   readonly #token = randomUUID()
-  readonly #previews = new Map<string, { code: string, room: string }>()
+  readonly #previews = new Map<string, { code: string; room: string; actor: string; sceneGeneration: string }>()
   #origin = ''
 
-  constructor(readonly host: DevHost, readonly execute: Command) {}
+  constructor(readonly host: DevHost, readonly execute: Command,
+    readonly enqueue: <T>(task: () => Promise<T>) => Promise<T>) {}
 
   async listen() {
     this.#server.listen(0, '127.0.0.1')
@@ -42,18 +44,36 @@ export class DevWorkbench {
     this.#server.closeAllConnections()
   }
 
-  open(actor?: string) {
+  clearPreviews() { this.#previews.clear() }
+
+  async open(actor?: string, scope: { roomId?: string; sceneGeneration?: string } = {}) {
     const result = { workbenchUrl: this.#origin + '/#token=' + this.#token, site: this.host.site }
-    return actor ? { ...result, roomUrl: this.#preview(actor) } : result
+    return actor ? { ...result, roomUrl: this.#preview(actor, await this.host.actors.snapshot(scope)) } : result
   }
 
-  #preview(actor: string) {
-    const room = this.host.actors.roomUrl()
-    if (!room) throw Error('请先创建房间。')
+  #preview(actor: string, view: Snapshot) {
+    if (!view.actors.some(a => a.actor === actor && a.membershipState === 'joined'))
+      throw Error('只能预览当前在会的人类测试角色。')
     const username = this.host.actors.username(actor)
     const code = randomUUID()
-    this.#previews.set(username, { code, room })
+    this.#previews.set(username, { code, room: view.url, actor, sceneGeneration: view.sceneGeneration })
     return this.#origin + '/preview#' + code
+  }
+
+  async #state(url: URL) {
+    const actor = url.searchParams.get('actor')
+    const { running, site, scene, logs } = this.host
+    const view = running && this.host.actors.roomUrl() ? await this.host.actors.snapshot({
+      roomId: url.searchParams.get('roomId') ?? undefined,
+      sceneGeneration: url.searchParams.get('sceneGeneration') ?? undefined,
+    }) : undefined
+    const actors = view?.actors.map(({ actor: name, ...rest }) => ({
+      name, ...rest, canRemove: !rest.isCreator && view.members.some(m =>
+        m.participantId === rest.participantId && m.type === rest.kind && m.membershipState === 'joined'),
+    })) ?? []
+    return { running, site, scene: view?.scenes.find(s => s.id === view.sceneId) ?? scene, logs, actors,
+      roomId: view?.roomId, sceneGeneration: view?.sceneGeneration, scenes: view?.scenes,
+      roomUrl: actor && view ? this.#preview(actor, view) : undefined }
   }
 
   async #serve(req: IncomingMessage, res: ServerResponse) {
@@ -75,11 +95,7 @@ export class DevWorkbench {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     const auth = req.headers['x-dev-token'] === this.#token
     if (auth && req.method === 'GET' && url.pathname === '/api/state') {
-      const actor = url.searchParams.get('actor')
-      const { running, site, scene, logs } = this.host
-      const room = running ? this.host.actors.roomUrl() : undefined
-      res.end(JSON.stringify({ running, site, scene, logs, actors: running ? this.host.actors.actorNames() : [],
-        roomId: room?.split('/').at(-1), roomUrl: actor && room ? this.#preview(actor) : undefined }))
+      res.end(JSON.stringify(await this.enqueue(() => this.#state(url))))
       return
     }
     if (req.method !== 'POST' || req.headers.origin !== this.#origin ||
@@ -90,12 +106,18 @@ export class DevWorkbench {
     let input
     try { input = JSON.parse(body) } catch { throw Error('请求应为 JSON。') }
     if (url.pathname === '/api/preview') {
-      const ticket = [...this.#previews].find(([, item]) => item.code === input?.code)
-      if (!ticket || ticket[1].room !== this.host.actors.roomUrl()) return forbidden()
-      this.#previews.delete(ticket[0])
-      const cookies = await this.host.login(ticket[0])
-      res.setHeader('Set-Cookie', cookies)
-      res.end(JSON.stringify({ room: ticket[1].room }))
+      await this.enqueue(async () => {
+        const ticket = [...this.#previews].find(([, item]) => item.code === input?.code)
+        if (!ticket || !this.host.running || ticket[1].room !== this.host.actors.roomUrl()) return forbidden()
+        this.#previews.delete(ticket[0])
+        const view = await this.host.actors.snapshot()
+        if (ticket[1].sceneGeneration !== view.sceneGeneration ||
+            !view.actors.some(a => a.actor === ticket[1].actor && a.kind === 'human' && a.membershipState === 'joined'))
+          return forbidden()
+        const cookies = await this.host.login(ticket[0])
+        res.setHeader('Set-Cookie', cookies)
+        res.end(JSON.stringify({ room: ticket[1].room }))
+      })
     } else {
       if (!actions.has(input?.name)) return forbidden()
       res.end(JSON.stringify({ result: await this.execute(input.name, input.arguments) }))

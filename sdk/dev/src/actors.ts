@@ -1,47 +1,41 @@
 import { randomUUID } from 'node:crypto'
-import { request, type IncomingMessage } from 'node:http'
-import { createInterface } from 'node:readline'
+import { Rejection, TestSite, type Binding, type Fields } from './site.js'
 
-type Fields = Record<string, unknown>
 type Kind = 'human' | 'agent'
 type Participant = { participantId: string; displayName: string }
-type Actor = Participant & { actor: string; kind: Kind }
-type Human = Actor & { kind: 'human'; username: string; cookie: string }
-type Agent = Actor & { kind: 'agent'; handle: string; session: string }
-type Member = Participant & { type: string; online: boolean; membershipState: string }
+type Identity = Participant & { actor: string }
+type Human = Identity & { kind: 'human'; username: string; cookie: string }
+type Agent = Identity & Binding & { kind: 'agent' }
+type Actor = Human | Agent
+type Member = Participant & { type: Kind; online: boolean; membershipState: string; isCreator: boolean }
 type Room = { id: string; name: string; code: string; owner: Human }
 type Meeting = { meetingId: string; name: string; currentParticipant: Participant }
 type Tool = { name: string; description: string; inputSchema: Fields }
-type Step = { actor: string; name: string; input: Fields }
+type Scene = { id: string; name: string; version: string }
+type Scope = { roomId: string; sceneGeneration: string }
+type Step = Partial<Scope> & { actor: string; name: string; input: Fields; expectRejection?: string }
+type View = Awaited<ReturnType<Actors['snapshot']>>
 
-// Use a literal loopback address. Do not follow redirects or inherit a proxy for local credentials.
-function localOrigin(site: string) {
-  const url = new URL(site)
-  if (url.origin !== site.replace(/\/$/, '') || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port)
-    throw new Error('测试站点须使用显式端口的本机 127.0.0.1 地址。')
-  return url.origin
+function checkScene(view: Scope, expected: Partial<Scope>) {
+  if (expected.roomId !== undefined && expected.roomId !== view.roomId)
+    throw Error('房间已变化，请重新读取快照。')
+  if (expected.sceneGeneration !== undefined && expected.sceneGeneration !== view.sceneGeneration)
+    throw Error('场景代次已变化，请重新读取快照。')
 }
 
-function parse(text: string): unknown {
-  try { return text ? JSON.parse(text) : null }
-  catch { throw new Error('测试站点未返回合法的 JSON。') }
+function sameName(a: string, b: string) {
+  return a.normalize().toUpperCase() === b.normalize().toUpperCase()
 }
 
-function describe({ actor, kind, participantId, displayName }: Actor) {
-  return { actor, kind, participantId, displayName }
-}
-
-/** One isolated site. Human requests carry each user's cookie, scripted agents have their own MCP binding. */
+/** Only this room's authenticated test identities may act. The roster also includes external members. */
 export class Actors {
-  readonly #site: string
-  readonly #password: string
+  readonly #site: TestSite
   readonly #sceneId: string
-  readonly #actors = new Map<string, Human | Agent>()
+  readonly #actors = new Map<string, Actor>()
   #room?: Room
 
   constructor(site: string, password: string, sceneId: string) {
-    this.#site = localOrigin(site)
-    this.#password = password
+    this.#site = new TestSite(site, password)
     this.#sceneId = sceneId
   }
 
@@ -61,7 +55,7 @@ export class Actors {
   }
 
   roomUrl() {
-    return this.#room && this.#site + '/meetings/' + this.#room.id
+    return this.#room && this.#site.origin + '/meetings/' + this.#room.id
   }
 
   username(actor: string) {
@@ -70,240 +64,274 @@ export class Actors {
     return member.username
   }
 
-  // Transfer tickets, cookies and private MCP bindings must stay out of tool output and errors.
-  #public<T>(value: T): T {
-    const secrets = [this.#password, this.#room?.code]
-    for (const member of this.#actors.values()) {
-      if (member.kind === 'agent') secrets.push(member.handle, member.session)
-      else for (const cookie of member.cookie.split('; ')) secrets.push(cookie.slice(cookie.indexOf('=') + 1))
-    }
-    return JSON.parse(JSON.stringify(value, (key, item) => {
-      if (/^(authorization|cookie|set-cookie|password|signedTicket|meetingCode|bearerToken|accessToken|refreshToken|privateKey|mcp-session-id)$/i.test(key))
-        return '[已隐藏]'
-      if (typeof item !== 'string') return item
-      for (const secret of secrets) if (secret) item = item.replaceAll(secret, '[已隐藏]')
-      return item.replace(/\/agent\/invite\?[^\s"<>]*/gi, '/agent/invite?[已隐藏]')
-    })) as T
-  }
-
-  async #send(path: string, body?: Fields, extra?: Record<string, string>): Promise<IncomingMessage> {
-    const headers = { Origin: this.#site, ...(body && { 'Content-Type': 'application/json' }), ...extra }
-    const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      const req = request(this.#site + path, { method: body ? 'POST' : 'GET', headers, agent: false }, resolve)
-      req.on('error', () => reject(new Error('无法连接本地测试站点。')))
-      req.end(body && JSON.stringify(body))
-    })
-    const status = response.statusCode!
-    if (status >= 200 && status < 300) return response
-    const message = '本地测试请求失败（HTTP ' + status + '）'
-    if (status < 400 || !response.headers['content-type']?.includes('json')) {
-      response.destroy()
-      throw new Error(message)
-    }
-    const problem = await this.#json<{ code?: string; detail?: string }>(response)
-    const code = problem?.code && /^[a-z_]+$/.test(problem.code) ? problem.code : ''
-    const detail = path.startsWith('/api/rooms/') ? problem?.detail : undefined
-    throw new Error(this.#public(message + (detail || code || '')))
-  }
-
-  async #json<T>(response: IncomingMessage): Promise<T> {
-    let body = ''
-    for await (const chunk of response.setEncoding('utf8')) body += chunk
-    return parse(body) as T
-  }
-
-  async #web<T>(user: Human, path: string, body?: Fields, version?: string) {
-    return this.#json<T>(await this.#send(path, body, {
-      Cookie: user.cookie, ...(version && { 'X-Scene-Version': version }),
-    }))
-  }
-
-  async #login(username: string) {
-    const response = await this.#send('/api/auth/login', { username, password: this.#password })
-    response.resume()
-    const cookie = response.headers['set-cookie']?.map(line => line.split(';')[0]).join('; ')
-    if (!cookie) throw new Error('未能取得本地测试账号的登录状态。')
-    return cookie
-  }
-
   async createRoom(name: string) {
     const owner: Human = { actor: 'alice', kind: 'human', participantId: '', displayName: '',
-      username: 'alice', cookie: await this.#login('alice') }
-    const created = await this.#web<{ meeting: Meeting; invitation: { meetingCode: string } }>(
+      username: 'alice', cookie: await this.#site.login('alice') }
+    const created = await this.#site.web<{ meeting: Meeting; invitation: { meetingCode: string } }>(
       owner, '/api/meetings', { creationRequestId: randomUUID(), name, sceneId: this.#sceneId })
     const { meetingId: id, currentParticipant } = created.meeting
     owner.participantId = currentParticipant.participantId
     owner.displayName = currentParticipant.displayName
     await this.close()
-    this.#room = { id, name: created.meeting.name, code: created.invitation.meetingCode, owner }
+    const code = created.invitation.meetingCode
+    this.#site.remember(code)
+    this.#room = { id, name: created.meeting.name, code, owner }
     this.#actors.set(owner.actor, owner)
-    return this.snapshot()
+    const view = await this.snapshot()
+    this.#owner(view, owner.actor)
+    if (view.sceneId !== this.#sceneId) throw Error('房间未加载主场景。')
+    return view
   }
 
-  async addMember(kind: Kind, name: string) {
-    const { id, owner, code } = this.#current()
+  async #attend(actor: string, displayName: string, expectedId?: string): Promise<Agent> {
+    const { id, owner } = this.#current()
+    const agent: Agent = { actor, kind: 'agent', displayName, participantId: '', handle: '', session: '' }
+    await this.#site.initialize(agent)
+    const invite = await this.#site.web<{ signedTicket: string }>(owner, '/api/meetings/' + id + '/agent-invitations', {
+      displayName, avatarId: '/Avatars/Dev/Agent.png',
+    })
+    this.#site.remember(invite.signedTicket)
+    const admission = await this.#site.tool<{ state: string; room: string; participantId: string }>(agent, 'attend',
+      { link: this.#site.origin + '/agent/invite?t=' + encodeURIComponent(invite.signedTicket) })
+    this.#site.remember(admission?.room)
+    if (admission?.state !== 'joined' || !admission.room || !admission.participantId ||
+        (expectedId && admission.participantId !== expectedId))
+      throw Error('无法确认原 Agent 身份，请核对房间成员。')
+    agent.handle = admission.room
+    agent.participantId = admission.participantId
+    return agent
+  }
+
+  async addMember(kind: Kind, name: string, scope: Partial<Scope> = {}) {
+    const { code } = this.#current()
     const actor = name.trim()
-    if (!actor || [...this.#actors.keys()].some(key => key.toLowerCase() === actor.toLowerCase()))
-      throw new Error('测试角色名称不能为空或重复。')
-    let member: Human | Agent
+    const before = await this.snapshot(scope)
+    if (!actor || before.actors.some(m => sameName(m.actor, actor)) || before.members.some(m => sameName(m.displayName, actor)))
+      throw new Error('测试角色名称不能为空或重复，已有身份请使用重新加入。')
+    let member: Actor
     if (kind === 'human') {
       const bob = actor.toLowerCase() === 'bob'
       const username = bob ? 'bob' : 'dev' + randomUUID().replaceAll('-', '')
-      if (!bob) await this.#json(await this.#send('/api/auth/register', { username, password: this.#password }))
-      const human: Human = { actor, kind, username, cookie: await this.#login(username), participantId: '', displayName: '' }
-      const { currentParticipant } = await this.#web<Meeting>(human, '/api/meetings/join', { meetingCode: code, displayName: actor })
-      human.participantId = currentParticipant.participantId
-      human.displayName = currentParticipant.displayName
-      member = human
-    } else if (kind === 'agent') {
-      const invite = await this.#web<{ signedTicket: string }>(owner, '/api/meetings/' + id + '/agent-invitations', {
-        displayName: actor, avatarId: '/Avatars/Dev/Agent.png',
-      })
-      const agent: Agent = { actor, kind, displayName: actor, participantId: '', handle: '', session: '' }
-      await this.#initialize(agent)
-      const admission = await this.#tool<{ room: string; participantId: string }>(agent, 'attend',
-        { link: this.#site + '/agent/invite?t=' + encodeURIComponent(invite.signedTicket) })
-      agent.handle = admission.room
-      agent.participantId = admission.participantId
-      member = agent
-    } else throw new Error('测试角色类型必须是 human 或 agent。')
+      if (!bob) await this.#site.register(username)
+      const cookie = await this.#site.login(username)
+      const { currentParticipant, meetingId } = await this.#site.web<Meeting>({ cookie }, '/api/meetings/join',
+        { meetingCode: code, displayName: actor })
+      if (meetingId !== before.roomId || !currentParticipant?.participantId) throw Error('未确认人类成员身份。')
+      member = { actor, kind, username, cookie, participantId: currentParticipant.participantId, displayName: currentParticipant.displayName }
+    } else if (kind === 'agent') member = await this.#attend(actor, actor)
+    else throw new Error('测试角色类型必须是 human 或 agent。')
+    if (before.members.some(m => m.participantId === member.participantId))
+      throw Error('站点返回已有成员，不能绑定为新测试角色。')
     this.#actors.set(actor, member)
-    return describe(member)
-  }
-
-  // The host can return JSON or a finite SSE response to this JSON-RPC request.
-  async #rpc(agent: Agent, method: string, params: Fields) {
-    const id = randomUUID()
-    const response = await this.#send('/mcp', { jsonrpc: '2.0', id, method, params }, {
-      Accept: 'application/json, text/event-stream', ...(agent.session && { 'Mcp-Session-Id': agent.session }),
-    })
-    if (method === 'initialize') agent.session = String(response.headers['mcp-session-id'] ?? '')
-    let value: unknown
-    if (response.headers['content-type']?.includes('text/event-stream')) {
-      try {
-        for await (const line of createInterface({ input: response })) {
-          if (!line.startsWith('data:')) continue
-          const packet = parse(line.slice(5).trim()) as { id?: string } | null
-          if (packet?.id === id) { value = packet; break }
-        }
-      } finally { response.destroy() }
-    } else value = await this.#json(response)
-    const packet = value as { id: string; result?: { isError?: boolean; content?: Array<{ text: string }> } }
-    if (packet?.id !== id || !packet.result) throw new Error('本地 MCP 调用失败，操作 ' + method)
-    return packet.result
-  }
-
-  async #initialize(agent: Agent) {
-    agent.session = ''
-    await this.#rpc(agent, 'initialize', {
-      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'roundtable-dev', version: '1' },
-    })
-  }
-
-  async #tool<T>(agent: Agent, name: string, args: Fields) {
-    const result = await this.#rpc(agent, 'tools/call', { name, arguments: args })
-    const text = result.content?.[0]?.text
-    if (result.isError || text === undefined) {
-      if (name === 'attend') throw new Error('脚本 Agent 无法加入测试房间，请检查角色名称和站点邀请码。')
-      throw new Error(this.#public(text || '本地 MCP 操作失败。'))
-    }
-    try { return JSON.parse(text) as T }
-    catch { return text as T }
+    const after = await this.snapshot(before)
+    this.#joined(after, actor)
+    return after.actors.find(m => m.actor === actor)!
   }
 
   async #status(human: Human) {
     const path = '/api/rooms/' + this.#current().id + '/scene'
-    const status = await this.#web<{ id: string; generation: string; scenes: { id: string; version: string }[] }>(human, path)
-    const scene = status.scenes.find(s => s.id === status.id)
-    if (!scene || status.id !== this.#sceneId) throw new Error('测试房间未加载目标场景，请检查场景或重新创建房间。')
-    return { sceneId: scene.id, sceneGeneration: status.generation, version: scene.version }
+    const status = await this.#site.web<{ id: string; generation: string; scenes: Scene[] }>(human, path)
+    const scenes = status.scenes.map(({ id, name, version }) => ({ id, name, version }))
+    const scene = scenes.find(s => s.id === status.id)
+    if (!scene?.version || !status.generation) throw Error('测试房间未加载当前场景。')
+    return { sceneId: scene.id, sceneGeneration: status.generation, version: scene.version, scenes }
   }
 
-  async tools(actor: string) {
+  async snapshot(scope: Partial<Scope> = {}) {
+    const { id: roomId, name, owner } = this.#current()
+    const status = await this.#status(owner)
+    checkScene({ roomId, ...status }, scope)
+    const roster = await this.#site.web<{ members: Member[] }>(owner, '/api/rooms/' + roomId + '/scene/members')
+    const members = roster.members.map(({ participantId, displayName, type, online, membershipState, isCreator }) =>
+      ({ participantId, displayName, type, online, membershipState, isCreator }))
+    const actors = Array.from(this.#actors.values(), member => {
+      const { actor, kind, participantId } = member
+      const match = members.find(m => m.participantId === participantId && m.type === kind)
+      if (match) member.displayName = match.displayName
+      if (kind === 'agent' && match?.membershipState === 'left') member.handle = member.session = ''
+      const membershipState = match?.membershipState === 'left' ? 'left'
+        : match?.membershipState === 'joined' && (kind === 'human' || member.handle) ? 'joined' : 'unknown'
+      return { actor, kind, participantId, displayName: member.displayName, membershipState,
+        online: match?.online ?? null, isCreator: match?.isCreator === true }
+    })
+    return this.#site.public({ roomId, name, url: this.roomUrl()!, ...status, actors, members })
+  }
+
+  #joined(view: View, actor: string) {
     const member = this.#member(actor)
-    const kind = member.kind
-    if (member.kind === 'human') return { actor, kind, ...await this.#status(member), tools: [] as Tool[],
-      hint: '人类通过场景网页接口操作。该接口不提供操作目录，请按前端 SDK 调用的名称和参数执行。' }
-    const { sceneId, sceneGeneration, tools } = await this.#tool<{ sceneId: string; sceneGeneration: string; tools: Tool[] }>(
+    const state = view.actors.find(a => a.actor === actor)?.membershipState
+    if (state === 'left') throw Error('测试身份已离会，请显式重新加入。')
+    if (state !== 'joined')
+      throw Error('测试身份未确认，请查看 dev_snapshot。若同一成员 ID 仍在会，可由房主移出后显式重新加入。')
+    return member
+  }
+
+  #owner(view: View, actor: string) {
+    const owner = this.#current().owner
+    if (this.#joined(view, actor) !== owner || !view.actors.some(a => a.actor === actor && a.isCreator))
+      throw Error('只有测试房主可以执行此操作。')
+    return owner
+  }
+
+  async #afterMembership(scope: Scope, actor: string, state: 'joined' | 'left') {
+    const view = await this.snapshot(scope)
+    if (view.actors.find(a => a.actor === actor)?.membershipState !== state)
+      throw Error('未能确认成员操作结果，请核对房间快照。')
+    return view
+  }
+
+  async leave(actor: string, scope: Scope) {
+    const before = await this.snapshot(scope)
+    const member = this.#joined(before, actor)
+    if (member === this.#current().owner) throw Error('房主不能离会。')
+    if (member.kind === 'human')
+      await this.#site.web(member, '/api/meetings/' + before.roomId + '/leave', { operationId: randomUUID() })
+    else {
+      const result = await this.#site.tool(member, 'leave', { room: member.handle })
+      if (result !== 'left') throw Error('未能确认 Agent 离会，请读取快照。')
+      member.handle = member.session = ''
+    }
+    return this.#afterMembership(scope, actor, 'left')
+  }
+
+  async rejoin(actor: string, scope: Scope) {
+    const before = await this.snapshot(scope)
+    const member = this.#member(actor)
+    if (before.actors.find(a => a.actor === actor)?.membershipState !== 'left')
+      throw Error('仅已离会的测试身份可重新加入。')
+    if (member.kind === 'human')
+      await this.#site.web(member, '/api/meetings/' + before.roomId + '/rejoin', {})
+    else {
+      // Keep the old seat on failure. A lost response is not evidence of a usable binding.
+      const next = await this.#attend(actor, member.displayName, member.participantId)
+      this.#actors.set(actor, next)
+    }
+    return this.#afterMembership(scope, actor, 'joined')
+  }
+
+  async remove(actor: string, target: string, scope: Scope) {
+    const before = await this.snapshot(scope)
+    const owner = this.#owner(before, actor)
+    const member = this.#member(target)
+    if (member === owner) throw Error('不能移出房主。')
+    // A known seat may still be joined after a lost attend response, even without a usable handle.
+    if (!before.members.some(m => m.participantId === member.participantId && m.type === member.kind &&
+        !m.isCreator && m.membershipState === 'joined')) throw Error('目标成员不在会或身份未确认。')
+    await this.#site.web(owner, '/api/meetings/' + before.roomId + '/participants/' + member.participantId + '/remove',
+      { operationId: randomUUID() })
+    if (member.kind === 'agent') member.handle = member.session = ''
+    return this.#afterMembership(scope, target, 'left')
+  }
+
+  async switchScene(actor: string, sceneId: string, scope: Scope) {
+    const before = await this.snapshot(scope)
+    const owner = this.#owner(before, actor)
+    if (before.sceneId === sceneId || !before.scenes.some(s => s.id === sceneId))
+      throw Error('请选择已加载的其他场景。')
+    await this.#site.web(owner, '/api/rooms/' + before.roomId + '/scene', { id: sceneId }, undefined, true)
+    const view = await this.snapshot({ roomId: before.roomId })
+    if (view.sceneId !== sceneId || view.sceneGeneration === before.sceneGeneration)
+      throw Error('未能确认场景切换，请重新读取快照。')
+    return view
+  }
+
+  async #agentTools(member: Agent, view: View) {
+    const result = await this.#site.tool<{ sceneId: string; sceneGeneration: string; tools: Tool[] }>(
       member, 'scene_tools', { room: member.handle })
-    if (sceneId !== this.#sceneId) throw new Error('测试房间已切换场景。')
-    return this.#public({ actor, kind, sceneId, sceneGeneration, tools,
+    if (result.sceneId !== view.sceneId || result.sceneGeneration !== view.sceneGeneration || !Array.isArray(result.tools))
+      throw Error('Agent 的场景或代次与当前快照不一致。')
+    return result.tools
+  }
+
+  async tools(actor: string, scope: Partial<Scope> = {}) {
+    const view = await this.snapshot(scope)
+    const member = this.#joined(view, actor)
+    const { sceneId, sceneGeneration, version } = view
+    if (member.kind === 'human') return { actor, kind: member.kind, sceneId, sceneGeneration, version, tools: [] as Tool[],
+      hint: '人类通过场景网页接口操作。该接口不提供操作目录，请按前端 SDK 调用的名称和参数执行。' }
+    return this.#site.public({ actor, kind: member.kind, sceneId, sceneGeneration, version,
+      tools: await this.#agentTools(member, view),
       hint: '脚本 Agent 使用真实 MCP 身份，不调用模型。处理事件后可用 acknowledge_event 和 eventId 确认。' })
   }
 
-  async call(actor: string, name: string, input: Fields): Promise<unknown> {
-    const member = this.#member(actor)
+  async call(actor: string, name: string, input: Fields, scope: Partial<Scope> = {}): Promise<unknown> {
     if (!name || name === '.' || name === '..' || /[\/\\]/.test(name)) throw new Error('操作名应为单个名称。')
+    const view = await this.snapshot(scope)
+    const member = this.#joined(view, actor)
+    const { roomId, sceneId, sceneGeneration, version } = view
     if (member.kind === 'human') {
-      const { sceneId, sceneGeneration, version } = await this.#status(member)
-      const path = '/api/rooms/' + this.#current().id + '/scene/' + sceneId + '/' + sceneGeneration + '/' + encodeURIComponent(name)
-      return this.#public(await this.#web(member, path, input, version))
+      if (!/^[A-Za-z0-9_-]+$/.test(name)) throw Error('网页操作名无效。')
+      const base = '/api/rooms/' + roomId
+      if (name.startsWith('chat_'))
+        return this.#site.public(await this.#site.web(member, base + '/chat/' + name.slice(5), input))
+      const path = base + '/scene/' + sceneId + '/' + sceneGeneration + '/' + name
+      return this.#site.public(await this.#site.web(member, path, input, version))
     }
     const room = member.handle
     if (name === 'acknowledge_event')
-      return this.#public(await this.#tool(member, name, { room, eventId: input.eventId }))
-    const { sceneGeneration } = await this.tools(actor)
-    return this.#public(await this.#tool(member, 'scene_call', { room, name, input, sceneGeneration }))
+      return this.#site.public(await this.#site.tool(member, name, { room, eventId: input.eventId }))
+    const tools = await this.#agentTools(member, view)
+    if (!tools.some(t => t.name === name)) throw Error('当前场景未提供该 Agent 工具。')
+    return this.#site.public(await this.#site.tool(member, 'scene_call', { room, name, input, sceneGeneration }))
   }
 
-  async events(actor: string) {
-    const member = this.#member(actor)
+  async events(actor: string, scope: Partial<Scope> = {}) {
+    const view = await this.snapshot(scope)
+    const member = this.#joined(view, actor)
     const kind = member.kind
     if (member.kind === 'human') {
-      const { sceneGeneration } = await this.#status(member)
-      const path = '/api/rooms/' + this.#current().id + '/scene/' + sceneGeneration + '/activities'
-      const events = await this.#web<Fields[]>(member, path)
-      return this.#public({ actor, kind, state: 'activities', events })
+      const path = '/api/rooms/' + view.roomId + '/scene/' + view.sceneGeneration + '/activities'
+      const events = await this.#site.web<Fields[]>(member, path)
+      return this.#site.public({ actor, kind, state: 'activities', events })
     }
-    // The plugin stream emits a delivery immediately, or a mode frame when idle. Reading does not acknowledge it.
-    const stream = await this.#send('/api/agent/plugin/events', { room: member.handle })
-    try {
-      for await (const line of createInterface({ input: stream })) {
-        if (!line.trim()) continue
-        const event = parse(line) as Fields & { state: string }
-        if (event.state === 'mode') return { actor, kind, state: 'idle', events: [] }
-        return this.#public({ actor, kind, state: event.state, events: [event] })
-      }
-      throw new Error('测试 Agent 的事件流已中断。')
-    } finally { stream.destroy() }
-  }
-
-  async snapshot() {
-    const { id: roomId, name, owner } = this.#current()
-    const status = await this.#status(owner)
-    const roster = await this.#web<{ members: Member[] }>(owner, '/api/rooms/' + roomId + '/scene/members')
-    const members = roster.members.map(({ participantId, displayName, type, online, membershipState }) =>
-      ({ participantId, displayName, type, online, membershipState }))
-    const actors = Array.from(this.#actors.values(), describe)
-    return this.#public({ roomId, name, url: this.roomUrl()!, ...status, actors, members })
+    return this.#site.public({ actor, kind, ...await this.#site.events(member.handle) })
   }
 
   async replay(steps: Step[]) {
-    const results: { actor: string; name: string; result: unknown }[] = []
-    for (const { actor, name, input } of steps) {
-      try { results.push({ actor, name, result: await this.call(actor, name, input) }) }
-      catch (error) {
-        throw new Error('回放在第 ' + (results.length + 1) + ' 步停止，已执行的操作保留。' +
-          (error instanceof Error ? error.message : '操作失败。'))
+    const results: { actor: string; name: string; result?: unknown; rejected?: string }[] = []
+    for (const step of steps) {
+      const { actor, name, input, expectRejection } = step
+      const stop = (reason: string) => Error('回放在第 ' + (results.length + 1) + ' 步停止，已执行的操作保留。' + reason)
+      if (expectRejection !== undefined) {
+        if (name === 'acknowledge_event' || (name.startsWith('chat_') && this.#actors.get(actor)?.kind === 'human'))
+          throw stop('网页房间聊天和事件确认不支持业务拒绝断言，本步未执行。')
+        if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(expectRejection)) throw stop('请指定完整的业务拒绝码。')
       }
+      let result: unknown
+      try { result = await this.call(actor, name, input, step) }
+      catch (error) {
+        if (!(error instanceof Rejection)) throw stop('操作失败，请检查身份、代次、工具和站点连接。')
+        if (expectRejection === undefined) throw stop('场景返回业务拒绝。')
+        if (error.code !== expectRejection) throw stop('业务拒绝与预期不符。')
+        results.push({ actor, name, rejected: error.code })
+        continue
+      }
+      if (expectRejection !== undefined) throw stop('预期业务拒绝，但操作成功。')
+      results.push({ actor, name, result })
     }
-    return { completed: results.length, results }
+    return this.#site.public({ completed: results.length, results })
   }
 
   async reconnect(site: string) {
-    if (localOrigin(site) !== this.#site) throw new Error('重连必须使用原测试站点。')
-    for (const member of this.#actors.values()) {
-      if (member.kind === 'human') member.cookie = await this.#login(member.username)
-      else {
-        await this.#initialize(member)
-        await this.tools(member.actor)
-      }
+    if (site.replace(/\/$/, '') !== this.#site.origin) throw new Error('重连必须使用原测试站点。')
+    if (!this.#room) return
+    const owner = this.#room.owner
+    owner.cookie = await this.#site.login(owner.username)
+    const view = await this.snapshot()
+    this.#owner(view, owner.actor)
+    for (const actor of view.actors) {
+      if (actor.membershipState !== 'joined') continue
+      const member = this.#member(actor.actor)
+      if (member.kind === 'agent') {
+        await this.#site.initialize(member)
+        await this.#agentTools(member, view)
+      } else if (member !== owner) member.cookie = await this.#site.login(member.username)
     }
   }
 
   async close() {
     await Promise.allSettled(Array.from(this.#actors.values(), async member => {
-      if (member.kind === 'agent') await this.#tool(member, 'leave', { room: member.handle })
+      if (member.kind === 'agent' && member.handle) await this.#site.tool(member, 'leave', { room: member.handle })
     }))
     this.#actors.clear()
     this.#room = undefined

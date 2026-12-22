@@ -11,7 +11,7 @@ const usage = `圆桌插件开发工具
   roundtable-dev create <新目录> --id <标识> --name <显示名>
   roundtable-dev inspect [工程]
   roundtable-dev build | validate | check [工程] [--platform <RID>]
-  roundtable-dev start [工程]
+  roundtable-dev start [主工程] [--with-project <其他可信工程>]…
   roundtable-dev keygen <仓库外的新私钥文件>
   roundtable-dev pack [工程] --output <发行目录> [--platform <RID>] [--market-name <目录名称>] [--description <插件简介>]
   roundtable-dev verify <发行目录> --id <标识>
@@ -19,13 +19,13 @@ const usage = `圆桌插件开发工具
 
 async function runDevCli() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    workspace: {type:'string'}, id: {type:'string'}, name: {type:'string'}, platform: {type:'string'},
+    'with-project': {type:'string', multiple:true}, workspace: {type:'string'}, id: {type:'string'}, name: {type:'string'}, platform: {type:'string'},
     output: {type:'string'}, 'market-name': {type:'string'}, description: {type:'string'},
     help: {type:'boolean', short:'h'},
   } })
   const [command, arg] = positionals
   if (values.help || !command) { console.log(usage); return }
-  if (positionals.length > 2 || (command === 'mcp' && arg)) throw Error(usage)
+  if ((values['with-project'] && command !== 'start') || positionals.length > 2 || (command === 'mcp' && arg)) throw Error(usage)
   const workspace = resolve(values.workspace || '.')
   const session = new DevSession(workspace)
   const project = arg ?? '.'
@@ -48,7 +48,7 @@ async function runDevCli() {
     if (command === 'mcp') {
       process.stdin.once('end', shutdown)
       await startDeveloperMcp(session)
-    } else output(await session.execute('dev_start', { project }))
+    } else output(await session.execute('dev_start', { project, additionalProjects: values['with-project'] }))
     return
   }
 

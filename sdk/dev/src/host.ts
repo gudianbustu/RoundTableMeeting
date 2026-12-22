@@ -39,21 +39,21 @@ function devHostEnvironment(password: string) {
 
 export class DevHost {
   readonly logs: string[] = []
-  readonly root: string
+  readonly roots: readonly string[]
   readonly #password = randomBytes(24).toString('hex')
   #dir = ''
   #child?: ChildProcess
   #closed: Promise<void> = Promise.resolve()
-  #build?: Build
+  #builds: Build[] = []
   #actors?: Actors
   site = ''
 
-  constructor(root: string) { this.root = root }
+  constructor(roots: readonly string[]) { this.roots = [...roots] }
 
   get running() { return Boolean(this.#child && this.site) }
   get scene() {
-    if (!this.#build) throw Error('请先启动测试站点。')
-    const { id, name, version } = this.#build
+    if (!this.#builds.length) throw Error('请先启动测试站点。')
+    const { id, name, version } = this.#builds[0]
     return { id, name, version }
   }
   get actors() {
@@ -61,7 +61,21 @@ export class DevHost {
     return this.#actors
   }
 
-  async #launch(build: Build) {
+  async #build(platform: string) {
+    const expected = await Promise.all(this.roots.map(root => inspectProject(root)))
+    if (new Set(expected.map(p => p.id)).size !== expected.length) throw Error('调试工程的场景 ID 不能重复。')
+    if (this.#builds.length && expected.some((p, i) => p.id !== this.#builds[i].id))
+      throw Error('场景 ID 已改变，请启动新的测试环境。')
+    const builds: Build[] = []
+    for (const project of expected) {
+      const build = await buildProject(project.root, platform)
+      if (build.id !== project.id) throw Error('构建不能改变正在调试的场景 ID。')
+      builds.push(build)
+    }
+    return builds
+  }
+
+  async #launch(builds: Build[]) {
     const site = this.site || await devLoopback()
     const child = spawn('dotnet', ['RoundTableMeeting.dll', '--urls', site], {
       cwd: this.#dir, env: { ...devHostEnvironment(this.#password), Authentication__AllowedOrigins__0: site },
@@ -95,10 +109,12 @@ export class DevHost {
     const cookie = login.map(x => x.split(';')[0]).join('; ')
     const response = await fetch(this.site + '/api/market', { headers: { ...headers, Cookie: cookie }, redirect: 'error' })
     if (!response.ok) throw Error('无法读取测试站点场景状态，HTTP ' + response.status)
-    const view = await response.json() as { installed: Array<{ id: string; version: string; loaded: boolean }>; issues: Array<{id:string; message:string}> }
-    if (!view.installed.some(x => x.id === build.id && x.version === build.version && x.loaded))
-      throw Error(view.issues.find(x => x.id === build.id)?.message || '插件未能加载，请检查服务端入口。')
-    this.logs.push('已加载 ' + build.id + ' ' + build.version)
+    const view = await response.json() as { installed: Array<{ id: string; version: string; loaded: boolean }> }
+    for (const build of builds) {
+      if (!view.installed.some(x => x.id === build.id && x.version === build.version && x.loaded))
+        throw Error('插件 ' + build.id + ' 未能加载指定版本，请检查服务端入口。')
+    }
+    for (const build of builds) this.logs.push('已加载 ' + build.id + ' ' + build.version)
   }
 
   async login(username: string) {
@@ -115,7 +131,7 @@ export class DevHost {
   async start() {
     const { platform } = await environment()
     const runtime = nativeRuntime(platform)
-    const build = await buildProject(this.root, platform)
+    const builds = await this.#build(platform)
     this.#dir = mkdtempSync(join(tmpdir(), 'roundtable-dev-'))
     try {
       cpSync(resolve(import.meta.dirname, '../assets/host'), this.#dir, { recursive: true })
@@ -124,12 +140,10 @@ export class DevHost {
       const avatars = join(this.#dir, 'AvatarSeed', 'Dev')
       mkdirSync(avatars, { recursive: true })
       cpSync(join(this.#dir, 'wwwroot', 'roundtable-mark.png'), join(avatars, 'Agent.png'))
-      const target = join(this.#dir, 'extensions', build.id)
-      mkdirSync(target, { recursive: true })
-      cpSync(build.directory, target, { recursive: true })
-      await this.#launch(build)
-      this.#build = build
-      this.#actors = new Actors(this.site, this.#password, build.id)
+      this.#install(builds)
+      await this.#launch(builds)
+      this.#builds = builds
+      this.#actors = new Actors(this.site, this.#password, builds[0].id)
     } catch (error) { await this.close(); throw error }
   }
 
@@ -138,35 +152,47 @@ export class DevHost {
     await this.#closed
   }
 
+  #install(builds: Build[], previous?: string) {
+    for (const build of builds) {
+      const target = join(this.#dir, 'extensions', build.id)
+      cpSync(build.directory, target, { recursive: true })
+      if (!previous) continue
+      const old = join(previous, build.id)
+      for (const item of readdirSync(old)) {
+        if (['server', 'client', 'extension.json'].includes(item)) continue
+        cpSync(join(old, item), join(target, item), { recursive: true })
+      }
+    }
+  }
+
   async reload() {
-    const old = this.#build
-    if (!old || !this.running) throw Error('请先启动测试站点。')
-    if ((await inspectProject(this.root)).id !== old.id) throw Error('场景 ID 已改变，请启动新的测试环境。')
-    const next = await buildProject(this.root, old.platform)
-    if (next.id !== old.id) throw Error('构建不能改变正在调试的场景 ID。')
-    const target = join(this.#dir, 'extensions', old.id)
+    const old = this.#builds
+    if (!old.length || !this.running) throw Error('请先启动测试站点。')
+    const next = await this.#build(old[0].platform)
+    const target = join(this.#dir, 'extensions')
     const backup = join(this.#dir, 'previous')
     await this.#stop()
     let moved = false
     try {
       renameSync(target, backup)
       moved = true
-      cpSync(next.directory, target, { recursive: true })
-      for (const item of readdirSync(backup, { withFileTypes: true })) {
-        if (['server', 'client', 'extension.json'].includes(item.name)) continue
-        cpSync(join(backup, item.name), join(target, item.name), { recursive: true })
-      }
+      this.#install(next, backup)
       await this.#launch(next)
       await this.actors.reconnect(this.site)
-      this.#build = next
+      this.#builds = next
     } catch (error) {
       await this.#stop()
       if (moved) {
         rmSync(target, { recursive: true, force: true })
         renameSync(backup, target)
       }
-      await this.#launch(old)
-      await this.actors.reconnect(this.site)
+      try {
+        await this.#launch(old)
+        await this.actors.reconnect(this.site)
+      } catch {
+        await this.#stop()
+        throw Error('重载失败，原宿主或身份未能恢复，请核对日志。')
+      }
       this.logs.push('重载失败，已恢复原插件和业务数据。')
       throw error
     }
