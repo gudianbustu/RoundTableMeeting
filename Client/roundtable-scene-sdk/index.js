@@ -250,27 +250,100 @@ export function connectScene(port, context, state = 'connecting', appearance) {
 }
 
 // The opaque sandbox receives only its room-bound port and the installed module.
+// Acceptance markers live on <html>: data-scene-state is loading, mounted or failed and a failure adds
+// data-scene-phase import, entry or mount. The port reports sceneMounted or sceneFailed with the same phase.
+// sceneVisible only tells the host that content is shown; it is not a success signal and is sent at most once.
+// A failure shows a fixed hint, then releases the observer, the port and the host's room switch guard.
+// pagehide during import or mount disposes the page: late results never report success or failure and a
+// returned cleanup runs at most once. Only functions are called as cleanup, a cleanup's synchronous throw or
+// asynchronous rejection never escapes, and the port and the guard are always released.
+// Chromium offers no port close notification, so pagehide also sends sceneDisposed once while the port is
+// still open; a page that already failed does not repeat a terminal signal, and cancelling the room switch
+// guard alone is not a disposal.
 export function createSceneDocument() {
-  return `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>:where(body) { margin: 0; }</style><body><main></main><script type="module">
+  return `<!doctype html><html data-scene-state="loading"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>:where(body) { margin: 0; }</style><body><main></main><script type="module">
     addEventListener('message', async function init(event) {
       if (event.source !== parent || !event.ports[0]) return
       removeEventListener('message', init)
       const port = event.ports[0]
       const root = document.querySelector('main')
+      let disposed = false
+      let closed = false
+      let visible = false
+      let cleanup
+      const reportVisible = () => { if (visible) return; visible = true; port.postMessage({ kind: 'sceneVisible' }) }
+      const release = () => {
+        const unmount = cleanup
+        cleanup = undefined
+        if (typeof unmount !== 'function') return
+        try { Promise.resolve(unmount()).catch(() => {}) } catch {}
+      }
       const observer = new MutationObserver(() => {
         if (!root.textContent.trim() && !root.querySelector(':scope > :not(style, script, link)')) return
         observer.disconnect()
-        port.postMessage({ kind: 'sceneVisible' })
+        reportVisible()
       })
+      const shutdown = () => {
+        if (closed) return
+        closed = true
+        port.postMessage({ kind: 'roomSwitchGuard', enabled: false })
+        port.onmessage = null
+        port.close()
+      }
+      addEventListener('pagehide', () => {
+        disposed = true
+        observer.disconnect()
+        // The host cannot see the port close: report the disposal once, before the port closes. A failed page
+        // already closed its port and must not repeat a terminal signal.
+        if (!closed) port.postMessage({ kind: 'sceneDisposed' })
+        try { release() } finally { shutdown() }
+      }, {once:true})
       observer.observe(root, { childList: true, subtree: true, characterData: true })
+      const mark = (state, phase) => {
+        document.documentElement.dataset.sceneState = state
+        if (phase) document.documentElement.dataset.scenePhase = phase
+        port.postMessage(phase ? { kind: 'sceneFailed', phase } : { kind: 'sceneMounted' })
+      }
+      // Fixed hints only. The error, stack, script, blob URL and module text are never echoed;
+      // files are named by the static extension.json clue, not by a runtime path.
+      const hints = {
+        import: '场景脚本无法加载。请检查 extension.json 的 client.entry 所指文件的语法和顶层代码，重新构建后再刷新页面。',
+        entry: '场景入口不符合约定。请在 extension.json 的 client.entry 所指文件中导出 mount(root, client) 函数。',
+        mount: '场景初始化失败。请检查 client.entry 所指文件中 mount 函数的初始化逻辑，修正后重新加载插件。',
+      }
+      // Nothing is reported once the page is disposed: a late import or mount failure is not a signal.
+      const fail = phase => {
+        if (disposed) return
+        mark('failed', phase)
+        const notice = document.createElement('p')
+        notice.setAttribute('role', 'alert')
+        notice.style.cssText = 'font: 500 1rem system-ui; margin: 2rem'
+        notice.textContent = '场景加载失败。' + hints[phase]
+        root.replaceChildren(notice)
+        // The hint is the visible content: report it once, then stop observing and release the host.
+        observer.disconnect()
+        reportVisible()
+        release()
+        shutdown()
+      }
+      if (typeof event.data.module !== 'string') return fail('import')
       const url = URL.createObjectURL(new Blob([event.data.module], {type:'text/javascript'}))
-      try {
-        const scene = await import(url)
-        const client = (${connectScene.toString()})(port, event.data.context, event.data.state, event.data.appearance)
-        const unmount = await scene.mount(root, client)
-        addEventListener('pagehide', () => { unmount?.(); port.close() }, {once:true})
-      } catch { document.querySelector('main').textContent = '鍦烘櫙鍔犺浇澶辫触' }
+      let scene
+      try { scene = await import(url) }
+      catch { return fail('import') }
       finally { URL.revokeObjectURL(url) }
+      if (disposed) return
+      if (typeof scene?.mount !== 'function') return fail('entry')
+      let unmount
+      try {
+        const client = (${connectScene.toString()})(port, event.data.context, event.data.state, event.data.appearance)
+        unmount = await scene.mount(root, client)
+      } catch { return fail('mount') }
+      // pagehide already disposed the page: run a returned cleanup once (functions only) and report nothing.
+      if (disposed) { cleanup = unmount; release(); return }
+      if (unmount != null && typeof unmount !== 'function') return fail('mount')
+      cleanup = unmount
+      mark('mounted')
     })
   <\/script>`
 }

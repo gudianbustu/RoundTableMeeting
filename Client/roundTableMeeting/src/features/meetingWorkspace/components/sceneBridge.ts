@@ -34,7 +34,21 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
   const versionHeader = { 'X-Scene-Version': options.sceneVersion }
   const browser = sceneBrowserCapabilities(() => port.postMessage({ kind: 'recordingInterrupted' }))
   const transfers = new Map<string, AbortController>()
+  // The response stream may still be in use after fetch has returned its headers.
+  const lifetime = new AbortController()
   let disposed = false
+  let shown = false
+
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    port.onmessage = null
+    port.removeEventListener('close', dispose)
+    options.guard(false)
+    lifetime.abort()
+    transfers.clear()
+    try { browser.dispose() } finally { port.close() }
+  }
 
   async function invoke({ data }: MessageEvent) {
     switch (data.kind) {
@@ -111,7 +125,7 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
         try {
           const { body, parameters, range } = data.input
           const response = await request(`${root}/binary/${name}?${new URLSearchParams(parameters)}`, {
-            method: body instanceof Blob ? 'POST' : 'GET', body, signal: transfer.signal,
+            method: body instanceof Blob ? 'POST' : 'GET', body, signal: AbortSignal.any([transfer.signal, lifetime.signal]),
             headers: range ? { ...versionHeader, Range: range } : versionHeader,
           })
           return { status: response.status, body: response.body,
@@ -123,10 +137,17 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
     }
   }
 
+  port.addEventListener('close', dispose)
   port.onmessage = async event => {
     const data = event.data
     if (disposed || !data) return
-    if (data.kind === 'sceneVisible') return options.visible()
+    if (data.id === undefined && data.kind === 'sceneDisposed') return dispose()
+    if (data.id === undefined && (data.kind === 'sceneVisible' || data.kind === 'sceneFailed')) {
+      // Failure is terminal. Closing here can discard a following sceneVisible and guard reset.
+      if (!shown) { shown = true; options.visible() }
+      if (data.kind === 'sceneFailed') dispose()
+      return
+    }
     if (data.kind === 'roomSwitchGuard') return options.guard(data.enabled === true)
     if (data.kind === 'cancelBinary') return transfers.get(data.id)?.abort()
     if (typeof data.id !== 'string') return
@@ -137,11 +158,5 @@ export function bindSceneBridge(port: MessagePort, options: BridgeOptions) {
       if (!disposed) port.postMessage({ id: data.id, error: String(error) })
     }
   }
-  return () => {
-    disposed = true
-    for (const transfer of transfers.values()) transfer.abort()
-    transfers.clear()
-    browser.dispose()
-    port.close()
-  }
+  return dispose
 }
